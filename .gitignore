@@ -1,0 +1,26 @@
+*.iml
+.idea
+.gradle
+.kotlin
+local.properties
+.DS_Store
+Gemfile
+build
+app/build
+app/release
+app/.cxx
+app/.attach_*
+fastlane/Appfile
+tools/*.txt
+*.patch
+*.diff
+*.sh
+
+
+# fork: local release signing (see app/build.gradle.kts)
+keystore.properties
+*.jks
+# fork: never commit Signal emoji artwork (the app downloads it at runtime)
+/signal-emoji/
+# fork: CI helper (the rule above ignores all *.sh)
+!/.gitea/android-sdk.sh
