@@ -166,7 +166,8 @@ public final class AudioAndHapticFeedbackManager {
         if (!mSoundOn) {
             return;
         }
-        if (hapticEvent != HapticEvent.KEY_PRESS) {
+        // KEY_TOGGLE (Shift) keeps the normal key-click sound; only its vibration differs.
+        if (hapticEvent != HapticEvent.KEY_PRESS && hapticEvent != HapticEvent.KEY_TOGGLE) {
             return;
         }
         final int soundRes = switch (code) {
@@ -205,7 +206,7 @@ public final class AudioAndHapticFeedbackManager {
         // (the view is no longer used for vibration; kept in the signature for callers)
         if (hapticEvent == HapticEvent.KEY_LONG_PRESS) {
             Haptics.INSTANCE.heavyClick();
-        } else if (hapticEvent == HapticEvent.GESTURE_MOVE) {
+        } else if (hapticEvent == HapticEvent.GESTURE_MOVE || hapticEvent == HapticEvent.KEY_TOGGLE) {
             Haptics.INSTANCE.tick();
         } else {
             Haptics.INSTANCE.click();

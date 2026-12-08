@@ -298,7 +298,11 @@ public final class PointerTracker implements PointerTrackerQueue.Element,
             return false;
         }
         if (key.isEnabled()) {
-            final HapticEvent hapticEvent = repeatCount == 0 ? HapticEvent.KEY_PRESS : HapticEvent.KEY_REPEAT;
+            // 鯨魚鍵盤 v1.0.2 (DESIGN.md v1.0.2-2.5): Shift toggles caps, so it gets the
+            // distinct KEY_TOGGLE tick instead of the normal key-press click. Shift never
+            // repeats, so repeatCount is always 0 here.
+            final HapticEvent hapticEvent = key.isShift() ? HapticEvent.KEY_TOGGLE
+                    : repeatCount == 0 ? HapticEvent.KEY_PRESS : HapticEvent.KEY_REPEAT;
             sListener.onPressKey(key.getCode(), repeatCount, getActivePointerTrackerCount(), hapticEvent);
             final boolean keyboardLayoutHasBeenChanged = mKeyboardLayoutHasBeenChanged;
             mKeyboardLayoutHasBeenChanged = false;

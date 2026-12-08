@@ -132,9 +132,11 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             return KEYBOARD_THEMES.firstOrNull { it.themeId == matchingId } ?: KEYBOARD_THEMES[DEFAULT_THEME_ID]
         }
 
-        fun getThemeActionAndEmojiKeyLabelFlags(themeId: Int): Int {
-            // Flat keeps the aspect ratio too: the enter key must stay a blue circle
-            // (v1.0.1-2.6); the ?123 key staying circular is a known small deviation from Gboard.
+        // 鯨魚鍵盤 v1.0.2 (DESIGN.md v1.0.2-2.1): the aspect-ratio flag is only for the
+        // action (enter) key, so it stays a blue circle (Gboard style). Every other
+        // bottom-row key (?123, emoji, comma, period, ...) is a normal text key and
+        // must NOT keep the background aspect ratio.
+        fun getThemeActionKeyLabelFlags(themeId: Int): Int {
             return if (themeId == THEME_ID_LXX_BASE || themeId == THEME_ID_ROUNDED_BASE
                 || themeId == THEME_ID_FLAT_BASE) Key.LABEL_FLAGS_KEEP_BACKGROUND_ASPECT_RATIO else 0
         }

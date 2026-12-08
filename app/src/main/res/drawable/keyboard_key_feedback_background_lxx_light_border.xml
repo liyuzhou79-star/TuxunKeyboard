@@ -10,5 +10,7 @@
         android:top="5dp"
         android:right="5dp"
         android:bottom="60dp" />
-    <corners android:radius="5dp" />
+    <!-- 鯨魚鍵盤 v1.0.2 (DESIGN.md v1.0.2-2.3, K03): corner walks M3E shapes.medium via
+         @dimen/key_preview_corner_radius, not a hand-written dp value. -->
+    <corners android:radius="@dimen/key_preview_corner_radius" />
 </shape>

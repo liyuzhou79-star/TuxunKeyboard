@@ -256,6 +256,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     // in 100ms, only when the words actually changed) so fast typing never leaves
     // the strip looking dim. The strip is a plain View, not Compose, so this is a
     // ViewPropertyAnimator fade rather than AnimatedContent.
+    // 鯨魚鍵盤 v1.0.2 (DESIGN.md v1.0.2-2.6): only dip to 0.75 when the strip is fully
+    // opaque; re-dipping on every keystroke while a fade is still in flight strobes
+    // the strip at typing speed.
     private var lastSuggestionSignature: String? = null
 
     private fun fadeSuggestionsIfChanged() {
@@ -264,7 +267,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         if (signature == lastSuggestionSignature) return
         lastSuggestionSignature = signature
         suggestionsStrip.animate().cancel()
-        suggestionsStrip.alpha = 0.75f
+        if (suggestionsStrip.alpha >= 1f) {
+            suggestionsStrip.alpha = 0.75f
+        }
         suggestionsStrip.animate().alpha(1f).setDuration(100).start()
     }
 
@@ -368,7 +373,11 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     override fun onLongClick(view: View): Boolean {
         if (view.tag is ToolbarKey) {
             onLongClickToolbarKey(view)
-            return true
+            // 鯨魚鍵盤 v1.0.2 (DESIGN.md v1.0.2-2.4): return false so the framework shows
+            // the tooltip set in createToolbarKey. The pin / long-press action above already
+            // ran; returning false does not trigger a click (the long press already consumed
+            // the gesture), and short presses never reach here so they never show a tooltip.
+            return false
         }
         AudioAndHapticFeedbackManager.getInstance().performHapticFeedback(this, HapticEvent.KEY_LONG_PRESS)
         return if (view is TextView && wordViews.contains(view)) {
