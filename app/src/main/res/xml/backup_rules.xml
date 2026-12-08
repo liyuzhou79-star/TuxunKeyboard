@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- fork: keep downloaded Emoji Kitchen images (up to ~1.7 GB) and extracted Chinese dictionaries out of backups -->
+<full-backup-content>
+    <exclude domain="file" path="emoji_kitchen/" />
+    <exclude domain="file" path="signal_emoji/" />
+    <exclude domain="device_file" path="emoji_kitchen/" />
+</full-backup-content>
