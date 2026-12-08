@@ -74,6 +74,20 @@ class ChineseInputHandler private constructor(
             return true
         }
         if (!composer.isComposing) {
+            // Next-word suggestions are on the strip: digits 1/2/3 pick them,
+            // mirroring the digit keys for composition candidates below.
+            // No suggestions shown -> the digit falls through to normal input.
+            if (cp in '1'.code..'3'.code) {
+                val word = nextWordCandidates.getOrNull(cp - '1'.code)
+                if (word != null) {
+                    commit(word)
+                    val prev = lastCommittedWord
+                    if (prev != null && prev != word) nextWordStore?.noteCommit(prev, word)
+                    lastCommittedWord = word
+                    showNextWordsOrClear()
+                    return true
+                }
+            }
             val punctuation = fullWidthPunctuation(cp) ?: return false
             connection.commitText(punctuation, 1)
             return true

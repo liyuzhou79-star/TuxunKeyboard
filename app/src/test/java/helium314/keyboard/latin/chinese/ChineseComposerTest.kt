@@ -177,6 +177,57 @@ class ChineseComposerTest {
         assertTrue(c2.candidates.take(12).any { it.text == "找" })
     }
 
+    @Test fun fuzzyPrefixZhaGivesZhao() {
+        // unfinished last syllable: "zha" is still short of "zhao", but 找/照
+        // must already surface near the top (v1.0.2-4.1), not behind 40 exact matches
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("zha")
+        assertTrue(c.candidates.take(10).any { it.text == "找" }, c.candidates.take(10).toString())
+        assertTrue(c.candidates.take(10).any { it.text == "照" }, c.candidates.take(10).toString())
+    }
+
+    @Test fun fuzzyPrefixSaGivesShang() {
+        // unfinished last syllable with a fuzzy initial: "sa" completes to 上/商
+        // via fuzzy "sha" -> shang, while the fuzzy exact match 啥 stays near the top.
+        // (沙 itself is a rare word in this dictionary, so it sits further down;
+        // what matters here is that the fuzzy prefix path adds 上 without pushing
+        // the fuzzy exact matches out of the list.)
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("sa")
+        assertTrue(c.candidates.take(10).any { it.text == "上" }, c.candidates.take(10).toString())
+        assertTrue(c.candidates.take(10).any { it.text == "啥" }, c.candidates.take(10).toString())
+        assertTrue(c.candidates.any { it.text == "沙" })
+    }
+
+    @Test fun fuzzyPrefixNihaGivesNihaoTop() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("niha")
+        assertTrue(c.candidates.take(3).any { it.text == "你好" }, c.candidates.take(5).toString())
+    }
+
+    @Test fun correctionStandardNiahoNoCorrection() {
+        // transposition needs the strong tier: standard must not correct "niaho"
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("niaho")
+        assertFalse(c.candidates.any { it.text == "你好" })
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun correctionLeavesLongPhraseAlone() {
+        // a valid long input assembled from shorter exact matches must not be "corrected"
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("woaizhongguo")
+        assertNull(c.correctionHint)
+        assertTrue(c.commitBest().startsWith("我"))
+    }
+
+    @Test fun correctionLeavesShijieAlone() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("shijie")
+        assertEquals("世界", c.candidates.first().text)
+        assertNull(c.correctionHint)
+    }
+
     @Test fun correctionNihap() {
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("nihap")
@@ -245,6 +296,28 @@ class ChineseComposerTest {
         assertFalse("真好吃" in store.suggest("火锅"), "one occurrence must not surface yet")
         store.noteCommit("火锅", "真好吃")
         assertTrue("真好吃" in store.suggest("火锅"))
+    }
+
+    @Test fun nextWordStrongLearnedBeatsBuiltin() {
+        // seen twice: still behind the built-in continuations; seen a third
+        // time: a real habit, ranked first (v1.0.2-4.4)
+        val store = NextWordStore(java.nio.file.Files.createTempDirectory("next-word-test").toFile())
+        store.noteCommit("你好", "在吗")
+        store.noteCommit("你好", "在吗")
+        assertEquals("吗", store.suggest("你好").first())
+        assertTrue("在吗" in store.suggest("你好"))
+        store.noteCommit("你好", "在吗")
+        assertEquals("在吗", store.suggest("你好").first())
+    }
+
+    @Test fun nextWordLearnedOrderIsStable() {
+        // equal counts break alphabetically, so the order does not depend on HashMap order
+        val store = NextWordStore(java.nio.file.Files.createTempDirectory("next-word-test").toFile())
+        store.noteCommit("火锅", "真好吃")
+        store.noteCommit("火锅", "真好吃")
+        store.noteCommit("火锅", "很辣")
+        store.noteCommit("火锅", "很辣")
+        assertEquals(listOf("很辣", "真好吃"), store.suggest("火锅"))
     }
 
     @Test fun pinyinKeyParsing() {

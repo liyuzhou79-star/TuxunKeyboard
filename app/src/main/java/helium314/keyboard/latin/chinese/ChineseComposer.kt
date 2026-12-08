@@ -144,9 +144,6 @@ class ChineseComposer(val engine: ChineseEngine) {
         val dict = engine.dictionary
         val seen = HashSet<String>()
         val result = ArrayList<Candidate>()
-        fun add(entries: List<ConversionDictionary.Entry>, count: Int) {
-            for (e in entries) if (seen.add(e.word)) result.add(Candidate(e.word, count))
-        }
         val lastIncomplete = !syl.last().complete
         for (count in syl.size downTo 1) {
             val base = syl.subList(0, count)
@@ -156,24 +153,38 @@ class ChineseComposer(val engine: ChineseEngine) {
             // exact matches keep their frequency, fuzzy matches count at 1/8 so an
             // exact match still wins but a much more common fuzzy word surfaces
             // (e.g. "si" -> 是, while "zhao" still keeps 找 first).
+            // When the last syllable is still being typed, prefix completions join
+            // the same ranking instead of being appended after it: a very common
+            // completion (e.g. "zha" -> 找/照) would otherwise sit behind 40
+            // exact matches for the shorter key. A completion is less certain than
+            // an exact match of what was typed, so it counts at 1/2; a fuzzy
+            // prefix completion counts at 1/16 (fuzzy and incomplete at once).
             val scored = HashMap<String, Scored>()
             fun put(entry: ConversionDictionary.Entry, score: Long) {
                 if (entry.word in seen) return
                 val prev = scored[entry.word]
                 if (prev == null || score > prev.score) scored[entry.word] = Scored(entry, score)
             }
-            userWords?.let { for (e in it.exact(baseKey, limit)) put(e, Long.MAX_VALUE) }
+            userWords?.let { for ((i, e) in it.exact(baseKey, limit).withIndex()) put(e, Long.MAX_VALUE - i) }
             for (e in dict.exact(baseKey, limit)) put(e, e.freq.toLong())
-            for (variant in engine.fuzzyVariants(base.map { it.key }, options))
+            val variants = engine.fuzzyVariants(base.map { it.key }, options)
+            for (variant in variants)
                 for (e in dict.exact(variant, VARIANT_LIMIT)) put(e, e.freq.toLong() / FUZZY_PENALTY)
+            if (count == syl.size) {
+                // user words whose pinyin starts with what was typed, still pinned first
+                userWords?.let { for ((i, e) in it.prefix(baseKey, FULL_LIMIT).withIndex()) put(e, Long.MAX_VALUE - i) }
+                if (lastIncomplete) {
+                    for (e in dict.prefix(baseKey, PREFIX_LIMIT)) put(e, e.freq.toLong() / PREFIX_PENALTY)
+                    // fuzzy variants of the unfinished last syllable, as prefixes:
+                    // "sa" also completes to 上/商 (via fuzzy "sha" -> shang), not just 沙
+                    for (variant in variants)
+                        for (e in dict.prefix(variant, VARIANT_PREFIX_LIMIT))
+                            put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
+                }
+            }
             scored.values.sortedByDescending { it.score }.take(limit).forEach {
                 result.add(Candidate(it.entry.word, count))
                 seen.add(it.entry.word)
-            }
-            if (count == syl.size) {
-                // user words whose pinyin starts with what was typed
-                userWords?.let { add(it.prefix(baseKey, FULL_LIMIT), count) }
-                if (lastIncomplete) add(dict.prefix(baseKey, limit), count)
             }
         }
         // Correction (fallback): only when the typed input cannot be converted at
@@ -217,7 +228,13 @@ class ChineseComposer(val engine: ChineseEngine) {
                     break
                 }
             }
-            if (correctedResults.isNotEmpty()) result.addAll(0, correctedResults)
+            if (correctedResults.isNotEmpty()) {
+                // Correction is the fallback tier: it goes after the full-length
+                // exact/fuzzy/prefix candidates, ahead of shorter partial matches,
+                // never ahead of a full exact match (v1.0.2-4.3).
+                val insertAt = result.indexOfFirst { it.syllables < syl.size }.takeIf { it >= 0 } ?: result.size
+                result.addAll(insertAt, correctedResults)
+            }
         }
         correctionHint = hint
         return result
@@ -228,6 +245,10 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val PARTIAL_LIMIT = 8
         private const val VARIANT_LIMIT = 8
         private const val FUZZY_PENALTY = 8L
+        private const val PREFIX_LIMIT = 40
+        private const val VARIANT_PREFIX_LIMIT = 8
+        private const val PREFIX_PENALTY = 2L
+        private const val FUZZY_PREFIX_PENALTY = 16L
         private const val MAX_ROUNDS = 64
     }
 

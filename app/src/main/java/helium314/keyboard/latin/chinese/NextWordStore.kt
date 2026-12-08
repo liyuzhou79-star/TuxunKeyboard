@@ -21,13 +21,26 @@ class NextWordStore(private val dir: File) {
         load()
     }
 
-    /** Likely words after [word]: built-in continuations first, then learned ones. */
+    /** Likely words after [word]: strong learned habits first, then built-in continuations, then weaker learned pairs. */
     @Synchronized fun suggest(word: String, limit: Int = 8): List<String> {
         val out = ArrayList<String>()
-        BUILTIN[word]?.let { for (w in it) if (out.size < limit && w !in out) out.add(w) }
-        learned[word]?.entries?.sortedByDescending { it.value }
+        // Learned pairs, most used first; equal counts break alphabetically so
+        // the order is stable run to run (HashMap order is not).
+        val learnedRanked = learned[word]?.entries
             ?.filter { it.value >= LEARNED_MIN_COUNT }
-            ?.forEach { if (out.size < limit && it.key !in out) out.add(it.key) }
+            ?.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
+            .orEmpty()
+        // A habit seen at least LEARNED_STRONG_COUNT times beats the generic
+        // built-in list; a pair seen only twice still ranks behind it (v1.0.2-4.4).
+        for (e in learnedRanked) {
+            if (e.value < LEARNED_STRONG_COUNT) break
+            if (out.size < limit && e.key !in out) out.add(e.key)
+        }
+        BUILTIN[word]?.let { for (w in it) if (out.size < limit && w !in out) out.add(w) }
+        for (e in learnedRanked) {
+            if (e.value >= LEARNED_STRONG_COUNT) continue
+            if (out.size < limit && e.key !in out) out.add(e.key)
+        }
         return out
     }
 
@@ -86,6 +99,8 @@ class NextWordStore(private val dir: File) {
 
     companion object {
         const val LEARNED_MIN_COUNT = 2
+        /** A learned pair seen this many times outranks the built-in continuations. */
+        const val LEARNED_STRONG_COUNT = 3
         private const val MAX_PREV = 300
         private const val FILE_NAME = "next_words.txt"
 
