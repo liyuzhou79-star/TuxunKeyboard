@@ -118,7 +118,7 @@ fun ShareGestureData(ids: List<Long>, onShared: () -> Unit,  onDeleted: () -> Un
         // copy mail address to clipboard, in case user doesn't use the mail intent
         val clip = LocalClipboard.current
         ButtonWithText(stringResource(R.string.gesture_data_copy_mail)) {
-            scope.launch { clip.setClipEntry(ClipEntry(ClipData.newPlainText("mail address", deobfuscateEmail(ctx)))) }
+            scope.launch { clip.setClipEntry(ClipEntry(ClipData.newPlainText(ctx.getString(R.string.gesture_data_mail_clip_label), deobfuscateEmail(ctx)))) }
         }
         Text(stringResource(R.string.gesture_data_mail_use))
         if (ids.size >= 10000) {
@@ -143,13 +143,13 @@ private fun createSendIntentChooser(context: Context): Intent {
     val shareFileIntent = Intent(Intent.ACTION_SEND).apply {
         type = "application/zip"
         putExtra(Intent.EXTRA_EMAIL, arrayOf(deobfuscateEmail(context)))
-        putExtra(Intent.EXTRA_SUBJECT, MAIL_SUBJECT)
+        putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.gesture_data_mail_subject, BuildConfig.VERSION_NAME))
         putExtra(Intent.EXTRA_TEXT, context.getString(R.string.gesture_data_email_body))
         putExtra(Intent.EXTRA_STREAM, getZipFileUri(context))
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
 
-    val chooser = Intent.createChooser(shareFileIntent, "share it").apply {
+    val chooser = Intent.createChooser(shareFileIntent, context.getString(R.string.gesture_data_share_chooser_title)).apply {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
         // if you are on an android older than N... you will have to just find your email in the list of apps!
@@ -276,5 +276,3 @@ private var gestureIdsBeingExported: List<Long>? = null
 private var progress: Int = 0
 
 private var zippedDataPath = "" // set after writing the file
-
-private const val MAIL_SUBJECT = "HeliBoard ${BuildConfig.VERSION_NAME} gesture data"

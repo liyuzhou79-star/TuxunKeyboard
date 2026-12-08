@@ -57,7 +57,8 @@ fun ThreeButtonAlertDialog(
             propagateMinConstraints = true
         ) {
             Surface(
-                shape = MaterialTheme.shapes.medium,
+                // M3E (v1.0.1, S19): dialogs use the extraLarge shape
+                shape = MaterialTheme.shapes.extraLarge,
                 color = MaterialTheme.colorScheme.surface,
                 contentColor = contentColorFor(MaterialTheme.colorScheme.surface),
             ) {
@@ -68,7 +69,8 @@ fun ThreeButtonAlertDialog(
                     bottom = if (reducePadding) 2.dp else 6.dp
                 )) {
                     title?.let {
-                        CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.titleMedium) {
+                        // M3E (v1.0.1, S19): dialog titles use titleLargeEmphasized
+                        CompositionLocalProvider(LocalTextStyle provides MaterialTheme.typography.titleLargeEmphasized) {
                             Box(Modifier.padding(PaddingValues(bottom = if (reducePadding) 4.dp else 16.dp))) {
                                 title()
                             }

@@ -106,7 +106,8 @@ fun DictionaryScreen(
                     )
                 }
             }
-        }
+        },
+        groupedItems = true,
     )
     if (showAddDictDialog) {
         ConfirmationDialog(

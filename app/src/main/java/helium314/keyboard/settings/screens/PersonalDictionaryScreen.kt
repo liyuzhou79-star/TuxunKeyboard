@@ -82,7 +82,8 @@ fun PersonalDictionaryScreen(
                 }
                 Icon(painterResource(R.drawable.ic_edit), stringResource(R.string.user_dict_settings_edit_dialog_title))
             }
-        }
+        },
+        groupedItems = true,
     )
     if (selectedWord != null) {
         EditWordDialog(selectedWord!!, locale) { selectedWord = null }
