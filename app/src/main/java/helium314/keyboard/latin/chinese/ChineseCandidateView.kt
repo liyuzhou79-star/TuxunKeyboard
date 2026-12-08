@@ -41,6 +41,16 @@ class ChineseCandidateView(context: Context, private val onPick: (Int) -> Unit) 
         itemAnimator = null
     }
 
+    /** Small "typed → corrected" note at the start of the row, shown only when a correction produced the candidates. */
+    private val hintTextSize = textSize * 0.7f
+    private val hintView = TextView(context).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, hintTextSize)
+        gravity = Gravity.CENTER
+        maxLines = 1
+        visibility = GONE
+        setPadding(cellPadding / 2, 0, cellPadding / 2, 0)
+    }
+
     private val expandButton = ImageView(context).apply {
         setImageResource(R.drawable.ic_arrow_left_rounded)
         scaleType = ImageView.ScaleType.CENTER
@@ -75,6 +85,7 @@ class ChineseCandidateView(context: Context, private val onPick: (Int) -> Unit) 
     init {
         orientation = HORIZONTAL
         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        addView(hintView, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
         addView(row, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         addView(expandButton, LayoutParams((40 * resources.displayMetrics.density).toInt(), LayoutParams.MATCH_PARENT))
         expandButton.rotation = 270f
@@ -96,6 +107,14 @@ class ChineseCandidateView(context: Context, private val onPick: (Int) -> Unit) 
         grid.scrollToPosition(0)
         expandButton.visibility = if (candidates.size > 1) VISIBLE else GONE
         if (candidates.isEmpty()) setExpanded(false)
+    }
+
+    /** Shows the "typed → corrected" note, or hides it when [hint] is null. */
+    fun setCorrectionHint(hint: String?) {
+        hintView.text = hint
+        hintView.visibility = if (hint.isNullOrEmpty()) GONE else VISIBLE
+        if (!hint.isNullOrEmpty())
+            hintView.setTextColor(Settings.getValues().mColors.get(ColorType.SUGGESTED_WORD))
     }
 
     fun setExpanded(expand: Boolean) {
