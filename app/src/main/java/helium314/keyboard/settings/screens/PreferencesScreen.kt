@@ -2,7 +2,6 @@
 package helium314.keyboard.settings.screens
 
 import android.content.Context
-import android.media.AudioManager
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -223,7 +222,9 @@ fun createPreferencesSettings(context: Context) = listOf(
         )
     },
     Setting(context, Settings.PREF_KEYPRESS_SOUND_VOLUME, R.string.prefs_keypress_sound_volume_settings) { setting ->
-        val audioManager = LocalContext.current.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        // capture the context here (composable scope): onValueChanged runs as an
+        // event callback, where LocalContext.current is not available
+        val ctx = LocalContext.current
         SliderPreference(
             name = setting.title,
             key = setting.key,
@@ -233,7 +234,8 @@ fun createPreferencesSettings(context: Context) = listOf(
                 else (it * 100).toInt().toString()
             },
             range = -0.01f..1f,
-            onValueChanged = { it?.let { audioManager.playSoundEffect(AudioManager.FX_KEYPRESS_STANDARD, it) } }
+            // 鯨魚鍵盤 v1.0.1: preview plays the bundled key sound, not the system tone
+            onValueChanged = { it?.let { AudioAndHapticFeedbackManager.getInstance().playKeyClickPreview(ctx, it) } }
         )
     },
 )

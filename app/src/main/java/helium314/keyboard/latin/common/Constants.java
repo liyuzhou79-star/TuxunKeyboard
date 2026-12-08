@@ -208,7 +208,7 @@ public final class Constants {
             case KeyCode.MULTIPLE_CODE_POINTS -> "text";
             case KeyCode.DELETE -> "delete";
             case KeyCode.SETTINGS -> "settings";
-            case KeyCode.VOICE_INPUT -> "shortcut";
+            case KeyCode.VOICE_INPUT -> "voice";
             case KeyCode.ACTION_NEXT -> "actionNext";
             case KeyCode.ACTION_PREVIOUS -> "actionPrevious";
             case KeyCode.LANGUAGE_SWITCH -> "languageSwitch";

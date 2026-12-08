@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.settings.screens
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Badge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -26,6 +28,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.dictionary.getDictionaryLocales
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
 import helium314.keyboard.latin.utils.SubtypeSettings
@@ -145,6 +148,21 @@ fun MainSettingsScreen(
                                     icon = R.drawable.ic_settings_toolbar
                                 ) { NextScreenIcon() }
                             },
+                            {
+                                // 鯨魚鍵盤 v1.0.1: Google voice input is gone; the mic key now
+                                // opens the built-in offline voice input, whose model is not
+                                // bundled yet. This row says so in plain words; tapping it
+                                // repeats the same message, it is not a dead button and it
+                                // does not promise a next screen (so no arrow).
+                                Preference(
+                                    name = stringResource(R.string.voice),
+                                    description = stringResource(R.string.voice_input_offline_summary),
+                                    onClick = {
+                                        Toast.makeText(ctx, R.string.voice_offline_coming_toast, Toast.LENGTH_SHORT).show()
+                                    },
+                                    icon = R.drawable.sym_keyboard_voice_rounded
+                                )
+                            },
                             if (JniUtils.sHaveGestureLib) ({
                                 Preference(
                                     name = stringResource(R.string.settings_screen_gesture),
@@ -179,7 +197,13 @@ fun MainSettingsScreen(
                                     name = stringResource(R.string.dictionary_settings_category),
                                     onClick = onClickDictionaries,
                                     icon = R.drawable.ic_dictionary
-                                ) { NextScreenIcon() }
+                                ) {
+                                    // M3E (v1.0.1, S25): badge with the number of
+                                    // installed dictionaries (locales with a dictionary)
+                                    val dictCount = remember { getDictionaryLocales(ctx).size }
+                                    if (dictCount > 0) Badge { Text(dictCount.toString()) }
+                                    NextScreenIcon()
+                                }
                             },
                         ),
                     )

@@ -22,5 +22,9 @@ keystore.properties
 *.jks
 # fork: never commit Signal emoji artwork (the app downloads it at runtime)
 /signal-emoji/
+# 鯨魚鍵盤 v1.0.1: the Sherpa-ONNX AAR is fetched at build time (see
+# app/build.gradle.kts downloadSherpaOnnxAar) and must never be committed —
+# the GitHub API refuses a 49 MB blob anyway.
+app/libs/*.aar
 # fork: CI helper (the rule above ignores all *.sh)
 !/.gitea/android-sdk.sh

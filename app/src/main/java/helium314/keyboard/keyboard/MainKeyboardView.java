@@ -646,19 +646,6 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
         return super.onHoverEvent(event);
     }
 
-    public void updateShortcutKey(final boolean available) {
-        final Keyboard keyboard = getKeyboard();
-        if (keyboard == null) {
-            return;
-        }
-        final Key shortcutKey = keyboard.getKey(KeyCode.VOICE_INPUT);
-        if (shortcutKey == null) {
-            return;
-        }
-        shortcutKey.setEnabled(available);
-        invalidateKey(shortcutKey);
-    }
-
     public void updateLockState(final int keyCode, final boolean locked) {
         final Keyboard keyboard = getKeyboard();
         if (keyboard == null) {
@@ -744,6 +731,14 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     private String layoutLanguageOnSpacebar(final Paint paint,
             final RichInputMethodSubtype subtype, final int width) {
         // Choose appropriate language name to fit into the width.
+
+        // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.6): Gboard shows the language name on the
+        // spacebar, "中文" for Chinese. The subtype display name otherwise resolves to
+        // the input method ("拼音"), so pin the language name here for zh subtypes
+        // (Pinyin and Zhuyin alike). No strings change: this is the keyboard body.
+        if ("zh".equals(subtype.getLocale().getLanguage())) {
+            return "中文";
+        }
 
         final List<Locale> secondaryLocales = Settings.getValues().mSecondaryLocales;
         // avoid showing same language twice
