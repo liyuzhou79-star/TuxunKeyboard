@@ -1,0 +1,218 @@
+import com.android.build.api.variant.ApplicationVariant
+import java.time.Duration
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    kotlin("plugin.serialization") version "2.4.0"
+    kotlin("plugin.compose") version "2.4.0"
+}
+
+android {
+    // M3E (2026-12-09): Compose 1.13.0 / material3 1.5.0 require compileSdk 37.1
+    // (checkDebugAarMetadata fails otherwise); AGP 9.1.1 supports the minorApiLevel DSL.
+    // targetSdk stays 37.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
+
+    // fork: release signing from environment (CI secrets) or a git-ignored keystore.properties at the repository
+    // root (storeFile, storePassword, keyAlias, keyPassword), skipped when not configured
+    val keystoreProps = Properties().apply {
+        rootProject.file("keystore.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+    }
+    fun signingValue(env: String, prop: String): String? = System.getenv(env) ?: keystoreProps.getProperty(prop)
+    val releaseKeystore = signingValue("SIGNING_KEYSTORE_FILE", "storeFile")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = signingValue("SIGNING_KEYSTORE_PASSWORD", "storePassword")
+                keyAlias = signingValue("SIGNING_KEY_ALIAS", "keyAlias")
+                keyPassword = signingValue("SIGNING_KEY_PASSWORD", "keyPassword")
+            }
+        }
+    }
+
+    defaultConfig {
+        applicationId = "com.tuxun.keyboard" // 鯨魚鍵盤 v1.0.0, installs next to stock LatinIME / upstream HeliBoard
+        minSdk = 21
+        targetSdk = 37
+        versionCode = 10000
+        versionName = "1.0.0"
+        ndk {
+            abiFilters.clear()
+            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
+        }
+        proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+    }
+
+    buildTypes {
+        release {
+            if (releaseKeystore != null) signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = false
+            isDebuggable = false
+            isJniDebuggable = false
+        }
+        create("nouserlib") { // same as release, but does not allow the user to provide a library
+            isMinifyEnabled = true
+            isShrinkResources = false
+            isDebuggable = false
+            isJniDebuggable = false
+        }
+        debug {
+            // "normal" debug has minify for smaller APK to fit the GitHub 25 MB limit when zipped
+            // and for better performance in case users want to install a debug APK
+            isMinifyEnabled = true
+            isJniDebuggable = false
+            applicationIdSuffix = ".debug"
+        }
+        create("fast") { // fork: optimized like release, but debug-signed with the debug app id, so it updates a debug install
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".debug"
+            matchingFallbacks += listOf("release")
+        }
+        create("runTests") { // build variant for running tests on CI that skips tests known to fail
+            isMinifyEnabled = false
+            isJniDebuggable = false
+        }
+        create("debugNoMinify") { // for faster builds in IDE
+            isDebuggable = true
+            isMinifyEnabled = false
+            isJniDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+            applicationIdSuffix = ".debug"
+            //isDefault = true // would be nice as default, but breaks unit test handling in Android Studio
+        }
+
+        androidComponents.onVariants { variant: ApplicationVariant ->
+            // fork: provider authorities derived from the applicationId so variants / upstream never clash
+            val appId = variant.applicationId.get()
+            variant.resValues.put(variant.makeResValueKey("string", "clipboard_provider_authority"),
+                com.android.build.api.variant.ResValue("$appId.clipprovider"))
+            variant.resValues.put(variant.makeResValueKey("string", "gesture_data_provider_authority"),
+                com.android.build.api.variant.ResValue("$appId.provider"))
+            variant.resValues.put(variant.makeResValueKey("string", "emoji_kitchen_provider_authority"),
+                com.android.build.api.variant.ResValue("$appId.emojikitchen"))
+            if (variant.buildType == "debug") {
+                // got a little too big for GitHub after some dependency upgrades, so we remove the largest dictionary
+                variant.androidResources.ignoreAssetsPatterns = listOf("main_ro.dict")
+                variant.proguardFiles = emptyList()
+                //noinspection ProguardAndroidTxtUsage we intentionally use the "normal" file here
+                variant.proguardFiles.add(project.layout.buildDirectory.file(project.buildFile.parent + "/dontoptimize.pro"))
+                variant.proguardFiles.add(project.layout.buildDirectory.file(project.buildFile.parent + "/proguard-rules.pro"))
+            }
+            variant.outputs.forEach { output ->
+                if (output is com.android.build.api.variant.impl.VariantOutputImpl) {
+                    output.outputFileName = "TuxunKeyboard_${defaultConfig.versionName}-${variant.buildType}.apk"
+                }
+            }
+        }
+    }
+
+    buildFeatures {
+        viewBinding = true
+        buildConfig = true
+        resValues = true
+        compose = true
+    }
+
+    externalNativeBuild {
+        ndkBuild {
+            path = File("src/main/jni/Android.mk")
+        }
+    }
+    ndkVersion = "28.0.13004108"
+
+    packaging {
+        jniLibs {
+            // shrinks APK by 3 MB, zipped size unchanged
+            useLegacyPackaging = true
+        }
+    }
+
+    testOptions {
+        unitTests {
+            isIncludeAndroidResources = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    // see https://github.com/HeliBorg/HeliBoard/issues/477
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
+
+    // fork: AGP only creates unit test tasks for testBuildType; runTests skips known-failing/network tests
+    testBuildType = "runTests"
+
+    // 鯨魚鍵盤 v1.0.0: namespace deliberately stays helium314.keyboard.latin (renaming it would
+    // move the R class and touch every import); only the applicationId (install identity) changed.
+    namespace = "helium314.keyboard.latin"
+    lint {
+        abortOnError = true
+        // fork: translations come from upstream's Weblate; new fork strings are English-only for now
+        disable += "MissingTranslation"
+    }
+}
+
+// fork: Robolectric downloads its Android framework jar (~150 MB) itself during the first test, without retries or a
+// timeout: on CI's flaky network the tests then hung for hours. Gradle fetches it instead (cached, retried, a clear
+// error when it fails) and Robolectric runs offline from that copy. The version is the one Robolectric 4.16.1 uses
+// for sdk=36 (app/src/test/resources/robolectric.properties); update both together.
+val robolectricJars = configurations.create("robolectricJars") { isTransitive = false }
+val robolectricDir = layout.buildDirectory.dir("robolectric-jars")
+val copyRobolectricJars = tasks.register<Copy>("copyRobolectricJars") {
+    from(robolectricJars)
+    into(robolectricDir)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(copyRobolectricJars)
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricDir.get().asFile.absolutePath)
+    timeout.set(Duration.ofMinutes(25)) // the suite takes about a minute; never hang a CI runner for hours
+    testLogging { events("failed") }
+}
+
+dependencies {
+    "robolectricJars"("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
+
+    // androidx
+    implementation("androidx.core:core-ktx:1.17.0") // 1.18.0 requires minSdk 23
+    implementation("androidx.recyclerview:recyclerview:1.4.0")
+    implementation("androidx.autofill:autofill:1.3.0")
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
+
+    // kotlin
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+
+    // compose — M3E (2026-12-09): BOM 2026.11.01 maps material3 to 1.5.0 (Compose 1.13.0);
+    // official floor is Kotlin 2.2+ and compileSdk 37.1, so Kotlin 2.4.0 stays.
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.compose.material3:material3:1.5.0")
+    implementation("androidx.compose.ui:ui-tooling-preview")
+    debugImplementation("androidx.compose.ui:ui-tooling")
+    "debugNoMinifyImplementation"("androidx.compose.ui:ui-tooling")
+    implementation("androidx.navigation:navigation-compose:2.9.8")
+    implementation("sh.calvin.reorderable:reorderable:3.1.0") // for easier re-ordering
+    implementation("com.github.skydoves:colorpicker-compose:1.1.3") // for user-defined colors, newer requires minSdk 23
+
+    // test
+    testImplementation(kotlin("test"))
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.jetbrains.kotlin:kotlin-test-junit")
+    testImplementation("org.mockito:mockito-core:5.23.0")
+    testImplementation("org.robolectric:robolectric:4.16.1")
+    testImplementation("androidx.test:runner:1.7.0")
+    testImplementation("androidx.test:core:1.7.0")
+}

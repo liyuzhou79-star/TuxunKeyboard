@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- fork: keep downloaded Emoji Kitchen images (up to ~1.7 GB) out of backups and device transfers -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="file" path="emoji_kitchen/" />
+        <exclude domain="file" path="signal_emoji/" />
+        <exclude domain="device_file" path="emoji_kitchen/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="emoji_kitchen/" />
+        <exclude domain="file" path="signal_emoji/" />
+        <exclude domain="device_file" path="emoji_kitchen/" />
+    </device-transfer>
+</data-extraction-rules>
