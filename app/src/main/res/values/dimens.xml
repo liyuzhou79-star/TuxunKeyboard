@@ -7,5 +7,9 @@
          key caps. Single source: the flat key drawables reference this dimen, no dp radius
          is written anywhere else for flat keys. -->
     <dimen name="key_flat_corner_radius">4dp</dimen>
+    <!-- 鯨魚鍵盤 v1.0.2 (DESIGN.md v1.0.2-2.3, K03): M3E shapes.medium corner for the
+         key-press popup. Single source: the key feedback drawable references this dimen,
+         no dp radius is written in the drawable. Value matches M3eShapes.medium (12dp). -->
+    <dimen name="key_preview_corner_radius">12dp</dimen>
     <dimen name="settings_screen_icon_inset">16dp</dimen>
 </resources>

@@ -3,6 +3,7 @@ package helium314.keyboard.latin.utils
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
@@ -30,6 +31,14 @@ fun createToolbarKey(context: Context, key: ToolbarKey): ImageButton {
     button.scaleType = ImageView.ScaleType.CENTER
     button.tag = key
     button.contentDescription = key.name.lowercase().getStringResourceOrName("", context)
+    // 鯨魚鍵盤 v1.0.2 (DESIGN.md v1.0.2-2.4): long-press tooltip, same localized text
+    // as the TalkBack description. View tooltips need API 26+; older devices get none.
+    // The tooltip only shows because SuggestionStripView returns false for toolbar-key
+    // long clicks (the pin / repeat action still runs first); short presses never
+    // reach the long-click path, so they never show a tooltip.
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        button.tooltipText = button.contentDescription
+    }
     setToolbarButtonActivatedState(button)
     button.setImageDrawable(KeyboardIconsSet.instance.getNewDrawable(key.name, context))
     return button
