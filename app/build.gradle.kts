@@ -48,6 +48,11 @@ android {
         targetSdk = 37
         versionCode = 10001
         versionName = "1.0.1"
+        // 鯨魚鍵盤 v1.0.2 opt: only ship UI strings for English + Chinese. The app's
+        // supported languages are zh/en (design card v1.0.0 §7); the other ~110 locale
+        // string sets only bloat resources.arsc (3.2 MB, stored uncompressed). Other
+        // languages fall back to the English strings, as before for missing keys.
+        resourceConfigurations += setOf("en", "zh", "zh-rCN", "zh-rTW")
         // 鯨魚鍵盤 v1.0.1: delivery is arm64-only (user decision, v1.0.0), and the
         // Sherpa-ONNX AAR is only packaged for arm64-v8a — the other ABIs would
         // only bloat the APK with native code no shipped device runs.
@@ -76,6 +81,12 @@ android {
             // "normal" debug has minify for smaller APK to fit the GitHub 25 MB limit when zipped
             // and for better performance in case users want to install a debug APK
             isMinifyEnabled = true
+            // v1.0.2 opt: also strip unused resources. Resources that are only
+            // reached through Resources.getIdentifier() with runtime-built names
+            // (label_*/layout_*/theme_name_*/style_name_*/popup_keys_* strings and
+            // the bare toolbar-key names) are protected by res/values/keep.xml —
+            // without it the shrinker would silently delete them.
+            isShrinkResources = true
             isJniDebuggable = false
             applicationIdSuffix = ".debug"
         }
@@ -108,8 +119,21 @@ android {
             variant.resValues.put(variant.makeResValueKey("string", "emoji_kitchen_provider_authority"),
                 com.android.build.api.variant.ResValue("$appId.emojikitchen"))
             if (variant.buildType == "debug") {
-                // got a little too big for GitHub after some dependency upgrades, so we remove the largest dictionary
-                variant.androidResources.ignoreAssetsPatterns = listOf("main_ro.dict")
+                // v1.0.2 opt: only package the dictionaries the app actually ships
+                // for — Chinese is in assets/chinese, English here. The other 16
+                // language dicts cost ~12 MB compressed and their subtypes are not
+                // enabled by default (design card v1.0.0 §7: delete in batches when
+                // slimming). The files stay in the repo; a user who enables one of
+                // these languages can still download its dictionary at runtime
+                // (dictionaries_in_dict_repo.txt) — a missing asset dict simply
+                // means no suggestions for that locale, it does not crash
+                // (DictionaryFactory skips dicts it cannot find).
+                variant.androidResources.ignoreAssetsPatterns = listOf(
+                    "main_bg.dict", "main_bn.dict", "main_de.dict", "main_el.dict",
+                    "main_es.dict", "main_fr.dict", "main_hu.dict", "main_it.dict",
+                    "main_nl.dict", "main_pl.dict", "main_pt-BR.dict", "main_pt-PT.dict",
+                    "main_ro.dict", "main_ru.dict", "main_sv.dict", "main_tr.dict",
+                )
                 variant.proguardFiles = emptyList()
                 //noinspection ProguardAndroidTxtUsage we intentionally use the "normal" file here
                 variant.proguardFiles.add(project.layout.buildDirectory.file(project.buildFile.parent + "/dontoptimize.pro"))

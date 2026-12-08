@@ -124,7 +124,9 @@ class ConversionDictionary(buffer: ByteBuffer) {
                 PREFIX_MATCH -> {
                     val freq = readFreq(i)
                     if (heap.size < limit) heap.add(freq to i)
-                    else if (freq > heap.peek()!!.first) { heap.poll(); heap.add(freq to i) }
+                    // v1.0.2 opt (stability): peek() is non-null once the heap
+                    // reached `limit`, but never crash on it if limit is 0.
+                    else if (freq > (heap.peek()?.first ?: 0)) { heap.poll(); heap.add(freq to i) }
                 }
             }
             i++; scanned++

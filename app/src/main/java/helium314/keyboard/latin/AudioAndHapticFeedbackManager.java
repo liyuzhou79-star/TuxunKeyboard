@@ -95,6 +95,23 @@ public final class AudioAndHapticFeedbackManager {
         mSoundIds.put(resId, soundId);
     }
 
+    /**
+     * v1.0.2 opt: release the SoundPool (native mixer + loaded samples) when the
+     * IME is destroyed, so it is not held while the keyboard is inactive. The
+     * pool is rebuilt lazily: init() on the next IME start, or
+     * playKeyClickPreview() from the settings screen. The id tables are cleared
+     * too — a stale sample id from the released pool must never be mistaken for
+     * a loaded sound after a rebuild.
+     */
+    public void releaseSoundPool() {
+        if (mSoundPool != null) {
+            mSoundPool.release();
+            mSoundPool = null;
+        }
+        mSoundIds.clear();
+        mLoadedSoundIds.clear();
+    }
+
     /** Keypress volume as a 0..1 SoundPool gain; the -0.01 "system default" means full. */
     private float keypressVolume() {
         if (mSettingsValues == null) {

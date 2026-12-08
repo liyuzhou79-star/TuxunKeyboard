@@ -50,6 +50,12 @@ object OfflineVoiceInput {
     private var permissionPending = false
     private val stopRequested = AtomicBoolean(false)
     private var engine: SherpaVoiceEngine? = null
+    // True while the recording thread is using the cached engine; a release
+    // requested in that window is deferred until the thread finishes.
+    @Volatile
+    private var engineInUse = false
+    @Volatile
+    private var releasePending = false
     private var imeRef: WeakReference<LatinIME>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -72,6 +78,32 @@ object OfflineVoiceInput {
     /** Stop a recording in flight, if any (e.g. the IME is being destroyed). */
     fun stopRecording() {
         stopRequested.set(true)
+    }
+
+    /**
+     * v1.0.2 opt: release the cached recognizer (native ONNX session + model)
+     * when the IME is destroyed, instead of holding it for the life of the
+     * process. If a recording is using the engine right now the release is
+     * deferred — the recording thread releases it when it finishes (see
+     * releaseEngineIfPending). The next voice tap simply creates a new engine.
+     * No-op today when no model is installed (the engine is never created).
+     */
+    fun releaseEngine() {
+        if (state == State.RECORDING || engineInUse) {
+            releasePending = true
+            return
+        }
+        releasePending = false
+        engine?.release()
+        engine = null
+    }
+
+    /** Releases the cached engine if a release was requested while it was busy. Runs on the main thread. */
+    private fun releaseEngineIfPending() {
+        if (!releasePending) return
+        releasePending = false
+        engine?.release()
+        engine = null
     }
 
     /** Result of the runtime microphone permission request. */
@@ -178,6 +210,7 @@ object OfflineVoiceInput {
             finishWithError(R.string.voice_recognition_failed)
             return
         }
+        engineInUse = true
         val shorts = ShortArray(SAMPLE_RATE / 10) // 100 ms per read
         var lastPartial = ""
         var lastChangeTime = System.currentTimeMillis()
@@ -217,10 +250,16 @@ object OfflineVoiceInput {
             audioRecord.release()
         }
         finalText = runCatching { engine.finish(stream) }.getOrDefault("")
+        // v1.0.2 opt: the stream holds native decoder state — release it after
+        // the final result, it is never reused. Then mark the engine free, so a
+        // release requested during the recording can go ahead.
+        runCatching { stream.release() }
+        engineInUse = false
         if (finalText.isEmpty()) finalText = lastPartial
         val text = finalText
         mainHandler.post {
             state = State.IDLE
+            releaseEngineIfPending()
             val ic = ime?.currentInputConnection
             if (text.isNotEmpty()) {
                 ic?.commitText(text, 1)
@@ -236,6 +275,7 @@ object OfflineVoiceInput {
     private fun finishWithError(messageRes: Int) {
         mainHandler.post {
             state = State.IDLE
+            releaseEngineIfPending()
             imeRef?.get()?.let { toast(it, messageRes) }
             Haptics.error()
         }
