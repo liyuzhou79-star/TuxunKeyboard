@@ -95,6 +95,48 @@
     <string name="settings_category_miscellaneous">杂项</string>
     <string name="settings_category_clipboard_history">剪贴板历史</string>
     <string name="settings_category_correction">更正</string>
+    <!-- Pinyin (v1.0.1) -->
+    <string name="settings_category_pinyin">拼音</string>
+    <string name="pinyin_fuzzy_title">模糊拼音</string>
+    <string name="pinyin_fuzzy_summary">打错相近的音也能出正确的字，例如打“si”能出“是”。</string>
+    <string name="pinyin_fuzzy_pair_summary">这一对发音不分，打其中一个也能出另一个的词。</string>
+    <string name="pinyin_fuzzy_pair_enable_first">先打开上面的模糊拼音总开关。</string>
+    <string name="pinyin_fuzzy_pair_z_zh">z ~ zh</string>
+    <string name="pinyin_fuzzy_pair_c_ch">c ~ ch</string>
+    <string name="pinyin_fuzzy_pair_s_sh">s ~ sh</string>
+    <string name="pinyin_fuzzy_pair_n_l">n ~ l</string>
+    <string name="pinyin_fuzzy_pair_r_l">r ~ l</string>
+    <string name="pinyin_fuzzy_pair_f_h">f ~ h</string>
+    <string name="pinyin_fuzzy_pair_an_ang">an ~ ang</string>
+    <string name="pinyin_fuzzy_pair_en_eng">en ~ eng</string>
+    <string name="pinyin_fuzzy_pair_in_ing">in ~ ing</string>
+    <string name="pinyin_next_word_title">联想下一个词</string>
+    <string name="pinyin_next_word_summary">打完一个词后，自动推荐接下来可能要打的词，只在本机学习，不上传。</string>
+    <string name="pinyin_correction_title">拼音纠正</string>
+    <string name="pinyin_correction_summary">打错拼音时自动纠正候选词，例如打“nihap”也能出“你好”。</string>
+    <string name="pinyin_correction_off">关</string>
+    <string name="pinyin_correction_standard">标准</string>
+    <string name="pinyin_correction_strong">强</string>
+    <string name="pinyin_user_dict_auto_learn_title">自动收录自造词</string>
+    <string name="pinyin_user_dict_auto_learn_summary">同一个自造词打过两次后，自动收到用户词典里，只存本机。</string>
+    <!-- User dictionary (v1.0.1) -->
+    <string name="dictionary_tab_system">系统词典</string>
+    <string name="dictionary_tab_user">用户词典</string>
+    <string name="user_dict_word_hint">词，例如：李小明</string>
+    <string name="user_dict_pinyin_hint">拼音，例如：li xiao ming</string>
+    <string name="user_dict_add">加入词典</string>
+    <string name="user_dict_pinyin_error">拼音不对，请检查后再试。</string>
+    <string name="user_dict_added">已加入用户词典。</string>
+    <string name="user_dict_removed">已删除。</string>
+    <string name="user_dict_undo">撤销</string>
+    <string name="user_dict_empty">还没有自造词，在上方输入词和拼音加入。</string>
+    <string name="user_dict_filter_all">全部</string>
+    <string name="user_dict_filter_auto">自动收录</string>
+    <string name="user_dict_filter_manual">手动添加</string>
+    <string name="user_dict_count">共 %1$d 个词</string>
+    <string name="user_dict_manual">手动</string>
+    <string name="user_dict_auto">自动</string>
+    <string name="user_dict_word_exists">这个词已经在词典里了。</string>
     <string name="settings_category_experimental">实验性</string>
     <string name="settings_no_limit">无限制</string>
     <string name="enable_clipboard_history">启用剪贴板历史</string>
@@ -222,7 +264,7 @@
     <string name="theme_name_dynamic" tools:keep="@string/theme_name_dynamic">动态配色</string>
     <string name="save_log">保存日志</string>
     <string name="license">开放源代码许可</string>
-    <string name="gnu_gpl">GNU General Public License v3.0</string>
+    <string name="gnu_gpl">GNU 通用公共授权 v3.0</string>
     <string name="dialog_close">关闭</string>
     <string name="settings_screen_about">关于</string>
     <string name="version">版本</string>
@@ -256,6 +298,14 @@
     <string name="show_popup_keys_more">添加常见变体</string>
     <string name="show_popup_keys_all">添加所有可用变体</string>
     <string name="voice" tools:keep="@string/voice">语音输入</string>
+    <!-- 鯨魚鍵盤 v1.0.1: 离线语音输入即将推出，模型尚未内置 -->
+    <string name="voice_input_offline_summary">离线语音输入即将推出，后续版本接入本机识别，不联网，录音不上传。</string>
+    <string name="voice_offline_coming_toast">离线语音输入即将推出</string>
+    <string name="voice_preparing">正在准备离线语音…</string>
+    <string name="voice_listening">正在听，说完再点一下麦克风结束</string>
+    <string name="voice_no_permission">请允许麦克风权限，才能用语音输入</string>
+    <string name="voice_not_heard">没听清，再试一次</string>
+    <string name="voice_recognition_failed">语音识别失败，再试一次</string>
     <string name="left" tools:keep="@string/left">左</string>
     <string name="pinned_toolbar_keys">选择固定工具栏键</string>
     <string name="quick_pin_toolbar_keys">长按固定工具栏键</string>
@@ -346,9 +396,9 @@
     <string name="prefs_space_bar_text">空格键上的自定义文本</string>
     <string name="layout_emoji_bottom_row" tools:keep="@string/layout_emoji_bottom_row">表情符号底行</string>
     <string name="layout_clip_bottom_row" tools:keep="@string/layout_clip_bottom_row">剪贴板底行</string>
-    <string name="label_delete_key" tools:keep="@string/label_delete_key">Delete</string>
-    <string name="label_shift_key_locked" tools:keep="@string/label_shift_key_locked">Caps lock</string>
-    <string name="label_shift_key_shifted" tools:keep="@string/label_shift_key_shifted">Shift（已按下）</string>
+    <string name="label_delete_key">删除</string>
+    <string name="label_shift_key_locked">大寫鎖定</string>
+    <string name="label_shift_key_shifted">上檔（已按下）</string>
     <string name="label_stop_onehanded_mode_key" tools:keep="@string/label_stop_onehanded_mode_key">关闭单手模式</string>
     <string name="label_resize_onehanded_key" tools:keep="@string/label_resize_onehanded_key">调整单手模式</string>
     <string name="label_switch_onehanded_key" tools:keep="@string/label_switch_onehanded_key">切换单手模式</string>
@@ -361,10 +411,10 @@
     <string name="key_code">键码</string>
     <string name="long_press_code">长按代码</string>
     <string name="customize_icons">自定义图标</string>
-    <string name="label_shift_key" tools:keep="@string/label_shift_key">Shift</string>
-    <string name="label_enter_key" tools:keep="@string/label_enter_key">Enter</string>
-    <string name="label_tab_key" tools:keep="@string/label_tab_key">Tab</string>
-    <string name="label_space_key_for_number_layout" tools:keep="@string/label_space_key_for_number_layout">Space（数字布局）</string>
+    <string name="label_shift_key">上档</string>
+    <string name="label_enter_key">确认</string>
+    <string name="label_tab_key">Tab</string>
+    <string name="label_space_key_for_number_layout">空格鍵（數字佈局）</string>
     <string name="label_bin" tools:keep="@string/label_bin">删除</string>
     <string name="customize_icons_reset_message">确定要重置所有自定义图标？</string>
     <string name="vibrate_in_dnd_mode">在勿扰模式时振动</string>
@@ -551,4 +601,62 @@
     <string name="gesture_data_swipe_o_scope">滑行输入数据可视化工具：&lt;a href=%s&gt;Swipe-O-Scope&lt;/a&gt;</string>
     <string name="show_dpad_key">方向键</string>
     <string name="recent_emojis_cleared">已清除最近使用的表情符号</string>
+
+    <!-- 鯨魚鍵盤 v1.0.1: new translations (inventory 2026-12-09) -->
+    <string name="app_slogan">100% 开放原始码键盘，基于 AOSP。</string>
+    <string name="settings_group_keyboard">键盘</string>
+    <string name="settings_group_language">语言</string>
+    <string name="settings_group_more">更多</string>
+    <string name="system_languages_summary">像系统键盘一样选择本键盘的语言；这里与「语言与布局」的变更会保持同步。</string>
+    <string name="system_languages_title">Android 语言设定</string>
+    <string name="subtype_generic_pinyin">%s（拼音）</string>
+    <string name="subtype_generic_zhuyin">%s（注音）</string>
+    <string name="vibrate_on_keypress_summary">控制本 App 全部震动的总开关</string>
+    <string name="accent_shifted_icon">上档键图示（变音）</string>
+    <string name="delete_swipe_letters">字母</string>
+    <string name="delete_swipe_words">单字</string>
+    <string name="prefs_enable_hardware_keyboard">支援实体键盘</string>
+    <string name="debug_settings_title">侦错设定</string>
+    <string name="prefs_debug_settings_enabled">已开启侦错设定，请到进阶设定查看。</string>
+    <string name="settings_group_about_community">开放原始码与社群</string>
+    <string name="settings_group_about_debug">侦错</string>
+    <string name="prefs_debug_mode">侦错模式</string>
+    <string name="prefs_export_dynamic_dicts">汇出词典</string>
+    <string name="prefs_force_non_distinct_multitouch">强制非独立多点触控</string>
+    <string name="prefs_show_debug_settings">开启侦错设定</string>
+    <string name="prefs_show_suggestion_infos">显示候选字资讯</string>
+    <string name="sliding_key_input_preview">显示滑动指示</string>
+    <string name="sliding_key_input_preview_summary">从上档或符号键滑出时显示视觉提示</string>
+    <string name="gesture_data_single_instance_per_word">每个单字只显示一笔</string>
+    <string name="layout_group_symbols">符号</string>
+    <string name="layout_group_numbers">数字</string>
+    <string name="layout_group_dpad_phone">方向键、电话与底行</string>
+    <string name="layout_purpose_symbols">符号键盘的按键排列</string>
+    <string name="layout_purpose_symbols_shifted">第二页符号键盘</string>
+    <string name="layout_purpose_functional">上方功能键列</string>
+    <string name="layout_purpose_number">数字键盘的按键排列</string>
+    <string name="layout_purpose_number_row">字母键上方的数字行</string>
+    <string name="layout_purpose_numpad">输入数字的数字小键盘</string>
+    <string name="layout_purpose_numpad_landscape">横向时显示的数字小键盘</string>
+    <string name="layout_purpose_dpad">移动光标的方向键</string>
+    <string name="layout_purpose_phone">电话拨号键盘的按键</string>
+    <string name="layout_purpose_phone_symbols">电话键盘上的符号</string>
+    <string name="layout_purpose_emoji_bottom">表情符号键盘的底行</string>
+    <string name="layout_purpose_clipboard_bottom">剪贴簿键盘的底行</string>
+    <string name="crash_report_found">找到当机报告文件</string>
+    <string name="crash_report_ignore">忽略</string>
+    <string name="crash_report_get">取得</string>
+    <string name="theme_clipboard_label">鲸鱼键盘主题</string>
+    <string name="gesture_data_wiki_link">鲸鱼键盘 Wiki</string>
+    <string name="gesture_data_mail_subject">鲸鱼键盘 %s 手势资料</string>
+
+    <!-- 鯨魚鍵盤 v1.0.1: dynamically-looked-up names (labels) -->
+    <string name="style_name_Flat">扁平</string>
+
+    <!-- 鯨魚鍵盤 v1.0.1: search tooltip + Share dialog texts -->
+    <string name="gesture_data_share_chooser_title">分享</string>
+    <string name="gesture_data_mail_clip_label">电子邮件地址</string>
+
+    <!-- 鯨魚鍵盤 v1.0.1: reorder drag handle TalkBack label -->
+    <string name="reorder_drag_handle">重新排序</string>
 </resources>
