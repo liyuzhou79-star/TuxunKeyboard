@@ -64,7 +64,8 @@ fun PersonalDictionariesScreen(
                 Text(it.getLocaleDisplayNameForUserDictSettings(ctx), style = MaterialTheme.typography.bodyLarge)
                 NextScreenIcon()
             }
-        }
+        },
+        groupedItems = true,
     )
 }
 

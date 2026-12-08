@@ -3,6 +3,7 @@ package helium314.keyboard.settings
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -25,13 +26,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -52,7 +57,7 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.BackButton
 import helium314.keyboard.latin.utils.CloseIcon
 import helium314.keyboard.latin.utils.SearchIcon
-import helium314.keyboard.settings.preferences.PreferenceCategory
+import helium314.keyboard.settings.preferences.SettingsGroup
 
 @Composable
 fun SearchSettingsScreen(
@@ -70,20 +75,43 @@ fun SearchSettingsScreen(
                 Scaffold(
                     contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
                 ) { innerPadding ->
-                    Column(
-                        Modifier.verticalScroll(rememberScrollState()).then(Modifier.padding(innerPadding))
-                    ) {
-                        settings.forEach {
-                            if (it is Int) {
-                                PreferenceCategory(stringResource(it))
-                            } else {
-                                // this only animates appearing prefs
-                                // a solution would be using a list(visible to key)
-                                AnimatedVisibility(visible = it != null) {
-                                    if (it != null)
-                                        SettingsActivity.settingsContainer[it]?.Preference()
+                    // M3E (v1.0.1): settings render as grouped cards (SettingsGroup).
+                    // Each Int header starts a new group; rows before the first
+                    // header form a group without a title. Conditional (null)
+                    // rows and keys missing from the container are dropped, so
+                    // a group never renders an empty card.
+                    val groups = ArrayList<Pair<Int?, ArrayList<Setting>>>()
+                    var current: Pair<Int?, ArrayList<Setting>>? = null
+                    settings.forEach { item ->
+                        when (item) {
+                            is Int -> {
+                                current = item to ArrayList()
+                                groups.add(current!!)
+                            }
+                            is String -> {
+                                val setting = SettingsActivity.settingsContainer[item]
+                                if (setting != null) {
+                                    if (current == null) {
+                                        current = null to ArrayList()
+                                        groups.add(current!!)
+                                    }
+                                    current!!.second.add(setting)
                                 }
                             }
+                            // null (conditional row) or anything else: skip
+                        }
+                    }
+                    Column(
+                        Modifier.verticalScroll(rememberScrollState())
+                            .then(Modifier.padding(innerPadding))
+                            .padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 32.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        groups.filter { it.second.isNotEmpty() }.forEach { (titleRes, groupSettings) ->
+                            SettingsGroup(
+                                title = titleRes?.let { stringResource(it) },
+                                rows = groupSettings.map { setting -> { setting.Preference() } },
+                            )
                         }
                     }
                     // lazyColumn has janky scroll for a while (not sure why compose gets smoother after a while)
@@ -120,6 +148,9 @@ fun <T: Any?> SearchScreen(
     icon: @Composable (() -> Unit)? = null,
     menu: List<Pair<String, () -> Unit>>? = null,
     content: @Composable (ColumnScope.() -> Unit)? = null,
+    // M3E (v1.0.1): list pages (languages, dictionaries, colors, ...) render
+    // their rows as one grouped card instead of a flat list.
+    groupedItems: Boolean = false,
 ) {
     // searchText and showSearch should have the same remember or rememberSaveable
     // saveable survives orientation changes and switching between screens, but shows the
@@ -153,7 +184,14 @@ fun <T: Any?> SearchScreen(
                         },
                         actions = {
                             if (icon == null)
-                                IconButton(onClick = { setShowSearch(!showSearch) }) { SearchIcon() }
+                                // M3E (v1.0.1, S22): long-press the search button for a tooltip
+                                TooltipBox(
+                                    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+                                    tooltip = { PlainTooltip { Text(stringResource(R.string.search_field_placeholder)) } },
+                                    state = rememberTooltipState(),
+                                ) {
+                                    IconButton(onClick = { setShowSearch(!showSearch) }) { SearchIcon() }
+                                }
                             else
                                 icon()
                             if (menu != null)
@@ -200,9 +238,22 @@ fun <T: Any?> SearchScreen(
                     Scaffold(
                         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
                     ) { innerPadding ->
-                        LazyColumn(contentPadding = innerPadding) {
-                            items(items) {
-                                itemContent(it)
+                        LazyColumn(
+                            modifier = if (groupedItems) Modifier.padding(horizontal = 16.dp, top = 12.dp, bottom = 32.dp)
+                            else Modifier,
+                            contentPadding = innerPadding
+                        ) {
+                            if (groupedItems) {
+                                item {
+                                    SettingsGroup(
+                                        title = null,
+                                        rows = items.map { entry -> { itemContent(entry) } },
+                                    )
+                                }
+                            } else {
+                                items(items) {
+                                    itemContent(it)
+                                }
                             }
                         }
                     }

@@ -56,20 +56,24 @@ fun GroupedRow(
  * A settings group: small title above, rows as connected cards with 4dp gaps.
  * Rows are given as a list so the position/count is always right, including
  * conditional rows (pass listOfNotNull for those).
+ * A null [title] renders the group without a title (used for pages whose
+ * rows come before any category header).
  */
 @Composable
 fun SettingsGroup(
-    title: String,
+    title: String?,
     modifier: Modifier = Modifier,
     rows: List<@Composable () -> Unit>,
 ) {
     Column(modifier) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-        )
+        if (title != null) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
+            )
+        }
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             rows.forEachIndexed { index, row ->
                 GroupedRow(index = index, count = rows.size) { row() }
