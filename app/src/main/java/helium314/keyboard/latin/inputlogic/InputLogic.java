@@ -293,7 +293,8 @@ public final class InputLogic {
     // interface
     public InputTransaction onPickSuggestionManually(SettingsValues settingsValues, SuggestedWordInfo suggestionInfo,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
-        if (mChinese != null && mChinese.isComposing()) {
+        // fork: the Chinese handler also owns next-word suggestions shown when not composing
+        if (mChinese != null && (mChinese.isComposing() || mChinese.hasNextWordSuggestions())) {
             final Event chineseEvent = Event.createSuggestionPickedEvent(suggestionInfo);
             final InputTransaction chineseTransaction = new InputTransaction(settingsValues, chineseEvent,
                     SystemClock.uptimeMillis(), mSpaceState, keyboardCapsMode);
@@ -898,10 +899,9 @@ public final class InputLogic {
                 mLatinIME.showInputPickerDialog();
                 break;
             case KeyCode.VOICE_INPUT:
-                // switching to shortcut IME, shift state, keyboard,... is handled by LatinIME,
-                // {@link KeyboardSwitcher#onEvent(Event)}, or {@link #onPressKey(int,int,boolean)} and {@link #onReleaseKey(int,boolean)}.
-                // We need to switch to the shortcut IME. This is handled by LatinIME since the
-                // input logic has no business with IME switching.
+                // 鯨魚鍵盤 v1.0.1: the voice key is handled by LatinIME, which opens the
+                // built-in offline voice input. The old system shortcut IME (Google voice)
+                // route is gone; there is nothing for the input logic to do here.
             case KeyCode.EMOJI, KeyCode.TOGGLE_ONE_HANDED_MODE, KeyCode.SWITCH_ONE_HANDED_MODE, KeyCode.TOGGLE_FLOATING_WINDOW,
                  KeyCode.KEY_REPEAT: // can be configured on main layout using !code/-11000, and we shouldn't crash on this in debug mode
                 break;

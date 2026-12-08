@@ -105,6 +105,12 @@ public class SettingsValues {
     public final List<String> mPopupKeyHintOrder;
     public final List<Locale> mSecondaryLocales;
     public final boolean mBigramPredictionEnabled;// Use bigrams to predict the next word when there is no input for it yet
+    // Pinyin input features (v1.0.1)
+    public final boolean mPinyinFuzzyEnabled;
+    public final int mPinyinFuzzyPairs; // bitmask, see helium314.keyboard.latin.chinese.FuzzyPair
+    public final boolean mPinyinNextWordEnabled;
+    public final boolean mPinyinUserDictAutoLearn;
+    public final String mPinyinCorrectionStrength; // "off", "standard", or "strong"
     public final boolean mSuggestPunctuation;
     public final boolean mCenterSuggestionTextToEnter;
     public final boolean mGestureInputEnabled;
@@ -236,6 +242,16 @@ public class SettingsValues {
         mAutoCorrectShortcuts = prefs.getBoolean(Settings.PREF_AUTOCORRECT_SHORTCUTS, Defaults.PREF_AUTOCORRECT_SHORTCUTS);
         mBackspaceRevertsAutocorrect = prefs.getBoolean(Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT, Defaults.PREF_BACKSPACE_REVERTS_AUTOCORRECT);
         mBigramPredictionEnabled = prefs.getBoolean(Settings.PREF_BIGRAM_PREDICTIONS, Defaults.PREF_BIGRAM_PREDICTIONS);
+        mPinyinFuzzyEnabled = prefs.getBoolean(Settings.PREF_PINYIN_FUZZY_ENABLED, Defaults.PREF_PINYIN_FUZZY_ENABLED);
+        int fuzzyPairs = 0;
+        for (helium314.keyboard.latin.chinese.FuzzyPair pair : helium314.keyboard.latin.chinese.FuzzyPair.values()) {
+            if (prefs.getBoolean(Settings.PREF_PINYIN_FUZZY_PAIR_PREFIX + pair.getPrefSuffix(), Defaults.PREF_PINYIN_FUZZY_PAIR))
+                fuzzyPairs |= pair.getBit();
+        }
+        mPinyinFuzzyPairs = fuzzyPairs;
+        mPinyinNextWordEnabled = prefs.getBoolean(Settings.PREF_PINYIN_NEXT_WORD_ENABLED, Defaults.PREF_PINYIN_NEXT_WORD_ENABLED);
+        mPinyinUserDictAutoLearn = prefs.getBoolean(Settings.PREF_PINYIN_USER_DICT_AUTO_LEARN, Defaults.PREF_PINYIN_USER_DICT_AUTO_LEARN);
+        mPinyinCorrectionStrength = prefs.getString(Settings.PREF_PINYIN_CORRECTION_STRENGTH, Defaults.PREF_PINYIN_CORRECTION_STRENGTH);
         mSuggestPunctuation = prefs.getBoolean(Settings.PREF_SUGGEST_PUNCTUATION, Defaults.PREF_SUGGEST_PUNCTUATION);
         mSuggestClipboardContent = prefs.getBoolean(Settings.PREF_SUGGEST_CLIPBOARD_CONTENT, Defaults.PREF_SUGGEST_CLIPBOARD_CONTENT);
         mDoubleSpacePeriodTimeout = 1100; // ms

@@ -144,4 +144,115 @@ class ChineseComposerTest {
         assertTrue("课" in words.take(10), words.take(10).toString())
         assertTrue(words.size > 30, "only ${words.size} candidates")
     }
+
+    @Test fun fuzzySiGivesShi() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("si")
+        assertTrue(c.candidates.take(10).any { it.text == "是" }, c.candidates.take(10).toString())
+    }
+
+    @Test fun fuzzyOffSiHasNoShi() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyEnabled = false)
+        c.typeAll("si")
+        assertFalse(c.candidates.any { it.text == "是" })
+    }
+
+    @Test fun fuzzyZaoGivesZhao() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("zao")
+        assertTrue(c.candidates.take(12).any { it.text == "找" }, c.candidates.take(12).toString())
+        assertTrue(c.candidates.take(12).any { it.text == "照" }, c.candidates.take(12).toString())
+    }
+
+    @Test fun fuzzyPairSwitch() {
+        // only s~sh off: "si" loses 是, "zao" still gains 找
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyPairs = FuzzyPair.ALL_BITS and FuzzyPair.S_SH.bit.inv())
+        c.typeAll("si")
+        assertFalse(c.candidates.any { it.text == "是" })
+        val c2 = ChineseComposer(PinyinEngine(pinyinDict))
+        c2.options = PinyinOptions.DEFAULT.copy(fuzzyPairs = FuzzyPair.ALL_BITS and FuzzyPair.S_SH.bit.inv())
+        c2.typeAll("zao")
+        assertTrue(c2.candidates.take(12).any { it.text == "找" })
+    }
+
+    @Test fun correctionNihap() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nihap")
+        assertEquals("你好", c.candidates.first().text)
+        assertEquals("nihap → nihao", c.correctionHint)
+    }
+
+    @Test fun correctionOffNihapHasNoNihao() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(correction = CorrectionStrength.OFF)
+        c.typeAll("nihap")
+        assertFalse(c.candidates.any { it.text == "你好" })
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun correctionStrongTransposition() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(correction = CorrectionStrength.STRONG)
+        c.typeAll("niaho")
+        assertEquals("你好", c.candidates.first().text)
+    }
+
+    @Test fun correctionLeavesCorrectInputAlone() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nihao")
+        assertEquals("你好", c.candidates.first().text)
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun userDictionaryWordFirst() {
+        val dir = java.nio.file.Files.createTempDirectory("user-dict-test").toFile()
+        val userDict = UserDictionary(dir)
+        userDict.systemDict = pinyinDict
+        assertTrue(userDict.add("李小明", "li xiao ming", true))
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.userWords = userDict
+        c.typeAll("lixiaoming")
+        assertEquals("李小明", c.candidates.first().text)
+        // typing only the first two syllables already offers it
+        val c2 = ChineseComposer(PinyinEngine(pinyinDict))
+        c2.userWords = userDict
+        c2.typeAll("lixiao")
+        assertTrue(c2.candidates.take(10).any { it.text == "李小明" }, c2.candidates.take(10).toString())
+    }
+
+    @Test fun userDictionaryAutoLearn() {
+        val dir = java.nio.file.Files.createTempDirectory("user-dict-test").toFile()
+        val userDict = UserDictionary(dir)
+        userDict.systemDict = pinyinDict
+        assertFalse(userDict.contains("李小明"))
+        userDict.noteCommit("li xiao ming", "李小明")
+        assertFalse(userDict.contains("李小明"), "one occurrence must not auto-add yet")
+        userDict.noteCommit("li xiao ming", "李小明")
+        assertTrue(userDict.contains("李小明"))
+        // system words are never auto-learned
+        userDict.noteCommit("ni hao", "你好")
+        userDict.noteCommit("ni hao", "你好")
+        assertFalse(userDict.contains("你好"))
+    }
+
+    @Test fun nextWordBuiltinAndLearned() {
+        val store = NextWordStore(java.nio.file.Files.createTempDirectory("next-word-test").toFile())
+        assertTrue("吗" in store.suggest("你好"), store.suggest("你好").toString())
+        assertTrue(store.suggest("火锅").isEmpty())
+        store.noteCommit("火锅", "真好吃")
+        assertFalse("真好吃" in store.suggest("火锅"), "one occurrence must not surface yet")
+        store.noteCommit("火锅", "真好吃")
+        assertTrue("真好吃" in store.suggest("火锅"))
+    }
+
+    @Test fun pinyinKeyParsing() {
+        assertEquals("li xiao ming", PinyinEngine.parsePinyinKey("li xiao ming"))
+        assertEquals("li xiao ming", PinyinEngine.parsePinyinKey("lixiaoming"))
+        assertEquals("li xiao ming", PinyinEngine.parsePinyinKey("li'xiao'ming"))
+        assertEquals("lve", PinyinEngine.parsePinyinKey("lue"))
+        assertNull(PinyinEngine.parsePinyinKey("zzzz"))
+        assertNull(PinyinEngine.parsePinyinKey(""))
+    }
 }
