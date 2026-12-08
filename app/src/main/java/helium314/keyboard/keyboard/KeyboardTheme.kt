@@ -47,6 +47,9 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         const val STYLE_MATERIAL = "Material"
         const val STYLE_HOLO = "Holo"
         const val STYLE_ROUNDED = "Rounded"
+        // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.4): Gboard-style flat keys, no borders,
+        // small shapes.small corner, default style. Rounded / Material stay selectable.
+        const val STYLE_FLAT = "Flat"
 
         // new themes that are just colors
         const val THEME_LIGHT = "light"
@@ -82,7 +85,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             if (!isNight) THEME_SAND else null,
             THEME_VIOLETTE
         )
-        val STYLES = arrayOf(STYLE_MATERIAL, STYLE_HOLO, STYLE_ROUNDED)
+        val STYLES = arrayOf(STYLE_FLAT, STYLE_MATERIAL, STYLE_HOLO, STYLE_ROUNDED)
 
         // These should be aligned with Keyboard.themeId and Keyboard.Case.keyboardTheme
         // attributes' values in attrs.xml.
@@ -91,6 +94,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         private const val THEME_ID_LXX_BASE_BORDER = 2
         private const val THEME_ID_ROUNDED_BASE = 3
         private const val THEME_ID_ROUNDED_BASE_BORDER = 4
+        private const val THEME_ID_FLAT_BASE = 5
         private const val DEFAULT_THEME_ID = THEME_ID_LXX_BASE
 
         private val KEYBOARD_THEMES = arrayOf(
@@ -98,7 +102,8 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             KeyboardTheme(THEME_ID_LXX_BASE, R.style.KeyboardTheme_LXX_Base),
             KeyboardTheme(THEME_ID_LXX_BASE_BORDER, R.style.KeyboardTheme_LXX_Base_Border),
             KeyboardTheme(THEME_ID_ROUNDED_BASE, R.style.KeyboardTheme_Rounded_Base),
-            KeyboardTheme(THEME_ID_ROUNDED_BASE_BORDER, R.style.KeyboardTheme_Rounded_Base_Border)
+            KeyboardTheme(THEME_ID_ROUNDED_BASE_BORDER, R.style.KeyboardTheme_Rounded_Base_Border),
+            KeyboardTheme(THEME_ID_FLAT_BASE, R.style.KeyboardTheme_Flat_Base)
         )
 
         // named colors, with names from old settings
@@ -120,6 +125,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
             val borders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
             val matchingId = when (style) {
                 STYLE_HOLO -> THEME_ID_HOLO_BASE
+                STYLE_FLAT -> THEME_ID_FLAT_BASE // flat has no borders by design (v1.0.1-2.4)
                 STYLE_ROUNDED -> if (borders) THEME_ID_ROUNDED_BASE_BORDER else THEME_ID_ROUNDED_BASE
                 else -> if (borders) THEME_ID_LXX_BASE_BORDER else THEME_ID_LXX_BASE
             }
@@ -127,7 +133,10 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         }
 
         fun getThemeActionAndEmojiKeyLabelFlags(themeId: Int): Int {
-            return if (themeId == THEME_ID_LXX_BASE || themeId == THEME_ID_ROUNDED_BASE) Key.LABEL_FLAGS_KEEP_BACKGROUND_ASPECT_RATIO else 0
+            // Flat keeps the aspect ratio too: the enter key must stay a blue circle
+            // (v1.0.1-2.6); the ?123 key staying circular is a known small deviation from Gboard.
+            return if (themeId == THEME_ID_LXX_BASE || themeId == THEME_ID_ROUNDED_BASE
+                || themeId == THEME_ID_FLAT_BASE) Key.LABEL_FLAGS_KEEP_BACKGROUND_ASPECT_RATIO else 0
         }
 
         @JvmStatic
@@ -145,8 +154,19 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         }
 
         private fun getThemeColors(themeName: String, themeStyle: String, context: Context, prefs: SharedPreferences, isNight: Boolean): Colors {
+            // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.4): Flat always shows key caps (surface cap
+            // one shade above the surfaceContainerLow background, no border stroke), so it
+            // always takes the "borders" color path even though the flat drawables draw no
+            // stroke. Without this the no-borders path tints normal keys transparent and
+            // the caps (and the Shift blue fill) would be invisible. The key-borders
+            // setting still controls Rounded / Material / Holo as before.
             val hasBorders = prefs.getBoolean(Settings.PREF_THEME_KEY_BORDERS, Defaults.PREF_THEME_KEY_BORDERS)
-            val backgroundImage = Settings.readUserBackgroundImage(context, isNight)
+                || themeStyle == STYLE_FLAT
+            // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.9): no background image on the keyboard at all,
+            // not even a different one. The saved custom image (if any) is never drawn any more;
+            // the keyboard background is the plain M3E theme color. The settings entry itself is
+            // removed by the settings workstream; this is the body-side kill switch.
+            val backgroundImage: Drawable? = null
             return when (themeName) {
                 THEME_DYNAMIC -> {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) DynamicColors(context, themeStyle, hasBorders, backgroundImage)

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Copyright (C) 2014 The Android Open Source Project
+    modified
+    SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
+-->
+
+<!-- 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.8, K09): Shift active state gets a primary fill
+     so caps / caps-lock is visible at a glance, not just a different icon.
+     @color/highlight_color_lxx_light is this codebase's established accent blue (#1A73E8);
+     the Colors tint (MULTIPLY with the key color, white in the light theme) keeps it blue. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="@color/highlight_color_lxx_light" />
+    <corners android:radius="@dimen/key_flat_corner_radius" />
+</shape>

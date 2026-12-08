@@ -248,6 +248,24 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         )
         isExternalSuggestionVisible = false
         updateKeys()
+        fadeSuggestionsIfChanged()
+    }
+
+    // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-4 K05): candidates crossfade when the words
+    // change, instead of swapping in one frame. Kept deliberately subtle (0.75 -> 1
+    // in 100ms, only when the words actually changed) so fast typing never leaves
+    // the strip looking dim. The strip is a plain View, not Compose, so this is a
+    // ViewPropertyAnimator fade rather than AnimatedContent.
+    private var lastSuggestionSignature: String? = null
+
+    private fun fadeSuggestionsIfChanged() {
+        if (!suggestionsStrip.isVisible) return
+        val signature = (0 until suggestedWords.size).joinToString("|") { suggestedWords.getInfo(it).word }
+        if (signature == lastSuggestionSignature) return
+        lastSuggestionSignature = signature
+        suggestionsStrip.animate().cancel()
+        suggestionsStrip.alpha = 0.75f
+        suggestionsStrip.animate().alpha(1f).setDuration(100).start()
     }
 
     fun setExternalSuggestionView(view: View?, addCloseButton: Boolean) {

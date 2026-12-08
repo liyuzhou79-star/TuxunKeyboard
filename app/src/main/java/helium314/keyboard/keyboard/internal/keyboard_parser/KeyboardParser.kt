@@ -297,7 +297,13 @@ class KeyboardParser(private val params: KeyboardParams, private val context: Co
         layout.forEachIndexed { i, row ->
             val baseRow = baseKeys.getOrNull(i) ?: return@forEachIndexed
             row.forEachIndexed { j, key ->
-                baseRow.getOrNull(j)?.popup?.symbol = key.label
+                // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.5): Gboard's second-row hints are
+                // "@ # $ - & - + ( )" — the symbols layout gives "_" for the f key, but
+                // Gboard shows "-" there (and long-press f gives "-"). Map it here, only
+                // for alphabet keyboards (this function is only called for those), so the
+                // symbols page itself keeps its "_" key untouched.
+                val symbol = if (key.label == "_") "-" else key.label
+                baseRow.getOrNull(j)?.popup?.symbol = symbol
             }
         }
     }
