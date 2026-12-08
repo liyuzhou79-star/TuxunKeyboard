@@ -260,14 +260,18 @@ class ChineseInputHandler private constructor(
         fun forSpec(spec: String?, current: ChineseInputHandler?, context: Context,
                     connection: RichInputConnection, strip: SuggestionStripViewAccessor): ChineseInputHandler? {
             if (!isChineseSpec(spec)) return null
-            if (current != null && current.spec == spec) return current
-            val name = if (spec == SPEC_PINYIN) ChineseDictionaries.PINYIN_SIMPLIFIED else ChineseDictionaries.ZHUYIN_TRADITIONAL
+            // v1.0.2 opt (stability): no forced non-null assertion — the
+            // explicit null check gives the compiler the smart cast, same
+            // behaviour, no crash possible.
+            val nonNullSpec = spec ?: return null
+            if (current != null && current.spec == nonNullSpec) return current
+            val name = if (nonNullSpec == SPEC_PINYIN) ChineseDictionaries.PINYIN_SIMPLIFIED else ChineseDictionaries.ZHUYIN_TRADITIONAL
             val dict = ChineseDictionaries.get(context, name) ?: return null
-            val engine = if (spec == SPEC_PINYIN) PinyinEngine(dict) else ZhuyinEngine(dict)
+            val engine = if (nonNullSpec == SPEC_PINYIN) PinyinEngine(dict) else ZhuyinEngine(dict)
             val composer = ChineseComposer(engine)
-            val userDict = if (spec == SPEC_PINYIN) UserDictionary.get(context).also { it.systemDict = dict } else null
-            val nextWords = if (spec == SPEC_PINYIN) NextWordStore.get(context) else null
-            return ChineseInputHandler(spec!!, composer, connection, strip, userDict, nextWords) // spec is non-null here: isChineseSpec(null) is false and returned above
+            val userDict = if (nonNullSpec == SPEC_PINYIN) UserDictionary.get(context).also { it.systemDict = dict } else null
+            val nextWords = if (nonNullSpec == SPEC_PINYIN) NextWordStore.get(context) else null
+            return ChineseInputHandler(nonNullSpec, composer, connection, strip, userDict, nextWords)
         }
 
         private fun fullWidthPunctuation(cp: Int): String? = when (cp) {

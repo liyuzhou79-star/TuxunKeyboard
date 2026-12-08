@@ -80,9 +80,14 @@ class ChineseComposer(val engine: ChineseEngine) {
 
     /** Converts the leading syllables covered by [candidate]; the rest stays composing. Returns the text to commit. */
     fun pick(candidate: Candidate): String {
-        val key = syllables.subList(0, candidate.syllables).joinToString(" ") { it.key }
+        // v1.0.2 opt (stability): a correction candidate is built from the
+        // corrected syllables, which can in principle be longer than the typed
+        // ones — never index past the syllables actually typed. Clamping only
+        // drops input that is already converted, so the committed text is unchanged.
+        val count = candidate.syllables.coerceIn(0, syllables.size)
+        val key = syllables.subList(0, count).joinToString(" ") { it.key }
         onPick?.invoke(key, candidate.text)
-        val remaining = engine.remainingRaw(syllables, candidate.syllables)
+        val remaining = engine.remainingRaw(syllables, count)
         replaceRaw(remaining)
         return candidate.text
     }
@@ -110,13 +115,13 @@ class ChineseComposer(val engine: ChineseEngine) {
      * it converts only when some real phrase continues the typed key ("nih" ->
      * 你好); otherwise the input is a mistype ("nihap") and correction may fire.
      */
-    private fun exactlyConvertible(syl: List<Syllable>, dict: ConversionDictionary): Boolean {
+    private fun exactlyConvertible(syl: List<Syllable>, dict: ConversionDictionary, exact: (String) -> List<ConversionDictionary.Entry>): Boolean {
         val complete = if (syl.last().complete) syl.size else syl.size - 1
         val ok = BooleanArray(complete + 1) { it == complete }
         for (i in complete - 1 downTo 0) {
             for (count in 1..(complete - i)) {
                 val key = syl.subList(i, i + count).joinToString(" ") { it.key }
-                val hit = userWords?.exact(key, 1)?.isNotEmpty() == true || dict.exact(key, 1).isNotEmpty()
+                val hit = userWords?.exact(key, 1)?.isNotEmpty() == true || exact(key).isNotEmpty()
                 if (hit && ok[i + count]) { ok[i] = true; break }
             }
         }
@@ -142,6 +147,25 @@ class ChineseComposer(val engine: ChineseEngine) {
             return emptyList()
         }
         val dict = engine.dictionary
+        // v1.0.2 opt: one keystroke recomputes candidates from scratch, and the
+        // same dictionary keys are looked up several times in that one pass —
+        // the main loop looks a key up, then exactlyConvertible's DP looks it up
+        // again, then each correction candidate looks it up once more — and the
+        // fuzzy variants of a shared prefix are rebuilt for every count. Both
+        // are pure functions of this input, so memoize them for this pass only:
+        // no behaviour change, just fewer redundant lookups. The cache dies with
+        // the call, so a dictionary change can never go stale. The cached list
+        // is capped at FULL_LIMIT, which covers every lookup in this pass (main
+        // loop at most FULL_LIMIT, variants and corrections at most
+        // VARIANT_LIMIT, the DP only checks presence), and dict.exact returns
+        // entries in the same file order for any limit, so .take(limit) on the
+        // cached list is exactly the limited lookup.
+        val exactCache = HashMap<String, List<ConversionDictionary.Entry>>()
+        fun exactCached(key: String): List<ConversionDictionary.Entry> =
+            exactCache.getOrPut(key) { dict.exact(key, FULL_LIMIT) }
+        val fuzzyCache = HashMap<String, List<String>>()
+        fun fuzzyCached(keys: List<String>): List<String> =
+            fuzzyCache.getOrPut(keys.joinToString(" ")) { engine.fuzzyVariants(keys, options) }
         val seen = HashSet<String>()
         val result = ArrayList<Candidate>()
         fun add(entries: List<ConversionDictionary.Entry>, count: Int) {
@@ -163,9 +187,9 @@ class ChineseComposer(val engine: ChineseEngine) {
                 if (prev == null || score > prev.score) scored[entry.word] = Scored(entry, score)
             }
             userWords?.let { for (e in it.exact(baseKey, limit)) put(e, Long.MAX_VALUE) }
-            for (e in dict.exact(baseKey, limit)) put(e, e.freq.toLong())
-            for (variant in engine.fuzzyVariants(base.map { it.key }, options))
-                for (e in dict.exact(variant, VARIANT_LIMIT)) put(e, e.freq.toLong() / FUZZY_PENALTY)
+            for (e in exactCached(baseKey).take(limit)) put(e, e.freq.toLong())
+            for (variant in fuzzyCached(base.map { it.key }))
+                for (e in exactCached(variant).take(VARIANT_LIMIT)) put(e, e.freq.toLong() / FUZZY_PENALTY)
             scored.values.sortedByDescending { it.score }.take(limit).forEach {
                 result.add(Candidate(it.entry.word, count))
                 seen.add(it.entry.word)
@@ -182,7 +206,7 @@ class ChineseComposer(val engine: ChineseEngine) {
         // 我爱中国) converts fine through shorter exact matches and must not be
         // "corrected". Correct input is untouched for the same reason.
         var hint: String? = null
-        if (options.correction != CorrectionStrength.OFF && !exactlyConvertible(syl, dict)) {
+        if (options.correction != CorrectionStrength.OFF && !exactlyConvertible(syl, dict, ::exactCached)) {
             val correctedResults = ArrayList<Candidate>()
             fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int) {
                 for (e in entries) if (seen.add(e.word)) correctedResults.add(Candidate(e.word, count))
@@ -194,7 +218,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                 val key = engine.segment(corrected).joinToString(" ") { it.key }
                 val userHit = userWords?.exact(key, 1)?.isNotEmpty() == true
                 val bestFreq = if (userHit) Int.MAX_VALUE
-                    else dict.exact(key, 1).firstOrNull()?.freq ?: 0
+                    else exactCached(key).firstOrNull()?.freq ?: 0
                 corrected to bestFreq
             }.sortedByDescending { it.second }
             for ((corrected, _) in ranked) {
@@ -204,12 +228,12 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // a half-typed correction (e.g. "woaiz" for "woaix") would otherwise
                 // surface with a bogus hint while the user is still typing
                 if (!correctedSyl.all { it.complete }) continue
-                if (!exactlyConvertible(correctedSyl, dict)) continue
+                if (!exactlyConvertible(correctedSyl, dict, ::exactCached)) continue
                 val before = correctedResults.size
                 for (count in correctedSyl.size downTo 1) {
                     val key = correctedSyl.subList(0, count).joinToString(" ") { it.key }
                     userWords?.let { addCorrected(it.exact(key, VARIANT_LIMIT), count) }
-                    addCorrected(dict.exact(key, VARIANT_LIMIT), count)
+                    addCorrected(exactCached(key).take(VARIANT_LIMIT), count)
                 }
                 if (correctedResults.size > before) {
                     // one correction only: the best one that produced candidates

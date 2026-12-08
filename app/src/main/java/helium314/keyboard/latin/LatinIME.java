@@ -507,6 +507,12 @@ public class LatinIME extends InputMethodService implements
         // fork: load emoji data in the background, so the first emoji / sticker doesn't freeze the keyboard
         helium314.keyboard.keyboard.emoji.kitchen.EmojiKitchenStore.INSTANCE.preload(this);
         helium314.keyboard.keyboard.emoji.SignalEmojiImages.preload(this);
+        // v1.0.2 opt: warm the pinyin dictionary on a background thread, so the
+        // first keypress doesn't pay the 14 MB assets -> files extraction on the
+        // main thread (ChineseDictionaries.preload exists for exactly this and
+        // was never called; extraction only happens once per install/update, and
+        // a keypress that arrives first just waits on the same synchronized load).
+        helium314.keyboard.latin.chinese.ChineseDictionaries.preload(this, helium314.keyboard.latin.chinese.ChineseDictionaries.PINYIN_SIMPLIFIED);
         // fork: the enabled languages are managed by Android
         SystemSubtypes.INSTANCE.onImeCreated(this);
     }
@@ -623,6 +629,12 @@ public class LatinIME extends InputMethodService implements
     public void onDestroy() {
         // 鯨魚鍵盤 v1.0.1: stop a voice recording in flight, if any.
         OfflineVoiceInput.INSTANCE.stopRecording();
+        // v1.0.2 opt: release the voice engine (native ONNX session) and the
+        // keypress SoundPool now that the IME is going away; both rebuild lazily
+        // on next use (engine on next voice tap, SoundPool in init()), so this
+        // only frees native memory while the keyboard is inactive.
+        OfflineVoiceInput.INSTANCE.releaseEngine();
+        AudioAndHapticFeedbackManager.getInstance().releaseSoundPool();
         mClipboardHistoryManager.onDestroy();
         mDictionaryFacilitator.closeDictionaries();
         mSettings.onDestroy();
