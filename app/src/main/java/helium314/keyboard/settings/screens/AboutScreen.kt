@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package helium314.keyboard.settings.screens
 
 import android.app.Activity
@@ -11,16 +13,41 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.LoadingIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.R
@@ -31,10 +58,12 @@ import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.SpannableStringUtils
 import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.settings.IconOrImage
 import helium314.keyboard.settings.SettingsContainer
 import helium314.keyboard.settings.SettingsWithoutKey
 import helium314.keyboard.settings.Setting
 import helium314.keyboard.settings.preferences.Preference
+import helium314.keyboard.settings.preferences.SettingsGroup
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
 import helium314.keyboard.latin.utils.Theme
@@ -47,6 +76,9 @@ import androidx.core.content.edit
 import helium314.keyboard.latin.utils.IntentUtils
 import java.util.Locale
 
+// M3E (2026-12-09): big title header card (icon + app name + version) + grouped cards,
+// LazyColumn scrolls to the bottom, long text wraps. The APP row is shown as the
+// header card here; it stays in [items] so settings search still finds it.
 @Composable
 fun AboutScreen(
     onClickBack: () -> Unit,
@@ -65,7 +97,80 @@ fun AboutScreen(
         onClickBack = onClickBack,
         title = stringResource(R.string.settings_screen_about),
         settings = items
-    )
+    ) {
+        Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) { innerPadding ->
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                contentPadding = PaddingValues(horizontal = 16.dp, top = 12.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                item {
+                    Card(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                        ),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            // bitmap copy in drawable-nodpi (never painterResource on a mipmap
+                            // adaptive icon: it crashes, see DESIGN.md §6)
+                            IconOrImage(R.drawable.ic_launcher, stringResource(R.string.english_ime_name), 64)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = stringResource(R.string.english_ime_name),
+                                    style = MaterialTheme.typography.titleLargeEmphasized,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = stringResource(R.string.version_text, BuildConfig.VERSION_NAME),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                                Text(
+                                    text = stringResource(R.string.app_slogan),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                    }
+                }
+                item {
+                    SettingsGroup(
+                        title = stringResource(R.string.settings_screen_about),
+                        rows = listOf(
+                            { SettingsActivity.settingsContainer[SettingsWithoutKey.VERSION]?.Preference() },
+                        ),
+                    )
+                }
+                item {
+                    SettingsGroup(
+                        title = stringResource(R.string.settings_group_about_community),
+                        rows = listOf(
+                            { SettingsActivity.settingsContainer[SettingsWithoutKey.LICENSE]?.Preference() },
+                            { SettingsActivity.settingsContainer[SettingsWithoutKey.HIDDEN_FEATURES]?.Preference() },
+                            { SettingsActivity.settingsContainer[SettingsWithoutKey.GITHUB_WIKI]?.Preference() },
+                            { SettingsActivity.settingsContainer[SettingsWithoutKey.COMMUNITY_LINKS]?.Preference() },
+                            { SettingsActivity.settingsContainer[SettingsWithoutKey.GITHUB]?.Preference() },
+                        ),
+                    )
+                }
+                item {
+                    SettingsGroup(
+                        title = stringResource(R.string.settings_group_about_debug),
+                        rows = listOf(
+                            { SettingsActivity.settingsContainer[SettingsWithoutKey.SAVE_LOG]?.Preference() },
+                        ),
+                    )
+                }
+            }
+        }
+    }
 }
 
 fun createAboutSettings(context: Context) = listOf(
@@ -178,16 +283,22 @@ fun createAboutSettings(context: Context) = listOf(
     Setting(context, SettingsWithoutKey.SAVE_LOG, R.string.save_log) { setting ->
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
+        var savingLog by remember { mutableStateOf(false) }
         val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
             val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+            savingLog = true
             scope.launch(Dispatchers.IO) {
-                ctx.getActivity()?.contentResolver?.openOutputStream(uri)?.use { os ->
-                    os.writer().use { writer ->
-                        val logcat = Runtime.getRuntime().exec("logcat -d -b all *:W").inputStream.use { it.reader().readText() }
-                        val internal = Log.getLog().joinToString("\n")
-                        writer.write(logcat + "\n\n" + internal)
+                try {
+                    ctx.getActivity()?.contentResolver?.openOutputStream(uri)?.use { os ->
+                        os.writer().use { writer ->
+                            val logcat = Runtime.getRuntime().exec("logcat -d -b all *:W").inputStream.use { it.reader().readText() }
+                            val internal = Log.getLog().joinToString("\n")
+                            writer.write(logcat + "\n\n" + internal)
+                        }
                     }
+                } finally {
+                    savingLog = false
                 }
             }
         }
@@ -206,7 +317,10 @@ fun createAboutSettings(context: Context) = listOf(
                 launcher.launch(intent)
             },
             icon = R.drawable.ic_settings_about_log
-        )
+        ) {
+            // M3E busy state: morphing LoadingIndicator while the log is written
+            if (savingLog) LoadingIndicator(modifier = Modifier.size(20.dp))
+        }
     },
 )
 

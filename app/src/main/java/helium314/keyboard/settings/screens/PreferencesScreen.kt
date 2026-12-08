@@ -116,7 +116,7 @@ fun createPreferencesSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_POPUP_ON, R.string.popup_on_keypress) {
         SwitchPreference(it, Defaults.PREF_POPUP_ON) { KeyboardSwitcher.getInstance().reloadKeyboard() }
     },
-    Setting(context, Settings.PREF_VIBRATE_ON, R.string.vibrate_on_keypress) {
+    Setting(context, Settings.PREF_VIBRATE_ON, R.string.vibrate_on_keypress, R.string.vibrate_on_keypress_summary) {
         SwitchPreference(it, Defaults.PREF_VIBRATE_ON)
     },
     Setting(context, Settings.PREF_VIBRATE_IN_DND_MODE, R.string.vibrate_in_dnd_mode) {

@@ -16,6 +16,8 @@
     <string name="android_spell_checker_settings">Whale Keyboard Spell Checker Settings</string>
     <!-- Option to provide vibrate/haptic feedback on keypress -->
     <string name="vibrate_on_keypress">Vibrate on keypress</string>
+    <!-- Master switch: when off, no vibration anywhere in the app -->
+    <string name="vibrate_on_keypress_summary">Master switch for all vibration in the app</string>
     <!-- Option to provide vibrate/haptic feedback on keypress even in do not disturb mode -->
     <string name="vibrate_in_dnd_mode">Vibrate in do not disturb mode</string>
     <!-- Option to play back sound on keypress in soft keyboard -->
@@ -64,6 +66,13 @@
     <string name="settings_category_experimental">Experimental</string>
     <!-- Settings category title for Appearance & Layout/Misc -->
     <string name="settings_category_miscellaneous">Miscellaneous</string>
+    <!-- M3E group titles for the main settings screen -->
+    <string name="settings_group_language">Language</string>
+    <string name="settings_group_keyboard">Keyboard</string>
+    <string name="settings_group_more">More</string>
+    <!-- M3E group titles for the about screen -->
+    <string name="settings_group_about_community">Open source &amp; community</string>
+    <string name="settings_group_about_debug">Debug</string>
     <!-- Option for enabling or disabling the split keyboard layout in portrait mode.-->
     <string name="enable_split_keyboard">Enable split keyboard</string>
     <!-- Option for setting distance for split keyboard in portrait mode -->

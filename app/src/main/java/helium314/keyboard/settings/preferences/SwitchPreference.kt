@@ -16,6 +16,7 @@ import helium314.keyboard.latin.common.Links
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.htmlToAnnotated
+import helium314.keyboard.latin.utils.Haptics
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.withHtmlLink
 import helium314.keyboard.settings.Setting
@@ -64,6 +65,9 @@ fun SwitchPreference(
         }
         value = newValue
         prefs.edit { putBoolean(key, newValue) }
+        // M3E: switch toggle ticks (through the single Haptics entry; turning the
+        // master vibration switch off stays silent because Haptics is already off)
+        Haptics.tick()
         onCheckedChange(newValue)
     }
     Preference(

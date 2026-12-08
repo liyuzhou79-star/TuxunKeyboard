@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package helium314.keyboard.settings.screens
 
 import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -12,14 +18,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.keyboard.KeyboardTheme
 import helium314.keyboard.keyboard.internal.KeyboardIconsSet
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Defaults
+import helium314.keyboard.latin.utils.Haptics
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.getStringResourceOrName
@@ -106,15 +115,14 @@ fun createAppearanceSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_THEME_STYLE, R.string.theme_style) { setting ->
         val ctx = LocalContext.current
         val prefs = ctx.prefs()
-        val items = KeyboardTheme.STYLES.map {
-            it.getStringResourceOrName("style_name_", ctx) to it
-        }
-        ListPreference(
-            setting,
-            items,
-            Defaults.PREF_THEME_STYLE
-        ) {
-            if (it != KeyboardTheme.STYLE_HOLO) {
+        val b = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
+        if ((b?.value ?: 0) < 0)
+            Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
+        val current = prefs.getString(setting.key, Defaults.PREF_THEME_STYLE) ?: Defaults.PREF_THEME_STYLE
+        fun selectStyle(style: String) {
+            if (style == current) return
+            prefs.edit { putString(setting.key, style) }
+            if (style != KeyboardTheme.STYLE_HOLO) {
                 if (prefs.getString(Settings.PREF_THEME_COLORS, Defaults.PREF_THEME_COLORS) == KeyboardTheme.THEME_HOLO_WHITE)
                     prefs.edit { remove(Settings.PREF_THEME_COLORS) }
                 if (prefs.getString(Settings.PREF_THEME_COLORS_NIGHT, Defaults.PREF_THEME_COLORS_NIGHT) == KeyboardTheme.THEME_HOLO_WHITE)
@@ -122,6 +130,32 @@ fun createAppearanceSettings(context: Context) = listOf(
             }
             KeyboardIconsSet.needsReload = true // only relevant for Settings.PREF_CUSTOM_ICON_NAMES
             KeyboardSwitcher.getInstance().setThemeNeedsReload()
+        }
+        // M3E: capsule switch (official ButtonGroup, overflowIndicator must be passed)
+        // instead of a list dialog; same persistence key and same side effects as before
+        Column {
+            Preference(
+                name = setting.title,
+                description = current.getStringResourceOrName("style_name_", ctx),
+                onClick = { },
+            )
+            ButtonGroup(
+                overflowIndicator = {},
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                KeyboardTheme.STYLES.forEach { style ->
+                    toggleableItem(
+                        checked = style == current,
+                        label = style.getStringResourceOrName("style_name_", ctx),
+                        onCheckedChange = {
+                            if (it) {
+                                Haptics.tick()
+                                selectStyle(style)
+                            }
+                        },
+                    )
+                }
+            }
         }
     },
     Setting(context, Settings.PREF_ICON_STYLE, R.string.icon_style) { setting ->

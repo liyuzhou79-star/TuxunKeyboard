@@ -9,7 +9,14 @@ plugins {
 }
 
 android {
-    compileSdk = 37
+    // M3E (2026-12-09): Compose 1.13.0 / material3 1.5.0 require compileSdk 37.1
+    // (checkDebugAarMetadata fails otherwise); AGP 9.1.1 supports the minorApiLevel DSL.
+    // targetSdk stays 37.
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
 
     // fork: release signing from environment (CI secrets) or a git-ignored keystore.properties at the repository
     // root (storeFile, storePassword, keyAlias, keyPassword), skipped when not configured
@@ -188,10 +195,11 @@ dependencies {
     // kotlin
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
 
-    // compose
+    // compose — M3E (2026-12-09): BOM 2026.11.01 maps material3 to 1.5.0 (Compose 1.13.0);
+    // official floor is Kotlin 2.2+ and compileSdk 37.1, so Kotlin 2.4.0 stays.
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
-    implementation(platform("androidx.compose:compose-bom:2025.11.01")) // newer requires minSdk 23
-    implementation("androidx.compose.material3:material3")
+    implementation(platform("androidx.compose:compose-bom:2026.11.01"))
+    implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     "debugNoMinifyImplementation"("androidx.compose.ui:ui-tooling")

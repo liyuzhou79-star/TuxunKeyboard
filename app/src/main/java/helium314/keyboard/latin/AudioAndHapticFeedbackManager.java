@@ -8,14 +8,14 @@ package helium314.keyboard.latin;
 
 import android.content.Context;
 import android.media.AudioManager;
-import android.os.Vibrator;
-import android.view.HapticFeedbackConstants;
+import android.os.VibrationEffect;
 import android.view.View;
 
 import helium314.keyboard.event.HapticEvent;
 import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode;
 import helium314.keyboard.latin.common.Constants;
 import helium314.keyboard.latin.settings.SettingsValues;
+import helium314.keyboard.latin.utils.Haptics;
 
 /**
  * This class gathers audio feedback and haptic feedback functions.
@@ -25,7 +25,6 @@ import helium314.keyboard.latin.settings.SettingsValues;
  */
 public final class AudioAndHapticFeedbackManager {
     private AudioManager mAudioManager;
-    private Vibrator mVibrator;
 
     private SettingsValues mSettingsValues;
     private boolean mSoundOn;
@@ -48,7 +47,8 @@ public final class AudioAndHapticFeedbackManager {
 
     private void initInternal(final Context context) {
         mAudioManager = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
-        mVibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+        // M3E: all vibration goes through the single Haptics entry from here on
+        Haptics.INSTANCE.init(context);
     }
 
     public void performHapticAndAudioFeedback(
@@ -61,14 +61,11 @@ public final class AudioAndHapticFeedbackManager {
     }
 
     public boolean hasVibrator() {
-        return mVibrator != null && mVibrator.hasVibrator();
+        return Haptics.INSTANCE.getHasVibrator();
     }
 
     public void vibrate(final long milliseconds) {
-        if (mVibrator == null || milliseconds <= 0) {
-            return;
-        }
-        mVibrator.vibrate(milliseconds);
+        Haptics.INSTANCE.oneShot(milliseconds, VibrationEffect.DEFAULT_AMPLITUDE);
     }
 
     private boolean reevaluateIfSoundIsOn() {
@@ -110,11 +107,14 @@ public final class AudioAndHapticFeedbackManager {
             vibrate(mSettingsValues.mKeypressVibrationDuration);
             return;
         }
-        // Go ahead with the system default
-        if (viewToPerformHapticFeedbackOn != null) {
-            viewToPerformHapticFeedbackOn.performHapticFeedback(
-                    hapticEvent.feedbackConstant,
-                    HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
+        // M3E: predefined effects through the single Haptics entry
+        // (the view is no longer used for vibration; kept in the signature for callers)
+        if (hapticEvent == HapticEvent.KEY_LONG_PRESS) {
+            Haptics.INSTANCE.heavyClick();
+        } else if (hapticEvent == HapticEvent.GESTURE_MOVE) {
+            Haptics.INSTANCE.tick();
+        } else {
+            Haptics.INSTANCE.click();
         }
     }
 
@@ -125,6 +125,7 @@ public final class AudioAndHapticFeedbackManager {
 
     public void onRingerModeChanged(boolean doNotDisturb) {
         mDoNotDisturb = doNotDisturb;
+        Haptics.INSTANCE.setDoNotDisturb(doNotDisturb);
         mSoundOn = reevaluateIfSoundIsOn();
     }
 }
