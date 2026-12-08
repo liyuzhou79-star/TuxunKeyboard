@@ -43,8 +43,8 @@ android {
         // Android 5.0-7.0 (API 21-23); the user's Meizu 20 is Android 16, unaffected.
         minSdk = 24
         targetSdk = 37
-        versionCode = 10000
-        versionName = "1.0.0"
+        versionCode = 10001
+        versionName = "1.0.1"
         // 鯨魚鍵盤 v1.0.1: delivery is arm64-only (user decision, v1.0.0), and the
         // Sherpa-ONNX AAR is only packaged for arm64-v8a — the other ABIs would
         // only bloat the APK with native code no shipped device runs.
