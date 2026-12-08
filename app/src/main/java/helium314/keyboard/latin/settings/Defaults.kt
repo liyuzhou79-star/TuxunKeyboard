@@ -46,7 +46,9 @@ object Defaults {
     private const val DEFAULT_SIZE_SCALE = 1.0f // 100%
     // M3E (2026-12-09): Rounded keys by default, so the keyboard body matches the
     // expressive rounded style instead of the flat Material one
-    const val PREF_THEME_STYLE = KeyboardTheme.STYLE_ROUNDED
+    // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.4): flat Gboard-style keys are the new default;
+    // Rounded / Material stay selectable in the appearance screen, nothing is deleted.
+    const val PREF_THEME_STYLE = KeyboardTheme.STYLE_FLAT
     fun PREF_ICON_STYLE(prefs: SharedPreferences) = prefs.getString(Settings.PREF_THEME_STYLE, PREF_THEME_STYLE)!!
     const val PREF_ACCENT_SHIFTED_ICON = false
     const val PREF_THEME_COLORS = KeyboardTheme.THEME_LIGHT

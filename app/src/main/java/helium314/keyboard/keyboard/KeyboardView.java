@@ -80,6 +80,9 @@ public class KeyboardView extends View {
     // The maximum key label width in the proportion to the key width.
     private static final float MAX_LABEL_RATIO = 0.90f;
 
+    // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-4 K02): M3E press scale for keys.
+    private static final float PRESSED_KEY_SCALE = 0.97f;
+
     // Main keyboard
     // TODO: Consider having a dummy keyboard object to make this @NonNull
     @Nullable
@@ -355,6 +358,18 @@ public class KeyboardView extends View {
         final int keyDrawY = key.getY() + getPaddingTop();
         canvas.translate(keyDrawX, keyDrawY);
 
+        // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-4 K02): M3E press feedback — a pressed key
+        // shrinks to 0.97 around its center (background, label and hint label together)
+        // and springs back to 1.0 on release when the key is redrawn unpressed. Static
+        // while held: the key is canvas-drawn, not a View, so there is no per-key
+        // animator to interpolate through; the shrink / restore is the feedback.
+        final boolean isPressedKey = key.isPressed();
+        if (isPressedKey) {
+            canvas.save();
+            canvas.scale(PRESSED_KEY_SCALE, PRESSED_KEY_SCALE,
+                    key.getDrawWidth() * 0.5f, key.getHeight() * 0.5f);
+        }
+
         final KeyVisualAttributes attr = key.getVisualAttributes();
         // don't use the raw key height, linear font scaling with height is too extreme
         final KeyDrawParams params = mKeyDrawParams.mayCloneAndUpdateParams((int) (key.getHeight() * mKeyScaleForText), attr);
@@ -367,6 +382,9 @@ public class KeyboardView extends View {
         }
         onDrawKeyTopVisuals(key, canvas, paint, params);
 
+        if (isPressedKey) {
+            canvas.restore();
+        }
         canvas.translate(-keyDrawX, -keyDrawY);
     }
 

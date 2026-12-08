@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Copyright (C) 2014 The Android Open Source Project
+    modified
+    SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
+-->
+
+<!-- 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.4, K01): flat, borderless Gboard-style key
+     caps. Same state structure as btn_keyboard_key_lxx_base, but normal / pressed /
+     toggle states use the 4dp-radius flat shape instead of a plain color fill, and the
+     checked (Shift active) state gets a primary fill. Action keys keep the existing
+     LXX oval drawables, so the enter key stays a blue circle (v1.0.1-2.6, K08). -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Action keys. -->
+    <item android:state_active="true" android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_action_pressed_lxx_base" />
+    <item android:state_active="true"
+          android:drawable="@drawable/btn_keyboard_key_action_normal_lxx_base" />
+
+    <!-- Toggle keys. Use checkable/checked state. -->
+    <item android:state_checkable="true" android:state_checked="true" android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_flat_checked" />
+    <item android:state_checkable="true" android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_flat_key" />
+    <item android:state_checkable="true" android:state_checked="true"
+          android:drawable="@drawable/btn_keyboard_key_flat_checked" />
+    <item android:state_checkable="true"
+          android:drawable="@drawable/btn_keyboard_key_flat_key" />
+
+    <!-- Empty background keys. -->
+    <item android:state_empty="true" android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_flat_key" />
+    <item android:state_empty="true"
+          android:drawable="@android:color/transparent" />
+
+    <!-- Normal keys. -->
+    <item android:state_pressed="true"
+          android:drawable="@drawable/btn_keyboard_key_flat_key" />
+    <item android:drawable="@drawable/btn_keyboard_key_flat_key" />
+</selector>
