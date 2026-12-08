@@ -147,10 +147,13 @@ fun <T: Any?> SearchScreen(
     itemContent: @Composable (T) -> Unit,
     icon: @Composable (() -> Unit)? = null,
     menu: List<Pair<String, () -> Unit>>? = null,
-    content: @Composable (ColumnScope.() -> Unit)? = null,
     // M3E (v1.0.1): list pages (languages, dictionaries, colors, ...) render
     // their rows as one grouped card instead of a flat list.
+    // NOTE: groupedItems must stay BEFORE the content lambda parameter —
+    // a trailing lambda always binds to the LAST parameter, so putting a
+    // Boolean after content silently re-binds call sites' trailing lambdas.
     groupedItems: Boolean = false,
+    content: @Composable (ColumnScope.() -> Unit)? = null,
 ) {
     // searchText and showSearch should have the same remember or rememberSaveable
     // saveable survives orientation changes and switching between screens, but shows the
@@ -239,7 +242,7 @@ fun <T: Any?> SearchScreen(
                         contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
                     ) { innerPadding ->
                         LazyColumn(
-                            modifier = if (groupedItems) Modifier.padding(horizontal = 16.dp, top = 12.dp, bottom = 32.dp)
+                            modifier = if (groupedItems) Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 32.dp)
                             else Modifier,
                             contentPadding = innerPadding
                         ) {

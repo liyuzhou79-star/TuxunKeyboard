@@ -267,7 +267,7 @@ class ChineseInputHandler private constructor(
             val composer = ChineseComposer(engine)
             val userDict = if (spec == SPEC_PINYIN) UserDictionary.get(context).also { it.systemDict = dict } else null
             val nextWords = if (spec == SPEC_PINYIN) NextWordStore.get(context) else null
-            return ChineseInputHandler(spec, composer, connection, strip, userDict, nextWords)
+            return ChineseInputHandler(spec!!, composer, connection, strip, userDict, nextWords) // spec is non-null here: isChineseSpec(null) is false and returned above
         }
 
         private fun fullWidthPunctuation(cp: Int): String? = when (cp) {
