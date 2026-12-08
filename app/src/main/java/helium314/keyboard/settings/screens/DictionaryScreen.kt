@@ -7,16 +7,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,6 +67,7 @@ fun DictionaryScreen(
     var selectedLocale: Locale? by remember { mutableStateOf(null) }
     var showAddDictDialog by remember { mutableStateOf(false) }
     val dictPicker = dictionaryFilePicker(selectedLocale)
+    var selectedTab by rememberSaveable { mutableStateOf(0) }
     SearchScreen(
         onClickBack = onClickBack,
         title = { Text(stringResource(R.string.dictionary_settings_category)) },
@@ -73,37 +80,38 @@ fun DictionaryScreen(
                 }
         },
         itemContent = { locale ->
-            if (locale == null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .clickable { showAddDictDialog = true }
-                        .padding(vertical = 4.dp, horizontal = 16.dp)
-                        .fillMaxWidth()
-                ) {
-                    Text(
-                        stringResource(R.string.add_new_dictionary_title),
+            DictionaryLocaleRow(
+                locale,
+                onAddDict = { showAddDictDialog = true },
+                onSelect = { selectedLocale = it }
+            )
+        },
+        content = {
+            Column(Modifier.fillMaxSize()) {
+                TabRow(selectedTabIndex = selectedTab) {
+                    Tab(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        text = { Text(stringResource(R.string.dictionary_tab_system)) }
                     )
-                    Icon(painterResource(R.drawable.ic_plus), stringResource(R.string.add_new_dictionary_title))
+                    Tab(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        text = { Text(stringResource(R.string.dictionary_tab_user)) }
+                    )
                 }
-            } else {
-                Column(
-                    Modifier
-                        .clickable { selectedLocale = locale }
-                        .padding(vertical = 6.dp, horizontal = 16.dp)
-                        .fillMaxWidth()
-                ) {
-                    val (dicts, hasInternal) = getUserAndInternalDictionaries(ctx, locale)
-                    val types = dicts.mapTo(mutableListOf()) { it.name.substringBefore("_${DictionaryInfoUtils.USER_DICTIONARY_SUFFIX}") }
-                    if (hasInternal && !types.contains(Dictionary.TYPE_MAIN))
-                        types.add(0, stringResource(R.string.internal_dictionary_summary))
-                    Text(locale.localizedDisplayName(LocalResources.current))
-                    Text(
-                        types.joinToString(", "),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                if (selectedTab == 0) {
+                    LazyColumn(Modifier.weight(1f)) {
+                        items(dictionaryLocales) { locale ->
+                            DictionaryLocaleRow(
+                                locale,
+                                onAddDict = { showAddDictDialog = true },
+                                onSelect = { selectedLocale = it }
+                            )
+                        }
+                    }
+                } else {
+                    UserDictionaryScreen()
                 }
             }
         },
@@ -130,6 +138,48 @@ fun DictionaryScreen(
             onDismissRequest = { selectedLocale = null },
             locale = selectedLocale!!
         )
+    }
+}
+
+@Composable
+private fun DictionaryLocaleRow(
+    locale: Locale?,
+    onAddDict: () -> Unit,
+    onSelect: (Locale) -> Unit,
+) {
+    val ctx = LocalContext.current
+    if (locale == null) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .clickable { onAddDict() }
+                .padding(vertical = 4.dp, horizontal = 16.dp)
+                .fillMaxWidth()
+        ) {
+            Text(
+                stringResource(R.string.add_new_dictionary_title),
+            )
+            Icon(painterResource(R.drawable.ic_plus), stringResource(R.string.add_new_dictionary_title))
+        }
+    } else {
+        Column(
+            Modifier
+                .clickable { onSelect(locale) }
+                .padding(vertical = 6.dp, horizontal = 16.dp)
+                .fillMaxWidth()
+        ) {
+            val (dicts, hasInternal) = getUserAndInternalDictionaries(ctx, locale)
+            val types = dicts.mapTo(mutableListOf()) { it.name.substringBefore("_${DictionaryInfoUtils.USER_DICTIONARY_SUFFIX}") }
+            if (hasInternal && !types.contains(Dictionary.TYPE_MAIN))
+                types.add(0, stringResource(R.string.internal_dictionary_summary))
+            Text(locale.localizedDisplayName(LocalResources.current))
+            Text(
+                types.joinToString(", "),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

@@ -119,6 +119,12 @@ object Defaults {
     const val PREF_SHIFT_REMOVES_AUTOSPACE = false
     const val PREF_ALWAYS_INCOGNITO_MODE = false
     const val PREF_BIGRAM_PREDICTIONS = true
+    // Pinyin input features (v1.0.1): every feature defaults to on.
+    const val PREF_PINYIN_FUZZY_ENABLED = true
+    const val PREF_PINYIN_FUZZY_PAIR = true // default for each individual fuzzy pair
+    const val PREF_PINYIN_NEXT_WORD_ENABLED = true
+    const val PREF_PINYIN_USER_DICT_AUTO_LEARN = true
+    const val PREF_PINYIN_CORRECTION_STRENGTH = "standard"
     const val PREF_SUGGEST_PUNCTUATION = false
     const val PREF_SUGGEST_CLIPBOARD_CONTENT = true
     const val PREF_GESTURE_INPUT = true

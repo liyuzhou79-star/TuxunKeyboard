@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.chinese
 
+/** Extra word source consulted before the system dictionary, e.g. the user dictionary. */
+interface UserWordSource {
+    fun exact(key: String, limit: Int): List<ConversionDictionary.Entry>
+    fun prefix(prefix: String, limit: Int): List<ConversionDictionary.Entry>
+}
+
 /**
  * Composing state of a Chinese input method: raw input buffer, its syllables and conversion candidates.
  * Free of Android dependencies; [ChineseInputHandler] connects it to the editor.
@@ -9,6 +15,19 @@ class ChineseComposer(val engine: ChineseEngine) {
     private val raw = StringBuilder()
     private var cachedSyllables: List<Syllable>? = null
     private var cachedCandidates: List<Candidate>? = null
+
+    /** Pinyin feature options (fuzzy, correction, ...); defaults are all on. */
+    var options: PinyinOptions = PinyinOptions.DEFAULT
+
+    /** User words, consulted before the system dictionary so custom words rank first. */
+    var userWords: UserWordSource? = null
+
+    /** Called with (dictionary key, word) for every word picked from the candidates. */
+    var onPick: ((key: String, word: String) -> Unit)? = null
+
+    /** "typed → corrected" hint when the shown candidates came from a corrected input, else null. */
+    var correctionHint: String? = null
+        private set
 
     val isComposing get() = raw.isNotEmpty()
     val rawInput: String get() = raw.toString()
@@ -61,6 +80,8 @@ class ChineseComposer(val engine: ChineseEngine) {
 
     /** Converts the leading syllables covered by [candidate]; the rest stays composing. Returns the text to commit. */
     fun pick(candidate: Candidate): String {
+        val key = syllables.subList(0, candidate.syllables).joinToString(" ") { it.key }
+        onPick?.invoke(key, candidate.text)
         val remaining = engine.remainingRaw(syllables, candidate.syllables)
         replaceRaw(remaining)
         return candidate.text
@@ -81,6 +102,34 @@ class ChineseComposer(val engine: ChineseEngine) {
         invalidate()
     }
 
+    /**
+     * Whether the syllables can be converted using exact dictionary matches only.
+     * Complete syllables must be fully covered by exact matches (user words count):
+     * "woaizhongguo" converts as 我爱 + 中国 even though the whole phrase isn't
+     * in the dictionary. A trailing incomplete syllable is still being typed, so
+     * it converts only when some real phrase continues the typed key ("nih" ->
+     * 你好); otherwise the input is a mistype ("nihap") and correction may fire.
+     */
+    private fun exactlyConvertible(syl: List<Syllable>, dict: ConversionDictionary): Boolean {
+        val complete = if (syl.last().complete) syl.size else syl.size - 1
+        val ok = BooleanArray(complete + 1) { it == complete }
+        for (i in complete - 1 downTo 0) {
+            for (count in 1..(complete - i)) {
+                val key = syl.subList(i, i + count).joinToString(" ") { it.key }
+                val hit = userWords?.exact(key, 1)?.isNotEmpty() == true || dict.exact(key, 1).isNotEmpty()
+                if (hit && ok[i + count]) { ok[i] = true; break }
+            }
+        }
+        if (!ok[0]) return false
+        if (complete < syl.size) {
+            val fullKey = syl.joinToString(" ") { it.key }
+            val continued = dict.prefix(fullKey, 1).isNotEmpty()
+                || userWords?.prefix(fullKey, 1)?.isNotEmpty() == true
+            if (!continued) return false
+        }
+        return true
+    }
+
     private fun invalidate() {
         cachedSyllables = null
         cachedCandidates = null
@@ -88,26 +137,99 @@ class ChineseComposer(val engine: ChineseEngine) {
 
     private fun computeCandidates(): List<Candidate> {
         val syl = syllables
-        if (syl.isEmpty()) return emptyList()
+        if (syl.isEmpty()) {
+            correctionHint = null
+            return emptyList()
+        }
         val dict = engine.dictionary
         val seen = HashSet<String>()
         val result = ArrayList<Candidate>()
         fun add(entries: List<ConversionDictionary.Entry>, count: Int) {
             for (e in entries) if (seen.add(e.word)) result.add(Candidate(e.word, count))
         }
+        val lastIncomplete = !syl.last().complete
         for (count in syl.size downTo 1) {
-            val key = syl.subList(0, count).joinToString(" ") { it.key }
+            val base = syl.subList(0, count)
+            val baseKey = base.joinToString(" ") { it.key }
             val limit = if (count == syl.size || count == 1) FULL_LIMIT else PARTIAL_LIMIT
-            add(dict.exact(key, limit), count)
-            if (count == syl.size && !syl.last().complete)
-                add(dict.prefix(key, limit), count)
+            // Rank this count's entries by frequency: user words are pinned first,
+            // exact matches keep their frequency, fuzzy matches count at 1/8 so an
+            // exact match still wins but a much more common fuzzy word surfaces
+            // (e.g. "si" -> 是, while "zhao" still keeps 找 first).
+            val scored = HashMap<String, Scored>()
+            fun put(entry: ConversionDictionary.Entry, score: Long) {
+                if (entry.word in seen) return
+                val prev = scored[entry.word]
+                if (prev == null || score > prev.score) scored[entry.word] = Scored(entry, score)
+            }
+            userWords?.let { for (e in it.exact(baseKey, limit)) put(e, Long.MAX_VALUE) }
+            for (e in dict.exact(baseKey, limit)) put(e, e.freq.toLong())
+            for (variant in engine.fuzzyVariants(base.map { it.key }, options))
+                for (e in dict.exact(variant, VARIANT_LIMIT)) put(e, e.freq.toLong() / FUZZY_PENALTY)
+            scored.values.sortedByDescending { it.score }.take(limit).forEach {
+                result.add(Candidate(it.entry.word, count))
+                seen.add(it.entry.word)
+            }
+            if (count == syl.size) {
+                // user words whose pinyin starts with what was typed
+                userWords?.let { add(it.prefix(baseKey, FULL_LIMIT), count) }
+                if (lastIncomplete) add(dict.prefix(baseKey, limit), count)
+            }
         }
+        // Correction (fallback): only when the typed input cannot be converted at
+        // all by exact matches — e.g. a mistyped key like "nihap". A valid input
+        // whose full phrase just isn't in the dictionary (e.g. "woaizhongguo" ->
+        // 我爱中国) converts fine through shorter exact matches and must not be
+        // "corrected". Correct input is untouched for the same reason.
+        var hint: String? = null
+        if (options.correction != CorrectionStrength.OFF && !exactlyConvertible(syl, dict)) {
+            val correctedResults = ArrayList<Candidate>()
+            fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int) {
+                for (e in entries) if (seen.add(e.word)) correctedResults.add(Candidate(e.word, count))
+            }
+            // Rank corrections by how well the whole corrected input matches the dictionary:
+            // a correction whose full pinyin is a real phrase (nihao -> 你好) wins over
+            // one that only matches part of the input (niano -> 年).
+            val ranked = engine.corrections(raw.toString(), options.correction).map { corrected ->
+                val key = engine.segment(corrected).joinToString(" ") { it.key }
+                val userHit = userWords?.exact(key, 1)?.isNotEmpty() == true
+                val bestFreq = if (userHit) Int.MAX_VALUE
+                    else dict.exact(key, 1).firstOrNull()?.freq ?: 0
+                corrected to bestFreq
+            }.sortedByDescending { it.second }
+            for ((corrected, _) in ranked) {
+                val correctedSyl = engine.segment(corrected)
+                if (correctedSyl.isEmpty()) continue
+                // only accept a correction that is itself a fully convertible word:
+                // a half-typed correction (e.g. "woaiz" for "woaix") would otherwise
+                // surface with a bogus hint while the user is still typing
+                if (!correctedSyl.all { it.complete }) continue
+                if (!exactlyConvertible(correctedSyl, dict)) continue
+                val before = correctedResults.size
+                for (count in correctedSyl.size downTo 1) {
+                    val key = correctedSyl.subList(0, count).joinToString(" ") { it.key }
+                    userWords?.let { addCorrected(it.exact(key, VARIANT_LIMIT), count) }
+                    addCorrected(dict.exact(key, VARIANT_LIMIT), count)
+                }
+                if (correctedResults.size > before) {
+                    // one correction only: the best one that produced candidates
+                    hint = "${engine.rawText(raw.toString())} → ${engine.rawText(corrected)}"
+                    break
+                }
+            }
+            if (correctedResults.isNotEmpty()) result.addAll(0, correctedResults)
+        }
+        correctionHint = hint
         return result
     }
 
     companion object {
         private const val FULL_LIMIT = 40
         private const val PARTIAL_LIMIT = 8
+        private const val VARIANT_LIMIT = 8
+        private const val FUZZY_PENALTY = 8L
         private const val MAX_ROUNDS = 64
     }
+
+    private data class Scored(val entry: ConversionDictionary.Entry, val score: Long)
 }

@@ -58,6 +58,48 @@
     <string name="settings_category_clipboard_history">Clipboard history</string>
     <!-- Settings category title for Text correction/Corrections -->
     <string name="settings_category_correction">Corrections</string>
+    <!-- Settings category title for Text correction/Pinyin (v1.0.1) -->
+    <string name="settings_category_pinyin">Pinyin</string>
+    <string name="pinyin_fuzzy_title">Fuzzy pinyin</string>
+    <string name="pinyin_fuzzy_summary">Type a similar sound and still get the right word, e.g. type “si” to get “是”.</string>
+    <string name="pinyin_fuzzy_pair_summary">These two sounds are treated as the same: typing either one also finds the other’s words.</string>
+    <string name="pinyin_fuzzy_pair_enable_first">Turn on the fuzzy pinyin switch above first.</string>
+    <string name="pinyin_fuzzy_pair_z_zh">z ~ zh</string>
+    <string name="pinyin_fuzzy_pair_c_ch">c ~ ch</string>
+    <string name="pinyin_fuzzy_pair_s_sh">s ~ sh</string>
+    <string name="pinyin_fuzzy_pair_n_l">n ~ l</string>
+    <string name="pinyin_fuzzy_pair_r_l">r ~ l</string>
+    <string name="pinyin_fuzzy_pair_f_h">f ~ h</string>
+    <string name="pinyin_fuzzy_pair_an_ang">an ~ ang</string>
+    <string name="pinyin_fuzzy_pair_en_eng">en ~ eng</string>
+    <string name="pinyin_fuzzy_pair_in_ing">in ~ ing</string>
+    <string name="pinyin_next_word_title">Predict the next word</string>
+    <string name="pinyin_next_word_summary">After you enter a word, suggest likely next words. Learned on your device only, nothing is uploaded.</string>
+    <string name="pinyin_correction_title">Pinyin correction</string>
+    <string name="pinyin_correction_summary">Automatically correct mistyped pinyin in candidates, e.g. “nihap” still suggests “你好”.</string>
+    <string name="pinyin_correction_off">Off</string>
+    <string name="pinyin_correction_standard">Standard</string>
+    <string name="pinyin_correction_strong">Strong</string>
+    <string name="pinyin_user_dict_auto_learn_title">Auto-learn custom words</string>
+    <string name="pinyin_user_dict_auto_learn_summary">A custom word you type twice is added to your dictionary automatically. Stored on your device only.</string>
+    <!-- User dictionary (v1.0.1) -->
+    <string name="dictionary_tab_system">System dictionaries</string>
+    <string name="dictionary_tab_user">User dictionary</string>
+    <string name="user_dict_word_hint">Word, e.g. 李小明</string>
+    <string name="user_dict_pinyin_hint">Pinyin, e.g. li xiao ming</string>
+    <string name="user_dict_add">Add to dictionary</string>
+    <string name="user_dict_pinyin_error">Check the pinyin and try again.</string>
+    <string name="user_dict_added">Added to your dictionary.</string>
+    <string name="user_dict_removed">Deleted.</string>
+    <string name="user_dict_undo">Undo</string>
+    <string name="user_dict_empty">No custom words yet. Add one above with its word and pinyin.</string>
+    <string name="user_dict_filter_all">All</string>
+    <string name="user_dict_filter_auto">Auto-learned</string>
+    <string name="user_dict_filter_manual">Added by hand</string>
+    <string name="user_dict_count">%1$d words</string>
+    <string name="user_dict_manual">By hand</string>
+    <string name="user_dict_auto">Auto</string>
+    <string name="user_dict_word_exists">This word is already in your dictionary.</string>
     <!-- Settings category title for Text correction/Space -->
     <string name="settings_category_space">Space</string>
     <!-- Settings category title for Text correction/Suggestions -->

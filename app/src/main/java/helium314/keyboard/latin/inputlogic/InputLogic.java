@@ -293,7 +293,8 @@ public final class InputLogic {
     // interface
     public InputTransaction onPickSuggestionManually(SettingsValues settingsValues, SuggestedWordInfo suggestionInfo,
             CapsMode keyboardCapsMode, LatinIME.UIHandler handler) {
-        if (mChinese != null && mChinese.isComposing()) {
+        // fork: the Chinese handler also owns next-word suggestions shown when not composing
+        if (mChinese != null && (mChinese.isComposing() || mChinese.hasNextWordSuggestions())) {
             final Event chineseEvent = Event.createSuggestionPickedEvent(suggestionInfo);
             final InputTransaction chineseTransaction = new InputTransaction(settingsValues, chineseEvent,
                     SystemClock.uptimeMillis(), mSpaceState, keyboardCapsMode);

@@ -121,6 +121,48 @@
     <string name="label_shift_key">上檔</string>
     <string name="settings_category_input">輸入</string>
     <string name="settings_category_correction">更正</string>
+    <!-- Pinyin (v1.0.1) -->
+    <string name="settings_category_pinyin">拼音</string>
+    <string name="pinyin_fuzzy_title">模糊拼音</string>
+    <string name="pinyin_fuzzy_summary">打錯相近的音也能出正確的字，例如打“si”能出“是”。</string>
+    <string name="pinyin_fuzzy_pair_summary">這一對發音不分，打其中一個也能出另一個的詞。</string>
+    <string name="pinyin_fuzzy_pair_enable_first">先打開上面的模糊拼音總開關。</string>
+    <string name="pinyin_fuzzy_pair_z_zh">z ~ zh</string>
+    <string name="pinyin_fuzzy_pair_c_ch">c ~ ch</string>
+    <string name="pinyin_fuzzy_pair_s_sh">s ~ sh</string>
+    <string name="pinyin_fuzzy_pair_n_l">n ~ l</string>
+    <string name="pinyin_fuzzy_pair_r_l">r ~ l</string>
+    <string name="pinyin_fuzzy_pair_f_h">f ~ h</string>
+    <string name="pinyin_fuzzy_pair_an_ang">an ~ ang</string>
+    <string name="pinyin_fuzzy_pair_en_eng">en ~ eng</string>
+    <string name="pinyin_fuzzy_pair_in_ing">in ~ ing</string>
+    <string name="pinyin_next_word_title">聯想下一個詞</string>
+    <string name="pinyin_next_word_summary">打完一個詞後，自動推薦接下來可能要打的詞，只在本機學習，不上傳。</string>
+    <string name="pinyin_correction_title">拼音糾正</string>
+    <string name="pinyin_correction_summary">打錯拼音時自動糾正候選詞，例如打“nihap”也能出“你好”。</string>
+    <string name="pinyin_correction_off">關</string>
+    <string name="pinyin_correction_standard">標準</string>
+    <string name="pinyin_correction_strong">強</string>
+    <string name="pinyin_user_dict_auto_learn_title">自動收錄自造詞</string>
+    <string name="pinyin_user_dict_auto_learn_summary">同一個自造詞打過兩次後，自動收到用戶詞典裡，只存本機。</string>
+    <!-- User dictionary (v1.0.1) -->
+    <string name="dictionary_tab_system">系統詞典</string>
+    <string name="dictionary_tab_user">用戶詞典</string>
+    <string name="user_dict_word_hint">詞，例如：李小明</string>
+    <string name="user_dict_pinyin_hint">拼音，例如：li xiao ming</string>
+    <string name="user_dict_add">加入詞典</string>
+    <string name="user_dict_pinyin_error">拼音不對，請檢查後再試。</string>
+    <string name="user_dict_added">已加入用戶詞典。</string>
+    <string name="user_dict_removed">已刪除。</string>
+    <string name="user_dict_undo">撤銷</string>
+    <string name="user_dict_empty">還沒有自造詞，在上方輸入詞和拼音加入。</string>
+    <string name="user_dict_filter_all">全部</string>
+    <string name="user_dict_filter_auto">自動收錄</string>
+    <string name="user_dict_filter_manual">手動添加</string>
+    <string name="user_dict_count">共 %1$d 個詞</string>
+    <string name="user_dict_manual">手動</string>
+    <string name="user_dict_auto">自動</string>
+    <string name="user_dict_word_exists">這個詞已經在詞典裡了。</string>
     <string name="up" tools:keep="@string/up">上</string>
     <string name="emoji" tools:keep="@string/emoji">表情符號</string>
     <string name="theme_colors">顏色</string>

@@ -16,18 +16,37 @@ import helium314.keyboard.latin.suggestions.SuggestionStripViewAccessor
 /**
  * Connects a [ChineseComposer] to the editor and the suggestion strip.
  * [helium314.keyboard.latin.inputlogic.InputLogic] offers every event here first while a Chinese subtype is active.
+ *
+ * Pinyin extras (v1.0.1): fuzzy pinyin and correction run inside the composer (see [PinyinOptions]);
+ * next-word prediction shows after a word is committed; the user dictionary supplies
+ * custom words first and auto-learns custom words the user assembles by typing.
  */
 class ChineseInputHandler private constructor(
     val spec: String,
     private val composer: ChineseComposer,
     private val connection: RichInputConnection,
     private val strip: SuggestionStripViewAccessor,
+    private val userDictionary: UserDictionary?,
+    private val nextWordStore: NextWordStore?,
 ) {
     private var shownCandidates: List<Candidate> = emptyList()
     private var shownInfos: List<SuggestedWordInfo> = emptyList()
     private var candidateView: ChineseCandidateView? = null
 
+    // next-word prediction state
+    private var lastCommittedWord: String? = null
+    private var lastOptions: PinyinOptions = PinyinOptions.DEFAULT
+    private var nextWordInfos: List<SuggestedWordInfo> = emptyList()
+    private var nextWordCandidates: List<String> = emptyList()
+
+    // consecutive picks that assemble one custom word (e.g. 李 + 小 + 明 -> 李小明)
+    private val assembly = ArrayList<Pair<String, String>>()
+
     val isComposing get() = composer.isComposing
+
+    init {
+        composer.onPick = { key, word -> onCandidatePicked(key, word) }
+    }
 
     // Chinese can't be typed without conversion, so only password fields get plain letters
     // (fields that merely ask for "no suggestions", like some chat apps, still get candidates)
@@ -39,6 +58,8 @@ class ChineseInputHandler private constructor(
             if (composer.isComposing) finish()
             return false
         }
+        applyOptions(settings)
+        if (!composer.isComposing) flushAssembly()
         if (event.isFunctionalKeyEvent) {
             if (event.keyCode == KeyCode.DELETE && composer.isComposing) {
                 composer.backspace()
@@ -78,23 +99,71 @@ class ChineseInputHandler private constructor(
 
     /** Returns true if [info] is one of our candidates and was handled. */
     fun onPickSuggestion(info: SuggestedWordInfo): Boolean {
-        if (!composer.isComposing) return false
-        val index = shownInfos.indexOfFirst { it === info }.takeIf { it >= 0 }
-            ?: shownInfos.indexOfFirst { it.word == info.word }.takeIf { it >= 0 }
+        if (composer.isComposing) {
+            val index = shownInfos.indexOfFirst { it === info }.takeIf { it >= 0 }
+                ?: shownInfos.indexOfFirst { it.word == info.word }.takeIf { it >= 0 }
+                ?: return false
+            connection.beginBatchEdit()
+            commit(composer.pick(shownCandidates[index]))
+            refresh()
+            connection.endBatchEdit()
+            return true
+        }
+        // Not composing: maybe a next-word suggestion shown after the last committed word.
+        val index = nextWordInfos.indexOfFirst { it === info }.takeIf { it >= 0 }
+            ?: nextWordInfos.indexOfFirst { it.word == info.word }.takeIf { it >= 0 }
             ?: return false
+        val word = nextWordCandidates.getOrNull(index) ?: return false
+        flushAssembly()
         connection.beginBatchEdit()
-        commit(composer.pick(shownCandidates[index]))
-        refresh()
+        commit(word)
+        val prev = lastCommittedWord
+        if (prev != null && prev != word) nextWordStore?.noteCommit(prev, word)
+        lastCommittedWord = word
+        showNextWordsOrClear()
         connection.endBatchEdit()
         return true
     }
 
+    /** Whether next-word suggestions are currently shown (so InputLogic offers us the pick). */
+    fun hasNextWordSuggestions(): Boolean = nextWordInfos.isNotEmpty()
+
     /** Leaves the raw input in the editor, e.g. when the cursor was moved or input finished. */
     fun finish() {
-        if (!composer.isComposing) return
+        flushAssembly()
+        if (!composer.isComposing) {
+            clearStrip()
+            return
+        }
         composer.reset()
         connection.finishComposingText()
         clearStrip()
+    }
+
+    private fun applyOptions(settings: SettingsValues) {
+        lastOptions = PinyinOptions.fromSettings(settings)
+        composer.options = lastOptions
+        composer.userWords = if (spec == SPEC_PINYIN) userDictionary else null
+    }
+
+    private fun onCandidatePicked(key: String, word: String) {
+        assembly.add(key to word)
+        userDictionary?.notePick(word)
+        val prev = lastCommittedWord
+        if (prev != null && prev != word) nextWordStore?.noteCommit(prev, word)
+        lastCommittedWord = word
+    }
+
+    /**
+     * The assembled word is done (user moved on): a genuinely custom word typed twice
+     * is auto-added to the user dictionary. System words are ignored there.
+     */
+    private fun flushAssembly() {
+        if (assembly.isEmpty()) return
+        val word = assembly.joinToString("") { it.second }
+        val key = assembly.joinToString(" ") { it.first }
+        assembly.clear()
+        if (lastOptions.userDictAutoLearn) userDictionary?.noteCommit(key, word)
     }
 
     private fun commit(text: String) {
@@ -104,9 +173,11 @@ class ChineseInputHandler private constructor(
     private fun refresh() {
         if (!composer.isComposing) {
             connection.setComposingText("", 1)
-            clearStrip()
+            showNextWordsOrClear()
             return
         }
+        nextWordInfos = emptyList()
+        nextWordCandidates = emptyList()
         connection.setComposingText(composer.composingText, 1)
         val candidates = composer.candidates.take(MAX_SHOWN)
         val infos = candidates.mapIndexed { i, c ->
@@ -123,6 +194,34 @@ class ChineseInputHandler private constructor(
             return
         }
         view.setCandidates(candidates.map { it.text })
+        view.setCorrectionHint(composer.correctionHint)
+        if (!view.isAttachedToWindow) strip.setCustomStripView(view)
+    }
+
+    /** After a word was committed, show likely next words; otherwise show the neutral strip. */
+    private fun showNextWordsOrClear() {
+        val words = if (spec == SPEC_PINYIN && lastOptions.nextWordEnabled) {
+            lastCommittedWord?.let { nextWordStore?.suggest(it) }.orEmpty()
+        } else emptyList()
+        if (words.isEmpty()) {
+            clearStrip()
+            return
+        }
+        nextWordCandidates = words
+        val infos = words.mapIndexed { i, w ->
+            SuggestedWordInfo(w, "", words.size - i, SuggestedWordInfo.KIND_PREDICTION, Dictionary.DICTIONARY_HARDCODED,
+                SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE)
+        }
+        nextWordInfos = infos
+        val view = candidateView()
+        if (view == null) {
+            strip.setSuggestions(SuggestedWords(infos, null, null, false, false, false, InputStyle.PREDICTION,
+                SuggestedWords.NOT_A_SEQUENCE_NUMBER))
+            strip.showSuggestionStrip()
+            return
+        }
+        view.setCandidates(words)
+        view.setCorrectionHint(null)
         if (!view.isAttachedToWindow) strip.setCustomStripView(view)
     }
 
@@ -130,8 +229,11 @@ class ChineseInputHandler private constructor(
     private fun candidateView(): ChineseCandidateView? {
         val frame = strip.keyboardFrame ?: return null
         val view = candidateView?.takeIf { it.context === frame.context }
-            ?: ChineseCandidateView(frame.context) { index -> shownInfos.getOrNull(index)?.let { strip.pickSuggestion(it) } }
-                .also { candidateView = it }
+            ?: ChineseCandidateView(frame.context) { index ->
+                // the row shows either composition candidates or next-word suggestions
+                val infos = if (composer.isComposing) shownInfos else nextWordInfos
+                infos.getOrNull(index)?.let { strip.pickSuggestion(it) }
+            }.also { candidateView = it }
         view.gridParent = frame
         return view
     }
@@ -139,7 +241,10 @@ class ChineseInputHandler private constructor(
     private fun clearStrip() {
         shownCandidates = emptyList()
         shownInfos = emptyList()
+        nextWordInfos = emptyList()
+        nextWordCandidates = emptyList()
         candidateView?.setCandidates(emptyList())
+        candidateView?.setCorrectionHint(null)
         strip.setNeutralSuggestionStrip()
     }
 
@@ -159,7 +264,10 @@ class ChineseInputHandler private constructor(
             val name = if (spec == SPEC_PINYIN) ChineseDictionaries.PINYIN_SIMPLIFIED else ChineseDictionaries.ZHUYIN_TRADITIONAL
             val dict = ChineseDictionaries.get(context, name) ?: return null
             val engine = if (spec == SPEC_PINYIN) PinyinEngine(dict) else ZhuyinEngine(dict)
-            return ChineseInputHandler(spec!!, ChineseComposer(engine), connection, strip)
+            val composer = ChineseComposer(engine)
+            val userDict = if (spec == SPEC_PINYIN) UserDictionary.get(context).also { it.systemDict = dict } else null
+            val nextWords = if (spec == SPEC_PINYIN) NextWordStore.get(context) else null
+            return ChineseInputHandler(spec, composer, connection, strip, userDict, nextWords)
         }
 
         private fun fullWidthPunctuation(cp: Int): String? = when (cp) {

@@ -126,6 +126,12 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_SHIFT_REMOVES_AUTOSPACE = "shift_removes_autospace";
     public static final String PREF_ALWAYS_INCOGNITO_MODE = "always_incognito_mode";
     public static final String PREF_BIGRAM_PREDICTIONS = "next_word_prediction";
+    // Pinyin input features (v1.0.1): every feature defaults to on.
+    public static final String PREF_PINYIN_FUZZY_ENABLED = "pinyin_fuzzy_enabled";
+    public static final String PREF_PINYIN_FUZZY_PAIR_PREFIX = "pinyin_fuzzy_pair_";
+    public static final String PREF_PINYIN_NEXT_WORD_ENABLED = "pinyin_next_word_enabled";
+    public static final String PREF_PINYIN_USER_DICT_AUTO_LEARN = "pinyin_user_dict_auto_learn";
+    public static final String PREF_PINYIN_CORRECTION_STRENGTH = "pinyin_correction_strength";
     public static final String PREF_SUGGEST_PUNCTUATION = "suggest_punctuation";
     public static final String PREF_PUNCTUATION_SUGGESTIONS = "punctuation_suggestions";
     public static final String PREF_SUGGEST_CLIPBOARD_CONTENT = "suggest_clipboard_content";

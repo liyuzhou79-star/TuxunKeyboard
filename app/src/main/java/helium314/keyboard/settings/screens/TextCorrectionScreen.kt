@@ -43,6 +43,10 @@ import helium314.keyboard.settings.preferences.SwitchPreferenceWithEmojiDictWarn
 import helium314.keyboard.latin.utils.previewDark
 import androidx.core.content.edit
 import helium314.keyboard.keyboard.internal.PopupKeySpec
+import helium314.keyboard.latin.chinese.CorrectionStrength
+import helium314.keyboard.latin.chinese.FuzzyPair
+import helium314.keyboard.settings.preferences.CheckboxPreference
+import helium314.keyboard.settings.preferences.ListPreference
 import helium314.keyboard.settings.preferences.SliderPreference
 import helium314.keyboard.settings.preferences.TextInputPreference
 
@@ -69,6 +73,12 @@ fun TextCorrectionScreen(
         if (autocorrectEnabled) Settings.PREF_AUTO_CORRECT_CONFIDENCE else null,
         if (autocorrectEnabled) Settings.PREF_BACKSPACE_REVERTS_AUTOCORRECT else null,
         Settings.PREF_AUTO_CAP,
+        R.string.settings_category_pinyin,
+        Settings.PREF_PINYIN_FUZZY_ENABLED,
+        *FuzzyPair.ALL.map { Settings.PREF_PINYIN_FUZZY_PAIR_PREFIX + it.prefSuffix }.toTypedArray(),
+        Settings.PREF_PINYIN_NEXT_WORD_ENABLED,
+        Settings.PREF_PINYIN_CORRECTION_STRENGTH,
+        Settings.PREF_PINYIN_USER_DICT_AUTO_LEARN,
         R.string.settings_category_space,
         Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD,
         Settings.PREF_AUTOSPACE_AFTER_PUNCTUATION,
@@ -286,7 +296,63 @@ fun createCorrectionSettings(context: Context) = listOf(
     ) {
         SwitchPreference(it, Defaults.PREF_SPELLCHECK_SUGGEST)
     },
-)
+) + createPinyinSettings(context)
+
+/** Pinyin input features (v1.0.1): fuzzy pinyin, next-word prediction, correction, user dictionary. */
+fun createPinyinSettings(context: Context) = listOf(
+    Setting(context, Settings.PREF_PINYIN_FUZZY_ENABLED,
+        R.string.pinyin_fuzzy_title, R.string.pinyin_fuzzy_summary
+    ) {
+        SwitchPreference(it, Defaults.PREF_PINYIN_FUZZY_ENABLED)
+    },
+    Setting(context, Settings.PREF_PINYIN_NEXT_WORD_ENABLED,
+        R.string.pinyin_next_word_title, R.string.pinyin_next_word_summary
+    ) {
+        SwitchPreference(it, Defaults.PREF_PINYIN_NEXT_WORD_ENABLED)
+    },
+    Setting(context, Settings.PREF_PINYIN_CORRECTION_STRENGTH,
+        R.string.pinyin_correction_title, R.string.pinyin_correction_summary
+    ) { setting ->
+        ListPreference(
+            setting,
+            items = listOf(
+                context.getString(R.string.pinyin_correction_off) to CorrectionStrength.OFF.key,
+                context.getString(R.string.pinyin_correction_standard) to CorrectionStrength.STANDARD.key,
+                context.getString(R.string.pinyin_correction_strong) to CorrectionStrength.STRONG.key,
+            ),
+            default = Defaults.PREF_PINYIN_CORRECTION_STRENGTH,
+        )
+    },
+    Setting(context, Settings.PREF_PINYIN_USER_DICT_AUTO_LEARN,
+        R.string.pinyin_user_dict_auto_learn_title, R.string.pinyin_user_dict_auto_learn_summary
+    ) {
+        SwitchPreference(it, Defaults.PREF_PINYIN_USER_DICT_AUTO_LEARN)
+    },
+) + FuzzyPair.ALL.map { pair ->
+    Setting(context, Settings.PREF_PINYIN_FUZZY_PAIR_PREFIX + pair.prefSuffix,
+        fuzzyPairTitleRes(pair), R.string.pinyin_fuzzy_pair_summary
+    ) { setting ->
+        val prefs = LocalContext.current.prefs()
+        val masterOn = prefs.getBoolean(Settings.PREF_PINYIN_FUZZY_ENABLED, Defaults.PREF_PINYIN_FUZZY_ENABLED)
+        CheckboxPreference(
+            setting, Defaults.PREF_PINYIN_FUZZY_PAIR,
+            enabled = masterOn,
+            disabledDescription = stringResource(R.string.pinyin_fuzzy_pair_enable_first)
+        )
+    }
+}
+
+private fun fuzzyPairTitleRes(pair: FuzzyPair): Int = when (pair) {
+    FuzzyPair.Z_ZH -> R.string.pinyin_fuzzy_pair_z_zh
+    FuzzyPair.C_CH -> R.string.pinyin_fuzzy_pair_c_ch
+    FuzzyPair.S_SH -> R.string.pinyin_fuzzy_pair_s_sh
+    FuzzyPair.N_L -> R.string.pinyin_fuzzy_pair_n_l
+    FuzzyPair.R_L -> R.string.pinyin_fuzzy_pair_r_l
+    FuzzyPair.F_H -> R.string.pinyin_fuzzy_pair_f_h
+    FuzzyPair.AN_ANG -> R.string.pinyin_fuzzy_pair_an_ang
+    FuzzyPair.EN_ENG -> R.string.pinyin_fuzzy_pair_en_eng
+    FuzzyPair.IN_ING -> R.string.pinyin_fuzzy_pair_in_ing
+}
 
 @Preview
 @Composable
