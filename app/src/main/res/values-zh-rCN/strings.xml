@@ -612,7 +612,6 @@
     <string name="style_name_Flat">扁平</string>
 
     <!-- 鯨魚鍵盤 v1.0.1: search tooltip + Share dialog texts -->
-    <string name="search_field_placeholder">搜索</string>
     <string name="gesture_data_share_chooser_title">分享</string>
     <string name="gesture_data_mail_clip_label">电子邮件地址</string>
 
