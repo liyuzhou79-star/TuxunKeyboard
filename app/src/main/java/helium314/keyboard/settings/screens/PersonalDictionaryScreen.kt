@@ -7,8 +7,10 @@ import android.database.Cursor
 import android.provider.UserDictionary
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -18,6 +20,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -25,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +45,7 @@ import helium314.keyboard.latin.common.LocaleUtils.localizedDisplayName
 import helium314.keyboard.settings.DropDownField
 import helium314.keyboard.settings.SearchScreen
 import helium314.keyboard.settings.dialogs.ThreeButtonAlertDialog
+import kotlinx.coroutines.launch
 import java.util.Locale
 
 @Composable
@@ -49,6 +55,13 @@ fun PersonalDictionaryScreen(
 ) {
     val words = getAll(locale, LocalContext.current)
     var selectedWord: Word? by remember { mutableStateOf(null) }
+    // M3E (v1.0.2, S21): saving / deleting a word shows a Snackbar instead
+    // of closing the dialog silently.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val savedMsg = stringResource(R.string.user_dict_word_saved)
+    val deletedMsg = stringResource(R.string.user_dict_word_deleted)
+    Box(Modifier.fillMaxSize()) {
     SearchScreen(
         onClickBack = onClickBack,
         title = {
@@ -86,7 +99,15 @@ fun PersonalDictionaryScreen(
         groupedItems = true,
     )
     if (selectedWord != null) {
-        EditWordDialog(selectedWord!!, locale) { selectedWord = null }
+        EditWordDialog(
+            selectedWord!!,
+            locale,
+            onDismissRequest = { selectedWord = null },
+            onSaved = { scope.launch { snackbarHostState.showSnackbar(savedMsg) } },
+            onDeleted = { scope.launch { snackbarHostState.showSnackbar(deletedMsg) } },
+        )
+    }
+    SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
     }
     ExtendedFloatingActionButton(
         onClick = { selectedWord = Word("", null, null) },
@@ -98,7 +119,13 @@ fun PersonalDictionaryScreen(
 }
 
 @Composable
-private fun EditWordDialog(word: Word, locale: Locale?, onDismissRequest: () -> Unit) {
+private fun EditWordDialog(
+    word: Word,
+    locale: Locale?,
+    onDismissRequest: () -> Unit,
+    onSaved: () -> Unit = { },
+    onDeleted: () -> Unit = { },
+) {
     val ctx = LocalContext.current
     val focusRequester = remember { FocusRequester() }
     var newWord by remember { mutableStateOf(word) }
@@ -109,6 +136,7 @@ private fun EditWordDialog(word: Word, locale: Locale?, onDismissRequest: () -> 
             deleteWord(word, locale, ctx.contentResolver)
             val saveWeight = newWord.weight ?: WEIGHT_FOR_USER_DICTIONARY_ADDS
             UserDictionary.Words.addWord(ctx, newWord.word, saveWeight, newWord.shortcut, newLocale)
+            onSaved()
         }
     }
     ThreeButtonAlertDialog(
@@ -119,6 +147,7 @@ private fun EditWordDialog(word: Word, locale: Locale?, onDismissRequest: () -> 
         neutralButtonText = stringResource(R.string.delete),
         onNeutral = {
             deleteWord(word, locale, ctx.contentResolver) // delete the originally selected word
+            onDeleted()
             onDismissRequest()
         },
         title = {

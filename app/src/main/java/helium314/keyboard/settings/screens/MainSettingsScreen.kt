@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+
 package helium314.keyboard.settings.screens
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -12,27 +15,40 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.runtime.remember
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.dictionary.getDictionaryLocales
+import helium314.keyboard.latin.utils.CloseIcon
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.NextScreenIcon
+import helium314.keyboard.latin.voice.SherpaVoiceEngine
+import helium314.keyboard.latin.voice.VoiceModelDownload
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.settings.initPreview
@@ -41,6 +57,9 @@ import helium314.keyboard.settings.preferences.SettingsGroup
 import helium314.keyboard.latin.utils.previewDark
 import helium314.keyboard.settings.screens.gesturedata.END_DATE_EPOCH_MILLIS
 import helium314.keyboard.settings.screens.gesturedata.TWO_WEEKS_IN_MILLIS
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // M3E (2026-12-09): big title header + grouped cards (SettingsGroup), LazyColumn
 // scrolls to the bottom, long text wraps. Every row: left icon + title + subtitle
@@ -68,6 +87,15 @@ fun MainSettingsScreen(
         val ctx = LocalContext.current
         remember { helium314.keyboard.latin.utils.SystemSubtypes.pull(ctx) } // fork: Android manages the enabled languages
         val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
+        // M3E (v1.0.2, S14/S21): voice model preparation progress + the
+        // Snackbar for its outcome (ready / still coming soon).
+        val voiceProgress by VoiceModelDownload.progress.collectAsState()
+        val progress = voiceProgress
+        val snackbarHostState = remember { SnackbarHostState() }
+        val scope = rememberCoroutineScope()
+        val voiceReadyMsg = stringResource(R.string.voice_model_ready)
+        val voiceComingMsg = stringResource(R.string.voice_offline_coming_toast)
+        Box(Modifier.fillMaxSize()) {
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) { innerPadding ->
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(innerPadding),
@@ -152,17 +180,48 @@ fun MainSettingsScreen(
                                 // 鯨魚鍵盤 v1.0.1: Google voice input is gone; the mic key now
                                 // opens the built-in offline voice input, whose model is not
                                 // bundled yet. This row says so in plain words; tapping it
-                                // repeats the same message, it is not a dead button and it
+                                // runs the real preparation pipeline (assets -> files) and
+                                // reports the outcome, it is not a dead button and it
                                 // does not promise a next screen (so no arrow).
+                                // M3E (v1.0.2, S14): while a preparation runs, the row
+                                // below shows the wavy progress + percentage + cancel.
                                 Preference(
                                     name = stringResource(R.string.voice),
                                     description = stringResource(R.string.voice_input_offline_summary),
                                     onClick = {
-                                        Toast.makeText(ctx, R.string.voice_offline_coming_toast, Toast.LENGTH_SHORT).show()
+                                        if (VoiceModelDownload.isRunning) return@Preference
+                                        if (SherpaVoiceEngine.isModelInstalled(ctx)) {
+                                            Toast.makeText(ctx, R.string.voice_model_ready, Toast.LENGTH_SHORT).show()
+                                            return@Preference
+                                        }
+                                        scope.launch(Dispatchers.IO) {
+                                            val ready = VoiceModelDownload.prepare(ctx.applicationContext)
+                                            withContext(Dispatchers.Main) {
+                                                snackbarHostState.showSnackbar(
+                                                    if (ready) voiceReadyMsg else voiceComingMsg
+                                                )
+                                            }
+                                        }
                                     },
                                     icon = R.drawable.sym_keyboard_voice_rounded
                                 )
                             },
+                            if (progress != null) ({
+                                Preference(
+                                    name = stringResource(R.string.voice_model_preparing),
+                                    description = "${(progress * 100).toInt()}%",
+                                    onClick = { },
+                                    icon = R.drawable.sym_keyboard_voice_rounded
+                                ) {
+                                    LinearWavyProgressIndicator(
+                                        progress = { progress },
+                                        modifier = Modifier.width(120.dp)
+                                    )
+                                    IconButton(onClick = { VoiceModelDownload.cancel() }) {
+                                        CloseIcon(android.R.string.cancel)
+                                    }
+                                }
+                            }) else null,
                             if (JniUtils.sHaveGestureLib) ({
                                 Preference(
                                     name = stringResource(R.string.settings_screen_gesture),
@@ -234,6 +293,8 @@ fun MainSettingsScreen(
                     )
                 }
             }
+        }
+        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 }

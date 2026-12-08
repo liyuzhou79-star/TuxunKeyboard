@@ -2,12 +2,16 @@
 package helium314.keyboard.settings.dialogs
 
 import android.content.Intent
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,17 +41,65 @@ import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.dictionary.DictionaryInfoUtils
 import helium314.keyboard.latin.makedict.CombinedInputOutput
 import helium314.keyboard.latin.makedict.DictIO
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Indeterminate progress dialog for the dictionary import flow (v1.0.2,
+ * S15): shown while the file is being copied (FilePicker) and while the
+ * dictionary is being checked / converted (below). Neither step reports
+ * fractions, so the bar is indeterminate; it is honest about that.
+ */
+@Composable
+fun DictionaryImportProgressDialog(
+    message: String,
+    onDismissRequest: () -> Unit,
+) {
+    ThreeButtonAlertDialog(
+        onDismissRequest = onDismissRequest,
+        onConfirmed = { },
+        confirmButtonText = null,
+        cancelButtonText = stringResource(R.string.dialog_close),
+        title = { Text(stringResource(R.string.add_new_dictionary_title)) },
+        content = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(message)
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            }
+        },
+    )
+}
 
 @Composable
 fun NewDictionaryDialog(
     onDismissRequest: () -> Unit,
     cachedFile: File,
-    mainLocale: Locale?
+    mainLocale: Locale?,
+    // M3E (v1.0.2, S21): when set, a bad dictionary is reported through
+    // this callback (error string res) instead of an info dialog, so the
+    // calling screen can show a Snackbar with a retry action.
+    onError: ((Int) -> Unit)? = null,
 ) {
-    val (error, header) = remember { checkDict(cachedFile) } // todo: this should be done on in background, dict conversion can be slow
-    if (error != null) {
-        InfoDialog(stringResource(error), onDismissRequest)
+    // M3E (v1.0.2, S15): checking / converting the dictionary can be slow
+    // for large files, so it runs off the main thread with a progress dialog
+    // instead of blocking the UI (the old code did it in remember()).
+    var checkResult by remember { mutableStateOf<Pair<Int?, DictionaryHeader?>?>(null) }
+    LaunchedEffect(cachedFile) {
+        checkResult = withContext(Dispatchers.Default) { checkDict(cachedFile) }
+    }
+    val (error, header) = checkResult ?: (null to null)
+    if (checkResult == null) {
+        DictionaryImportProgressDialog(
+            message = stringResource(R.string.dictionary_checking),
+            onDismissRequest = { onDismissRequest(); cachedFile.delete() },
+        )
+    } else if (error != null) {
         cachedFile.delete()
+        if (onError != null) {
+            LaunchedEffect(error) { onError(error); onDismissRequest() }
+        } else {
+            InfoDialog(stringResource(error), onDismissRequest)
+        }
     } else if (header != null) {
         val ctx = LocalContext.current
         val dictLocale = header.mLocaleString.constructLocale()

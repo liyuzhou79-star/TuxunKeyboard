@@ -5,11 +5,20 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,6 +48,7 @@ import helium314.keyboard.latin.utils.previewDark
 import androidx.core.content.edit
 import helium314.keyboard.settings.GetIconOrEmpty
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ToolbarKeysCustomizer(
     key: String,
@@ -48,16 +58,25 @@ fun ToolbarKeysCustomizer(
     val prefs = ctx.prefs()
     var showKeyCustomizer: ToolbarKey? by rememberSaveable { mutableStateOf(null) }
     var showDeletePrefConfirmDialog by rememberSaveable { mutableStateOf(false) }
-    ThreeButtonAlertDialog(
+    // M3E (v1.0.2, S20): the key list is a bottom sheet instead of a dialog.
+    // It slides in from the bottom; swipe down or tap outside to close.
+    // The per-key code editor below stays a dialog (it is a form).
+    ModalBottomSheet(
         onDismissRequest = onDismissRequest,
-        cancelButtonText = stringResource(R.string.dialog_close),
-        confirmButtonText = null,
-        onConfirmed = { },
-        neutralButtonText = if (readCustomKeyCodes(prefs).isNotEmpty()) stringResource(R.string.button_default) else null,
-        onNeutral = { showDeletePrefConfirmDialog = true },
-        title = { Text(stringResource(R.string.customize_toolbar_key_codes)) },
-        content = {
+        sheetState = rememberModalBottomSheetState(),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                stringResource(R.string.customize_toolbar_key_codes),
+                style = MaterialTheme.typography.titleLargeEmphasized,
+            )
             LazyColumn(
+                modifier = Modifier.weight(1f, fill = false),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 items(ToolbarKey.entries) {
@@ -70,8 +89,13 @@ fun ToolbarKeysCustomizer(
                     }
                 }
             }
-        },
-    )
+            if (readCustomKeyCodes(prefs).isNotEmpty())
+                TextButton(onClick = { showDeletePrefConfirmDialog = true }) {
+                    Text(stringResource(R.string.button_default))
+                }
+            Spacer(Modifier.height(16.dp))
+        }
+    }
     if (showKeyCustomizer != null) {
         val shownKey = showKeyCustomizer
         if (shownKey != null)

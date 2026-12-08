@@ -10,6 +10,7 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
@@ -45,7 +46,9 @@ import helium314.keyboard.latin.utils.GestureDataGatheringSettings
 import helium314.keyboard.latin.utils.Haptics
 import helium314.keyboard.latin.utils.IntentUtils
 import helium314.keyboard.latin.utils.JniUtils
+import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.Theme
+import helium314.keyboard.latin.utils.ThemeMode
 import helium314.keyboard.latin.utils.UncachedInputMethodManagerUtils
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.settings.dialogs.ConfirmationDialog
@@ -104,7 +107,13 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
         val cv = runBlocking { cvDeferred.await() }
         runBlocking { jobs.joinAll() }
         cv.setContent {
-            Theme {
+            // 鯨魚鍵盤 v1.0.2 (M3E S10): settings follow the theme mode too; the
+            // prefChanged tick makes the whole content recompose when any
+            // preference (including the mode) changes, so Theme re-reads it.
+            val prefTick by prefChanged.collectAsState()
+            if (prefTick < 0)
+                Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
+            Theme(dark = ThemeMode.isDark(prefs, isSystemInDarkTheme())) {
                 Surface {
                     val dictUri by dictUriFlow.collectAsState()
                     val crashReports by crashReportFiles.collectAsState()

@@ -659,4 +659,20 @@
 
     <!-- 鯨魚鍵盤 v1.0.1: reorder drag handle TalkBack label -->
     <string name="reorder_drag_handle">重新排序</string>
+
+    <!-- 鯨魚鍵盤 v1.0.2 (M3E): 搜索空态、主题模式、语音模型进度、词典导入、Snackbar -->
+    <string name="search_no_results">没有找到相关设置</string>
+    <string name="theme_mode">主题模式</string>
+    <string name="theme_mode_light">浅色</string>
+    <string name="theme_mode_dark">深色</string>
+    <string name="theme_mode_system">跟随系统</string>
+    <string name="voice_model_preparing">正在准备语音模型…</string>
+    <string name="voice_model_ready">语音模型已就绪</string>
+    <string name="dictionary_importing">正在导入词典…</string>
+    <string name="dictionary_checking">正在检查词典…</string>
+    <string name="retry">重试</string>
+    <string name="user_dict_edit">编辑</string>
+    <string name="user_dict_word_saved">已保存</string>
+    <string name="user_dict_word_deleted">已删除</string>
+    <string name="copied_to_clipboard">已复制到剪贴板</string>
 </resources>

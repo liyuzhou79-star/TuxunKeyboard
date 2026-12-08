@@ -2,26 +2,33 @@
 package helium314.keyboard.settings.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,15 +46,23 @@ import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.chinese.PinyinEngine
 import helium314.keyboard.latin.chinese.UserDictionary
+import helium314.keyboard.latin.utils.Haptics
 import kotlinx.coroutines.launch
 
 /**
  * User dictionary page (v1.0.1): add a custom word with its pinyin, filter the list,
  * swipe left to delete (with undo). Words are stored on-device only.
  * Shown as the second tab of the dictionary settings page.
+ *
+ * M3E (v1.0.2, S20): long-pressing an entry opens a bottom sheet with
+ * edit / delete. [onEntriesChanged] reports the entry count so the
+ * dictionary page tab badge stays in sync.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun UserDictionaryScreen() {
+fun UserDictionaryScreen(
+    onEntriesChanged: (Int) -> Unit = {},
+) {
     val ctx = LocalContext.current
     val dict = remember { UserDictionary.get(ctx) }
     var entries by remember { mutableStateOf(dict.entries()) }
@@ -55,6 +70,9 @@ fun UserDictionaryScreen() {
     var wordText by rememberSaveable { mutableStateOf("") }
     var pinyinText by rememberSaveable { mutableStateOf("") }
     var pinyinError by remember { mutableStateOf(false) }
+    // entry being edited via the bottom sheet (null while adding a new word)
+    var editingEntry by remember { mutableStateOf<UserDictionary.Entry?>(null) }
+    var sheetEntry by remember { mutableStateOf<UserDictionary.Entry?>(null) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -65,6 +83,7 @@ fun UserDictionaryScreen() {
 
     fun refresh() {
         entries = dict.entries()
+        onEntriesChanged(dict.count())
     }
 
     fun addWord() {
@@ -72,10 +91,20 @@ fun UserDictionaryScreen() {
             pinyinError = true
             return
         }
-        if (!dict.add(wordText.trim(), pinyinText, true)) {
+        val editing = editingEntry
+        if (editing != null) {
+            // replace the old entry; if the new word is taken, put it back
+            dict.remove(editing.word)
+            if (!dict.add(wordText.trim(), pinyinText, true)) {
+                dict.addEntry(editing)
+                scope.launch { snackbarHostState.showSnackbar(existsMsg) }
+                return
+            }
+        } else if (!dict.add(wordText.trim(), pinyinText, true)) {
             scope.launch { snackbarHostState.showSnackbar(existsMsg) }
             return
         }
+        editingEntry = null
         wordText = ""
         pinyinText = ""
         refresh()
@@ -128,7 +157,7 @@ fun UserDictionaryScreen() {
                     onClick = ::addWord,
                     shapes = ButtonDefaults.shapes(),
                     enabled = wordText.isNotBlank() && pinyinText.isNotBlank(),
-                ) { Text(stringResource(R.string.user_dict_add)) }
+                ) { Text(stringResource(if (editingEntry != null) R.string.save else R.string.user_dict_add)) }
             }
             Row(
                 Modifier.padding(horizontal = 16.dp),
@@ -189,6 +218,13 @@ fun UserDictionaryScreen() {
                                 Row(
                                     Modifier
                                         .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = { },
+                                            onLongClick = {
+                                                Haptics.heavyClick()
+                                                sheetEntry = entry
+                                            },
+                                        )
                                         .padding(vertical = 10.dp, horizontal = 16.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -209,5 +245,62 @@ fun UserDictionaryScreen() {
             }
         }
         SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+        // M3E (v1.0.2, S20): long-press action sheet (edit / delete).
+        // Slides in from the bottom; swipe down or tap outside to close.
+        if (sheetEntry != null) {
+            val entry = sheetEntry!!
+            ModalBottomSheet(
+                onDismissRequest = { sheetEntry = null },
+                sheetState = rememberModalBottomSheetState(),
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(entry.word, style = MaterialTheme.typography.titleLargeEmphasized)
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                wordText = entry.word
+                                pinyinText = entry.key
+                                editingEntry = entry
+                                sheetEntry = null
+                            }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(painterResource(R.drawable.ic_edit), null)
+                        Text(stringResource(R.string.user_dict_edit), style = MaterialTheme.typography.bodyLarge)
+                    }
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                sheetEntry = null
+                                deleteEntry(entry)
+                            }
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ic_bin),
+                            null,
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                        Text(
+                            stringResource(R.string.delete),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
     }
 }

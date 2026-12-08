@@ -126,7 +126,10 @@ object OfflineVoiceInput {
             state = State.PREPARING
             toast(ime, R.string.voice_preparing)
             thread(name = "voice-model-prepare") {
-                val ready = SherpaVoiceEngine.prepareModelFromAssets(ime.applicationContext)
+                // M3E (v1.0.2, S14): preparation runs through VoiceModelDownload
+                // so the settings page can show its progress; the no-model
+                // outcome is unchanged (the "coming soon" toast below).
+                val ready = VoiceModelDownload.prepare(ime.applicationContext)
                 mainHandler.post {
                     state = State.IDLE
                     if (!ready) {

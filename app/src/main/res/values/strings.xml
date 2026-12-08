@@ -1464,4 +1464,20 @@ New dictionary:
 
     <!-- 鯨魚鍵盤 v1.0.1: reorder drag handle TalkBack label -->
     <string name="reorder_drag_handle">Reorder</string>
+
+    <!-- 鯨魚鍵盤 v1.0.2 (M3E): search empty state, theme mode, voice model progress, dictionary import, snackbars -->
+    <string name="search_no_results">No matching settings</string>
+    <string name="theme_mode">Theme mode</string>
+    <string name="theme_mode_light">Light</string>
+    <string name="theme_mode_dark">Dark</string>
+    <string name="theme_mode_system">Follow system</string>
+    <string name="voice_model_preparing">Preparing voice model…</string>
+    <string name="voice_model_ready">Voice model ready</string>
+    <string name="dictionary_importing">Importing dictionary…</string>
+    <string name="dictionary_checking">Checking dictionary…</string>
+    <string name="retry">Retry</string>
+    <string name="user_dict_edit">Edit</string>
+    <string name="user_dict_word_saved">Word saved</string>
+    <string name="user_dict_word_deleted">Word deleted</string>
+    <string name="copied_to_clipboard">Copied to clipboard</string>
 </resources>
