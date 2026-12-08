@@ -512,7 +512,7 @@ public class LatinIME extends InputMethodService implements
         // main thread (ChineseDictionaries.preload exists for exactly this and
         // was never called; extraction only happens once per install/update, and
         // a keypress that arrives first just waits on the same synchronized load).
-        helium314.keyboard.latin.chinese.ChineseDictionaries.preload(this, helium314.keyboard.latin.chinese.ChineseDictionaries.PINYIN_SIMPLIFIED);
+        helium314.keyboard.latin.chinese.ChineseDictionaries.INSTANCE.preload(this, helium314.keyboard.latin.chinese.ChineseDictionaries.PINYIN_SIMPLIFIED);
         // fork: the enabled languages are managed by Android
         SystemSubtypes.INSTANCE.onImeCreated(this);
     }
