@@ -365,6 +365,14 @@
     <string name="clipboard" tools:keep="@string/clipboard">Clipboard</string>
     <string name="clear_clipboard" tools:keep="@string/clear_clipboard">Clear clipboard</string>
     <string name="voice" tools:keep="@string/voice">Voice input</string>
+    <!-- 鯨魚鍵盤 v1.0.1: offline voice input is coming; the model is not bundled yet -->
+    <string name="voice_input_offline_summary">Offline voice input is coming in a later version. Recognition runs on this phone; audio is never uploaded.</string>
+    <string name="voice_offline_coming_toast">Offline voice input is coming soon</string>
+    <string name="voice_preparing">Preparing offline voice…</string>
+    <string name="voice_listening">Listening… tap the mic again to finish</string>
+    <string name="voice_no_permission">Allow microphone permission to use voice input</string>
+    <string name="voice_not_heard">Didn\'t catch that, try again</string>
+    <string name="voice_recognition_failed">Voice recognition failed, try again</string>
     <string name="numpad" tools:keep="@string/numpad" translatable="false">@string/layout_numpad</string>
     <string name="dpad" tools:keep="@string/dpad" translatable="false">@string/layout_dpad</string>
     <string name="settings" tools:keep="@string/settings">Settings</string>
@@ -1371,4 +1379,47 @@ New dictionary:
     <!-- fork: languages are managed in Android's keyboard settings -->
     <string name="system_languages_title">Android language settings</string>
     <string name="system_languages_summary">Choose the languages of this keyboard like for the system keyboard. Changes here and in Languages &amp; Layouts are kept in sync.</string>
+
+    <!-- 鯨魚鍵盤 v1.0.1: moved from donottranslate files + new settings strings -->
+    <string name="app_slogan">100% FOSS keyboard, based on AOSP.</string>
+    <string name="debug_settings_title">Debug settings</string>
+    <string name="prefs_show_debug_settings">Enable debug settings</string>
+    <string name="prefs_debug_settings_enabled">Debug settings enabled. Find them in advanced settings.</string>
+    <string name="prefs_debug_mode">Debug Mode</string>
+    <string name="prefs_show_suggestion_infos">Show suggestion infos</string>
+    <string name="prefs_force_non_distinct_multitouch">Force non-distinct multitouch</string>
+    <string name="sliding_key_input_preview">Show slide indicator</string>
+    <string name="sliding_key_input_preview_summary">Display visual cue while sliding from Shift or Symbol keys</string>
+    <string name="prefs_export_dynamic_dicts">Export dictionary</string>
+    <string name="layout_group_symbols">Symbols</string>
+    <string name="layout_group_numbers">Numbers</string>
+    <string name="layout_group_dpad_phone">D-pad, phone &amp; bottom rows</string>
+    <string name="layout_purpose_symbols">Keys of the symbols keyboard</string>
+    <string name="layout_purpose_symbols_shifted">Second page of the symbols keyboard</string>
+    <string name="layout_purpose_functional">Top row of function keys</string>
+    <string name="layout_purpose_number">Keys of the number keyboard</string>
+    <string name="layout_purpose_number_row">Number row above the letter keys</string>
+    <string name="layout_purpose_numpad">Number pad for entering digits</string>
+    <string name="layout_purpose_numpad_landscape">Number pad shown in landscape</string>
+    <string name="layout_purpose_dpad">Arrow keys for moving the cursor</string>
+    <string name="layout_purpose_phone">Keys of the phone dial pad</string>
+    <string name="layout_purpose_phone_symbols">Symbols on the phone keyboard</string>
+    <string name="layout_purpose_emoji_bottom">Bottom row of the emoji keyboard</string>
+    <string name="layout_purpose_clipboard_bottom">Bottom row of the clipboard keyboard</string>
+    <string name="crash_report_found">Crash report files found</string>
+    <string name="crash_report_ignore">Ignore</string>
+    <string name="crash_report_get">Get</string>
+    <string name="theme_clipboard_label">Whale Keyboard theme</string>
+    <string name="gesture_data_wiki_link">Whale Keyboard wiki</string>
+    <string name="gesture_data_mail_subject">Whale Keyboard %s gesture data</string>
+
+    <!-- 鯨魚鍵盤 v1.0.1: keyboard style name -->
+    <string name="style_name_Flat">Flat</string>
+
+    <!-- 鯨魚鍵盤 v1.0.1: Share dialog texts -->
+    <string name="gesture_data_share_chooser_title">Share it</string>
+    <string name="gesture_data_mail_clip_label">mail address</string>
+
+    <!-- 鯨魚鍵盤 v1.0.1: reorder drag handle TalkBack label -->
+    <string name="reorder_drag_handle">Reorder</string>
 </resources>
