@@ -38,7 +38,10 @@ android {
 
     defaultConfig {
         applicationId = "com.tuxun.keyboard" // 鯨魚鍵盤 v1.0.0, installs next to stock LatinIME / upstream HeliBoard
-        minSdk = 21
+        // M3E (2026-12-09): material3 1.5.0's material3-ripple library declares minSdk 24;
+        // manifest merger refuses minSdk 21 (CI run 48118430276). Raised to 24 — drops
+        // Android 5.0-7.0 (API 21-23); the user's Meizu 20 is Android 16, unaffected.
+        minSdk = 24
         targetSdk = 37
         versionCode = 10000
         versionName = "1.0.0"
