@@ -1,0 +1,16 @@
+<!--
+    fork: Emoji Kitchen tab icon (two overlapping faces = combining emoji)
+    SPDX-License-Identifier: GPL-3.0-only
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:height="32dp"
+    android:width="32dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFF"
+        android:pathData="M9,4A7,7 0,1 0,9 18A7,7 0,1 0,9 4ZM9,6A5,5 0,1 1,9 16A5,5 0,1 1,9 6ZM7,9.25A1.25,1.25 0,1 0,7 11.75A1.25,1.25 0,1 0,7 9.25ZM11,9.25A1.25,1.25 0,1 0,11 11.75A1.25,1.25 0,1 0,11 9.25ZM6.2,13.2C7.6,14.9 10.4,14.9 11.8,13.2Z"/>
+    <path
+        android:fillColor="#FFF"
+        android:pathData="M15.5,7.1A7,7 0,0 1,22 14A7,7 0,0 1,15 21A7,7 0,0 1,9.1 17.7A8.9,8.9 0,0 0,11.2 17.4A5,5 0,0 0,15 19A5,5 0,0 0,20 14A5,5 0,0 0,16 9.1A8.9,8.9 0,0 0,15.5 7.1ZM17,11.25A1.25,1.25 0,1 0,17 13.75A1.25,1.25 0,1 0,17 11.25Z"/>
+</vector>
