@@ -17,11 +17,17 @@ jobs:
           java-version: '21'
           distribution: 'temurin'
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # 2026-12-09 CI failure triage (run 48117293018): android-actions/setup-android@v3
+      # itself runs `sdkmanager tools`, and package 'tools' no longer exists
+      # ("Warning: Failed to find package 'tools'", exit code 1) — the failure
+      # was in the setup action, not in our code. ubuntu-latest already ships
+      # an Android SDK (cmdline-tools/latest preinstalled), so install only
+      # what the build needs; Gradle auto-downloads the 37.1 platform if missing.
       - name: Install NDK 28.0.13004108 and accept licenses
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           yes | sdkmanager --licenses
           sdkmanager "ndk;28.0.13004108"
 
