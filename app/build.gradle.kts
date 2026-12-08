@@ -45,9 +45,12 @@ android {
         targetSdk = 37
         versionCode = 10000
         versionName = "1.0.0"
+        // 鯨魚鍵盤 v1.0.1: delivery is arm64-only (user decision, v1.0.0), and the
+        // Sherpa-ONNX AAR is only packaged for arm64-v8a — the other ABIs would
+        // only bloat the APK with native code no shipped device runs.
         ndk {
             abiFilters.clear()
-            abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64"))
+            abiFilters.addAll(listOf("arm64-v8a"))
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
@@ -186,6 +189,50 @@ tasks.withType<Test>().configureEach {
     testLogging { events("failed") }
 }
 
+// 鯨魚鍵盤 v1.0.1: offline voice input runs on Sherpa-ONNX 2.0.1 (Apache-2.0).
+// Upstream ships no Maven coordinate for it — the AAR is a GitHub Release asset
+// (49,441,341 bytes) — and the GitHub API refuses a 49 MB blob (HTTP 422), so it
+// cannot be committed to this repo. Gradle fetches it once (cached, sha256-checked;
+// a clear error when it fails), same pattern as the Robolectric jars above.
+// The AAR carries all four ABIs; only arm64-v8a is packaged (see abiFilters).
+val sherpaAarFile = layout.projectDirectory.file("libs/sherpa-onnx-2.0.1.aar")
+val sherpaAarSha256 = "a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7"
+val downloadSherpaOnnxAar = tasks.register("downloadSherpaOnnxAar") {
+    outputs.file(sherpaAarFile)
+    doLast {
+        val file = sherpaAarFile.asFile
+        fun sha256(f: java.io.File): String {
+            val digest = java.security.MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                var read: Int
+                while (input.read(buffer).also { read = it } != -1) digest.update(buffer, 0, read)
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+        if (file.exists() && sha256(file) == sherpaAarSha256) return@doLast
+        file.parentFile?.mkdirs()
+        try {
+            java.net.URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-2.0.1.aar")
+                .toURL().openStream().use { input ->
+                    file.outputStream().use { output -> input.copyTo(output) }
+                }
+        } catch (e: Exception) {
+            file.delete()
+            throw org.gradle.api.GradleException(
+                "Cannot download the Sherpa-ONNX AAR (offline?): ${e.message}. Download it by hand from " +
+                    "https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.1/sherpa-onnx-2.0.1.aar " +
+                    "into app/libs/sherpa-onnx-2.0.1.aar and rebuild."
+            )
+        }
+        if (sha256(file) != sherpaAarSha256) {
+            file.delete()
+            throw org.gradle.api.GradleException("Sherpa-ONNX AAR checksum mismatch — deleted the bad copy, please rebuild.")
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(downloadSherpaOnnxAar) }
+
 dependencies {
     "robolectricJars"("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
 
@@ -197,6 +244,11 @@ dependencies {
 
     // kotlin
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
+
+    // 鯨魚鍵盤 v1.0.1: offline voice input — Sherpa-ONNX 2.0.1 AAR, fetched at
+    // build time by the downloadSherpaOnnxAar task above (see there for why it
+    // is not committed); arm64-v8a only at package time, onnxruntime 1.28.2.
+    implementation(files("libs/sherpa-onnx-2.0.1.aar"))
 
     // compose — M3E (2026-12-09): BOM 2026.11.01 maps material3 to 1.5.0 (Compose 1.13.0);
     // official floor is Kotlin 2.2+ and compileSdk 37.1, so Kotlin 2.4.0 stays.
