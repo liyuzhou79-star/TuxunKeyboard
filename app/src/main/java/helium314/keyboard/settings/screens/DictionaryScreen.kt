@@ -3,6 +3,8 @@ package helium314.keyboard.settings.screens
 
 import android.content.Context
 import android.content.Intent
+import androidx.activity.result.ActivityResult
+import androidx.activity.result.ManagedActivityResultLauncher
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -97,6 +100,9 @@ fun DictionaryScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val retryMsg = stringResource(R.string.retry)
+    // v1.0.2 CI fix: a local val cannot be referenced inside its own
+    // initializer lambda, so the launcher is published through a holder.
+    val dictPickerHolder = remember { mutableStateOf<ManagedActivityResultLauncher<Intent, ActivityResult>?>(null) }
     val dictPicker = dictionaryFilePicker(
         selectedLocale,
         onImportError = { errorRes ->
@@ -105,11 +111,12 @@ fun DictionaryScreen(
                 if (result == SnackbarResult.ActionPerformed) {
                     val intent = IntentUtils.getResolvableTypeIntent(ctx, "*/*")
                         .setAction(Intent.ACTION_OPEN_DOCUMENT)
-                    dictPicker.launch(intent)
+                    dictPickerHolder.value?.launch(intent)
                 }
             }
         }
     )
+    SideEffect { dictPickerHolder.value = dictPicker }
     Box(Modifier.fillMaxSize()) {
         SearchScreen(
             onClickBack = onClickBack,
