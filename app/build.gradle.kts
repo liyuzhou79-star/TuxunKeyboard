@@ -201,6 +201,11 @@ tasks.withType<Test>().configureEach {
 val sherpaAarFile = layout.projectDirectory.file("libs/sherpa-onnx-2.0.1.aar")
 val sherpaAarSha256 = "a8d09d1d32f3eb8520482c6d3d43fae674681c5b050385967c70a3c2c9bf0ee7"
 val downloadSherpaOnnxAar = tasks.register("downloadSherpaOnnxAar") {
+    // Configuration cache cannot serialize this task's action (it closes over
+    // build-script state: sherpaAarFile / sherpaAarSha256). Opt this one task
+    // out instead of disabling the cache for the whole build — the APK itself
+    // builds fine; only storing the cache entry failed (CI round 3).
+    notCompatibleWithConfigurationCache("downloads the Sherpa-ONNX AAR at execution time; action references build-script state")
     outputs.file(sherpaAarFile)
     doLast {
         val file = sherpaAarFile.asFile
