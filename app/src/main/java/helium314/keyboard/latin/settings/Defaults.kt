@@ -56,6 +56,8 @@ object Defaults {
     const val PREF_THEME_KEY_BORDERS = false
     @JvmField
     val PREF_THEME_DAY_NIGHT = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
+    // 鯨魚鍵盤 v1.0.2 (M3E S10): theme mode "system" (default) | "light" | "dark".
+    const val PREF_THEME_MODE = "system"
     const val PREF_CUSTOM_ICON_NAMES = ""
     const val PREF_TOOLBAR_CUSTOM_KEY_CODES = ""
     const val PREF_AUTO_CAP = true

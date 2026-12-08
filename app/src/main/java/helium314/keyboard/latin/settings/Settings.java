@@ -61,6 +61,10 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_THEME_COLORS_NIGHT = "theme_colors_night";
     public static final String PREF_THEME_KEY_BORDERS = "theme_key_borders";
     public static final String PREF_THEME_DAY_NIGHT = "theme_auto_day_night";
+    // 鯨魚鍵盤 v1.0.2 (M3E S10): three-state theme mode, "system" | "light" | "dark".
+    // Replaces the day/night boolean in the UI; the boolean is still written
+    // through (system -> true) so old readers keep working.
+    public static final String PREF_THEME_MODE = "theme_mode";
     public static final String PREF_USER_COLORS_PREFIX = "user_colors_";
     public static final String PREF_USER_ALL_COLORS_PREFIX = "user_all_colors_";
     public static final String PREF_USER_MORE_COLORS_PREFIX = "user_more_colors_";

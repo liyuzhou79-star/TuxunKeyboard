@@ -53,9 +53,20 @@ class SherpaVoiceEngine private constructor(
          * Returns true when the model is installed afterwards. No-op true when it
          * is already installed; false when assets hold no model (the normal case
          * until the model license is cleared and the model is bundled).
+         *
+         * [onProgress] reports 0..1 while copying (per file when the asset
+         * sizes are unknown); [isCancelled] is polled between chunks, and a
+         * cancelled or failed copy leaves no partial files behind.
          */
-        fun prepareModelFromAssets(context: Context): Boolean {
-            if (isModelInstalled(context)) return true
+        fun prepareModelFromAssets(
+            context: Context,
+            onProgress: ((Float) -> Unit)? = null,
+            isCancelled: (() -> Boolean)? = null,
+        ): Boolean {
+            if (isModelInstalled(context)) {
+                onProgress?.invoke(1f)
+                return true
+            }
             val assets: AssetManager = context.assets
             val names = try {
                 assets.list(ASSETS_MODEL_DIR)?.toSet() ?: emptySet()
@@ -64,14 +75,46 @@ class SherpaVoiceEngine private constructor(
             }
             if (MODEL_FILE !in names || TOKENS_FILE !in names || BPE_FILE !in names) return false
             val dir = File(context.filesDir, MODEL_DIR_NAME).apply { mkdirs() }
+            val files = listOf(MODEL_FILE, TOKENS_FILE, BPE_FILE)
+            // total size for a real percentage; asset lengths are unknown for
+            // compressed assets, then fall back to per-file fractions
+            val total = files.sumOf { name ->
+                runCatching { assets.openFd("$ASSETS_MODEL_DIR/$name").length }.getOrDefault(0L)
+            }
+            var copied = 0L
+            fun cleanupPartial() {
+                dir.listFiles()?.forEach { it.delete() }
+            }
             return try {
-                for (name in listOf(MODEL_FILE, TOKENS_FILE, BPE_FILE)) {
-                    assets.open("$ASSETS_MODEL_DIR/$name").use { input ->
-                        File(dir, name).outputStream().use { output -> input.copyTo(output) }
+                files.forEachIndexed { index, name ->
+                    if (isCancelled?.invoke() == true) {
+                        cleanupPartial()
+                        return false
                     }
+                    assets.open("$ASSETS_MODEL_DIR/$name").use { input ->
+                        File(dir, name).outputStream().use { output ->
+                            val buffer = ByteArray(8192)
+                            while (true) {
+                                val read = input.read(buffer)
+                                if (read <= 0) break
+                                output.write(buffer, 0, read)
+                                copied += read
+                                if (total > 0) onProgress?.invoke((copied.toFloat() / total).coerceIn(0f, 1f))
+                                if (isCancelled?.invoke() == true) {
+                                    cleanupPartial()
+                                    return false
+                                }
+                            }
+                        }
+                    }
+                    if (total <= 0) onProgress?.invoke((index + 1).toFloat() / files.size)
                 }
-                isModelInstalled(context)
+                val ready = isModelInstalled(context)
+                if (ready) onProgress?.invoke(1f)
+                if (!ready) cleanupPartial()
+                ready
             } catch (_: Exception) {
+                cleanupPartial()
                 false
             }
         }

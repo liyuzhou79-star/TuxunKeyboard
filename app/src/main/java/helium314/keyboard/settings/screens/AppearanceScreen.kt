@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-only
-@file:OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
 
 package helium314.keyboard.settings.screens
 
@@ -9,7 +9,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ButtonGroup
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -30,6 +34,7 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.utils.Haptics
 import helium314.keyboard.latin.utils.Log
+import helium314.keyboard.latin.utils.ThemeMode
 import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.getStringResourceOrName
 import helium314.keyboard.latin.utils.prefs
@@ -64,7 +69,10 @@ fun AppearanceScreen(
     val b = (LocalContext.current.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
     if ((b?.value ?: 0) < 0)
         Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
-    val dayNightMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)
+    // 鯨魚鍵盤 v1.0.2 (M3E S10): the night color row shows whenever a dark
+    // theme can apply (dark mode, or follow-system at night), not only when
+    // the old day/night switch was on.
+    val themeMode = ThemeMode.current(prefs)
     val items = listOf(
         R.string.settings_screen_theme,
         Settings.PREF_THEME_STYLE,
@@ -73,9 +81,9 @@ fun AppearanceScreen(
         Settings.PREF_CUSTOM_ICON_NAMES,
         Settings.PREF_THEME_KEY_BORDERS,
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-            Settings.PREF_THEME_DAY_NIGHT else null,
+            Settings.PREF_THEME_MODE else null,
         Settings.PREF_THEME_COLORS,
-        if (dayNightMode) Settings.PREF_THEME_COLORS_NIGHT else null,
+        if (themeMode != ThemeMode.LIGHT) Settings.PREF_THEME_COLORS_NIGHT else null,
         Settings.PREF_NAVBAR_COLOR,
         SettingsWithoutKey.BACKGROUND_IMAGE,
         SettingsWithoutKey.BACKGROUND_IMAGE_LANDSCAPE,
@@ -231,8 +239,50 @@ fun createAppearanceSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_THEME_KEY_BORDERS, R.string.key_borders) {
         SwitchPreference(it, Defaults.PREF_THEME_KEY_BORDERS) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
     },
-    Setting(context, Settings.PREF_THEME_DAY_NIGHT, R.string.day_night_mode, R.string.day_night_mode_summary) {
-        SwitchPreference(it, Defaults.PREF_THEME_DAY_NIGHT) { KeyboardSwitcher.getInstance().setThemeNeedsReload() }
+    Setting(context, Settings.PREF_THEME_MODE, R.string.theme_mode) { setting ->
+        // M3E (v1.0.2, S10): SegmentedButton (light / dark / follow system)
+        // instead of the day/night boolean switch; same ButtonGroup-style
+        // layout as the keyboard style row above. The capsule slides
+        // (~300ms, expressive motion), switching ticks, and the choice is
+        // persisted (with the old boolean kept in sync) so it survives restart.
+        val ctx = LocalContext.current
+        val prefs = ctx.prefs()
+        val b = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
+        if ((b?.value ?: 0) < 0)
+            Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
+        val current = ThemeMode.current(prefs)
+        val options = listOf(
+            ThemeMode.LIGHT to R.string.theme_mode_light,
+            ThemeMode.DARK to R.string.theme_mode_dark,
+            ThemeMode.SYSTEM to R.string.theme_mode_system,
+        )
+        Column {
+            Preference(
+                name = setting.title,
+                description = stringResource(
+                    options.first { it.first == current }.second
+                ),
+                onClick = { },
+            )
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                options.forEachIndexed { index, (mode, labelRes) ->
+                    SegmentedButton(
+                        selected = mode == current,
+                        onClick = {
+                            if (mode != current) {
+                                Haptics.tick()
+                                ThemeMode.save(prefs, mode)
+                                KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                        label = { Text(stringResource(labelRes)) },
+                    )
+                }
+            }
+        }
     },
     Setting(context, Settings.PREF_NAVBAR_COLOR, R.string.theme_navbar, R.string.day_night_mode_summary) {
         SwitchPreference(it, Defaults.PREF_NAVBAR_COLOR)

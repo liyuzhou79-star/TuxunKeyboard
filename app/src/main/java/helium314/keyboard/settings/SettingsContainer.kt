@@ -40,6 +40,15 @@ class SettingsContainer(context: Context) {
             if (setting.description?.lowercase()?.split(' ')?.any { it.startsWith(term) } == true)
                 results.add(setting)
         }
+        // M3E (v1.0.2, S16): contains fallback, after the prefix matches.
+        // Chinese titles have no spaces to split on, so a query like "音效"
+        // or "词典" would otherwise match nothing even though settings such
+        // as "按键音效" and "用户词典自动收录" exist.
+        list.forEach { setting ->
+            if (setting.title.lowercase().contains(term)
+                || setting.description?.lowercase()?.contains(term) == true)
+                results.add(setting)
+        }
         return results.toList()
     }
 }

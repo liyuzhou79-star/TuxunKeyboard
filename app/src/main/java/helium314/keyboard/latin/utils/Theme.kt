@@ -2,6 +2,7 @@
 package helium314.keyboard.latin.utils
 
 import android.os.Build
+import android.content.SharedPreferences
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialExpressiveTheme
@@ -18,7 +19,43 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.settings.Defaults
+import helium314.keyboard.latin.settings.Settings
+
+/**
+ * Theme mode (v1.0.2, M3E S10): three states, persisted as a string pref.
+ * "system" follows the system dark mode, "light" / "dark" pin one side.
+ * Upgrades migrate from the old day/night boolean switch (follow system ->
+ * system, fixed -> light) so nobody's theme changes on update.
+ */
+object ThemeMode {
+    const val SYSTEM = "system"
+    const val LIGHT = "light"
+    const val DARK = "dark"
+
+    fun current(prefs: SharedPreferences): String {
+        if (!prefs.contains(Settings.PREF_THEME_MODE)) {
+            return if (prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)) SYSTEM else LIGHT
+        }
+        return prefs.getString(Settings.PREF_THEME_MODE, Defaults.PREF_THEME_MODE) ?: Defaults.PREF_THEME_MODE
+    }
+
+    fun isDark(prefs: SharedPreferences, systemDark: Boolean): Boolean = when (current(prefs)) {
+        LIGHT -> false
+        DARK -> true
+        else -> systemDark
+    }
+
+    /** Saves the mode and keeps the old day/night boolean in sync for old readers. */
+    fun save(prefs: SharedPreferences, mode: String) {
+        prefs.edit {
+            putString(Settings.PREF_THEME_MODE, mode)
+            putBoolean(Settings.PREF_THEME_DAY_NIGHT, mode == SYSTEM)
+        }
+    }
+}
 
 // M3E (2026-12-09): the only place in the app where literal color values may appear.
 // UI code must use MaterialTheme.colorScheme / MaterialTheme.shapes tokens instead.

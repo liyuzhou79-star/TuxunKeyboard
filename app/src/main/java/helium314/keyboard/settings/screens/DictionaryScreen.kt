@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -12,8 +13,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Badge
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -22,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -32,6 +39,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import helium314.keyboard.latin.chinese.UserDictionary
 import helium314.keyboard.latin.dictionary.Dictionary
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.Links
@@ -52,6 +60,7 @@ import helium314.keyboard.settings.dialogs.DictionaryDialog
 import helium314.keyboard.settings.dictionaryFilePicker
 import helium314.keyboard.settings.initPreview
 import helium314.keyboard.latin.utils.previewDark
+import kotlinx.coroutines.launch
 import java.io.File
 import java.util.Locale
 
@@ -66,57 +75,122 @@ fun DictionaryScreen(
     val dictionaryLocales = listOf<Locale?>(null) + getDictionaryLocales(ctx).sortedWith(comparer)
     var selectedLocale: Locale? by remember { mutableStateOf(null) }
     var showAddDictDialog by remember { mutableStateOf(false) }
-    val dictPicker = dictionaryFilePicker(selectedLocale)
     var selectedTab by rememberSaveable { mutableStateOf(0) }
-    SearchScreen(
-        onClickBack = onClickBack,
-        title = { Text(stringResource(R.string.dictionary_settings_category)) },
-        filteredItems = { term ->
-            if (term.isBlank()) dictionaryLocales
-            else dictionaryLocales.filter { loc ->
+    // M3E (v1.0.2, S26): filter the system-dictionary list (all / system / user).
+    // A locale counts as "system" when an internal dictionary exists, and as
+    // "user" when a user-imported dictionary file exists for it. The add-new
+    // row (null locale) is always shown.
+    var dictFilter by rememberSaveable { mutableStateOf(0) } // 0 all, 1 system, 2 user
+    val localeDicts = dictionaryLocales.associateWith { loc ->
+        loc?.let { getUserAndInternalDictionaries(ctx, it) }
+    }
+    fun filterLocales(locales: List<Locale?>) = when (dictFilter) {
+        1 -> locales.filter { it == null || localeDicts[it]?.second == true }
+        2 -> locales.filter { it == null || localeDicts[it]?.first?.isNotEmpty() == true }
+        else -> locales
+    }
+    // M3E (v1.0.2, S25): badge with the number of user-dictionary entries
+    // on the user tab; hidden when the dictionary is empty.
+    var userDictCount by remember { mutableStateOf(UserDictionary.get(ctx).count()) }
+    // M3E (v1.0.2, S21): import failures surface here as a Snackbar with a
+    // retry action instead of failing silently.
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+    val retryMsg = stringResource(R.string.retry)
+    val dictPicker = dictionaryFilePicker(
+        selectedLocale,
+        onImportError = { errorRes ->
+            scope.launch {
+                val result = snackbarHostState.showSnackbar(ctx.getString(errorRes), actionLabel = retryMsg)
+                if (result == SnackbarResult.ActionPerformed) {
+                    val intent = IntentUtils.getResolvableTypeIntent(ctx, "*/*")
+                        .setAction(Intent.ACTION_OPEN_DOCUMENT)
+                    dictPicker.launch(intent)
+                }
+            }
+        }
+    )
+    Box(Modifier.fillMaxSize()) {
+        SearchScreen(
+            onClickBack = onClickBack,
+            title = { Text(stringResource(R.string.dictionary_settings_category)) },
+            filteredItems = { term ->
+                val base = filterLocales(dictionaryLocales)
+                if (term.isBlank()) base
+                else base.filter { loc ->
                     loc != null
                     && loc.localizedDisplayName(ctx.resources).replace("(", "")
                         .splitOnWhitespace().any { it.startsWith(term, true) }
                 }
-        },
-        itemContent = { locale ->
-            DictionaryLocaleRow(
-                locale,
-                onAddDict = { showAddDictDialog = true },
-                onSelect = { selectedLocale = it }
-            )
-        },
-        content = {
-            Column(Modifier.fillMaxSize()) {
-                TabRow(selectedTabIndex = selectedTab) {
-                    Tab(
-                        selected = selectedTab == 0,
-                        onClick = { selectedTab = 0 },
-                        text = { Text(stringResource(R.string.dictionary_tab_system)) }
-                    )
-                    Tab(
-                        selected = selectedTab == 1,
-                        onClick = { selectedTab = 1 },
-                        text = { Text(stringResource(R.string.dictionary_tab_user)) }
-                    )
-                }
-                if (selectedTab == 0) {
-                    LazyColumn(Modifier.weight(1f)) {
-                        items(dictionaryLocales) { locale ->
-                            DictionaryLocaleRow(
-                                locale,
-                                onAddDict = { showAddDictDialog = true },
-                                onSelect = { selectedLocale = it }
+            },
+            itemContent = { locale ->
+                DictionaryLocaleRow(
+                    locale,
+                    onAddDict = { showAddDictDialog = true },
+                    onSelect = { selectedLocale = it }
+                )
+            },
+            content = {
+                Column(Modifier.fillMaxSize()) {
+                    TabRow(selectedTabIndex = selectedTab) {
+                        Tab(
+                            selected = selectedTab == 0,
+                            onClick = { selectedTab = 0 },
+                            text = { Text(stringResource(R.string.dictionary_tab_system)) }
+                        )
+                        Tab(
+                            selected = selectedTab == 1,
+                            onClick = { selectedTab = 1 },
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(stringResource(R.string.dictionary_tab_user))
+                                    if (userDictCount > 0) Badge { Text(userDictCount.toString()) }
+                                }
+                            }
+                        )
+                    }
+                    if (selectedTab == 0) {
+                        Row(
+                            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            FilterChip(
+                                selected = dictFilter == 0,
+                                onClick = { dictFilter = 0 },
+                                label = { Text(stringResource(R.string.user_dict_filter_all)) }
+                            )
+                            FilterChip(
+                                selected = dictFilter == 1,
+                                onClick = { dictFilter = 1 },
+                                label = { Text(stringResource(R.string.dictionary_tab_system)) }
+                            )
+                            FilterChip(
+                                selected = dictFilter == 2,
+                                onClick = { dictFilter = 2 },
+                                label = { Text(stringResource(R.string.dictionary_tab_user)) }
                             )
                         }
+                        LazyColumn(Modifier.weight(1f)) {
+                            items(filterLocales(dictionaryLocales)) { locale ->
+                                DictionaryLocaleRow(
+                                    locale,
+                                    onAddDict = { showAddDictDialog = true },
+                                    onSelect = { selectedLocale = it }
+                                )
+                            }
+                        }
+                    } else {
+                        UserDictionaryScreen(onEntriesChanged = { userDictCount = it })
                     }
-                } else {
-                    UserDictionaryScreen()
                 }
-            }
-        },
-        groupedItems = true,
-    )
+            },
+            groupedItems = true,
+        )
+        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
+    }
     if (showAddDictDialog) {
         ConfirmationDialog(
             onDismissRequest = { showAddDictDialog = false },

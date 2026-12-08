@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
+@file:OptIn(ExperimentalMaterial3Api::class)
+
 package helium314.keyboard.settings.screens
 
 import android.Manifest
@@ -6,6 +8,13 @@ import android.content.Context
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,14 +24,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import helium314.keyboard.keyboard.KeyboardSwitcher
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.permissions.PermissionsUtil
 import helium314.keyboard.latin.settings.Defaults
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.utils.Haptics
 import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.ToolbarMode
@@ -46,7 +58,6 @@ import helium314.keyboard.keyboard.internal.PopupKeySpec
 import helium314.keyboard.latin.chinese.CorrectionStrength
 import helium314.keyboard.latin.chinese.FuzzyPair
 import helium314.keyboard.settings.preferences.CheckboxPreference
-import helium314.keyboard.settings.preferences.ListPreference
 import helium314.keyboard.settings.preferences.SliderPreference
 import helium314.keyboard.settings.preferences.TextInputPreference
 
@@ -313,15 +324,48 @@ fun createPinyinSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_PINYIN_CORRECTION_STRENGTH,
         R.string.pinyin_correction_title, R.string.pinyin_correction_summary
     ) { setting ->
-        ListPreference(
-            setting,
-            items = listOf(
-                context.getString(R.string.pinyin_correction_off) to CorrectionStrength.OFF.key,
-                context.getString(R.string.pinyin_correction_standard) to CorrectionStrength.STANDARD.key,
-                context.getString(R.string.pinyin_correction_strong) to CorrectionStrength.STRONG.key,
-            ),
-            default = Defaults.PREF_PINYIN_CORRECTION_STRENGTH,
+        // M3E (v1.0.2, S10): SegmentedButton instead of the list dialog; the
+        // capsule slides (~300ms, expressive motion), switching ticks, and
+        // the same pref key / values are kept, so it survives restart.
+        val ctx = LocalContext.current
+        val prefs = ctx.prefs()
+        val b = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
+        if ((b?.value ?: 0) < 0)
+            Log.v("irrelevant", "stupid way to trigger recomposition on preference change")
+        val current = CorrectionStrength.fromKey(
+            prefs.getString(setting.key, Defaults.PREF_PINYIN_CORRECTION_STRENGTH)
         )
+        val options = listOf(
+            CorrectionStrength.OFF to R.string.pinyin_correction_off,
+            CorrectionStrength.STANDARD to R.string.pinyin_correction_standard,
+            CorrectionStrength.STRONG to R.string.pinyin_correction_strong,
+        )
+        Column {
+            Preference(
+                name = setting.title,
+                description = stringResource(
+                    options.first { it.first == current }.second
+                ),
+                onClick = { },
+            )
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            ) {
+                options.forEachIndexed { index, (strength, labelRes) ->
+                    SegmentedButton(
+                        selected = strength == current,
+                        onClick = {
+                            if (strength != current) {
+                                Haptics.tick()
+                                prefs.edit { putString(setting.key, strength.key) }
+                            }
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                        label = { Text(stringResource(labelRes)) },
+                    )
+                }
+            }
+        }
     },
     Setting(context, Settings.PREF_PINYIN_USER_DICT_AUTO_LEARN,
         R.string.pinyin_user_dict_auto_learn_title, R.string.pinyin_user_dict_auto_learn_summary

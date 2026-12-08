@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -20,8 +21,12 @@ import helium314.keyboard.latin.R
 import helium314.keyboard.latin.common.FileUtils
 import helium314.keyboard.latin.utils.LayoutUtilsCustom
 import helium314.keyboard.latin.utils.getActivity
+import helium314.keyboard.settings.dialogs.DictionaryImportProgressDialog
 import helium314.keyboard.settings.dialogs.InfoDialog
 import helium314.keyboard.settings.dialogs.NewDictionaryDialog
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Locale
 
@@ -65,20 +70,54 @@ fun layoutFilePicker(
 }
 
 @Composable
-fun dictionaryFilePicker(mainLocale: Locale?): ManagedActivityResultLauncher<Intent, ActivityResult> {
+fun dictionaryFilePicker(
+    mainLocale: Locale?,
+    // M3E (v1.0.2, S21): import failures are reported to this callback
+    // (error string res) so the calling screen can show a Snackbar with a
+    // retry action; when null, the error dialog below is used as before.
+    onImportError: ((Int) -> Unit)? = null,
+): ManagedActivityResultLauncher<Intent, ActivityResult> {
     val ctx = LocalContext.current
     val cachedDictionaryFile = File(ctx.cacheDir?.path + File.separator + "temp_dict")
     var done by remember { mutableStateOf(false) }
+    // M3E (v1.0.2, S15): the file copy runs off the main thread, with an
+    // indeterminate progress dialog while it runs (the copy itself reports
+    // no fractions, and dict files can be large).
+    var copying by remember { mutableStateOf(false) }
+    var copyError by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val picker = filePicker { uri ->
-        cachedDictionaryFile.delete()
-        FileUtils.copyContentUriToNewFile(uri, ctx, cachedDictionaryFile)
-        done = true
+        copying = true
+        scope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                runCatching {
+                    cachedDictionaryFile.delete()
+                    FileUtils.copyContentUriToNewFile(uri, ctx, cachedDictionaryFile)
+                }.isSuccess
+            }
+            copying = false
+            if (copied) {
+                done = true
+            } else {
+                cachedDictionaryFile.delete()
+                if (onImportError != null) onImportError(R.string.dictionary_file_error)
+                else copyError = true
+            }
+        }
     }
+    if (copying)
+        DictionaryImportProgressDialog(
+            message = stringResource(R.string.dictionary_importing),
+            onDismissRequest = { copying = false },
+        )
+    if (copyError)
+        InfoDialog(stringResource(R.string.dictionary_file_error)) { copyError = false }
     if (done)
         NewDictionaryDialog(
             onDismissRequest = { done = false },
             cachedDictionaryFile,
-            mainLocale
+            mainLocale,
+            onError = onImportError,
         )
 
     return picker
