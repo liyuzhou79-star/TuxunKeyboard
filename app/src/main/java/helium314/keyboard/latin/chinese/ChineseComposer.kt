@@ -25,9 +25,19 @@ class ChineseComposer(val engine: ChineseEngine) {
     /** Called with (dictionary key, word) for every word picked from the candidates. */
     var onPick: ((key: String, word: String) -> Unit)? = null
 
-    /** "typed → corrected" hint when the shown candidates came from a corrected input, else null. */
-    var correctionHint: String? = null
-        private set
+    /**
+     * "typed → corrected" hint when the shown candidates came from a corrected input, else null.
+     * Computed on demand (v1.0.7-1.3): reading it first triggers the candidate computation, so a
+     * direct read always returns the fresh value instead of the stale value left by the previous
+     * input. When candidates are already cached this costs nothing.
+     */
+    val correctionHint: String?
+        get() {
+            candidates
+            return correctionHintBacking
+        }
+
+    private var correctionHintBacking: String? = null
 
     val isComposing get() = raw.isNotEmpty()
     val rawInput: String get() = raw.toString()
@@ -144,12 +154,15 @@ class ChineseComposer(val engine: ChineseEngine) {
     private fun invalidate() {
         cachedSyllables = null
         cachedCandidates = null
+        // the backing field is cleared too, though the getter recomputes it
+        // on the next read anyway, so a stale hint can never be observed
+        correctionHintBacking = null
     }
 
     private fun computeCandidates(): List<Candidate> {
         val syl = syllables
         if (syl.isEmpty()) {
-            correctionHint = null
+            correctionHintBacking = null
             return emptyList()
         }
         val dict = engine.dictionary
@@ -237,6 +250,12 @@ class ChineseComposer(val engine: ChineseEngine) {
                     // never feeds exactlyConvertible's continuation check
                     // (fullPrefix stays exact-only), so a mistype still
                     // corrects the same way.
+                    // Keys already looked up in this pass, so the double-swap
+                    // loop below never repeats a trie walk: the exact prefix,
+                    // the whole-key variant prefixes, and the tail keys.
+                    val queriedTailKeys = HashSet<String>()
+                    queriedTailKeys.add(baseKey)
+                    queriedTailKeys.addAll(variants)
                     for (tail in engine.fuzzyPrefixVariants(syl.last().key, options)) {
                         val tailKey = (base.dropLast(1).map { it.key } + tail).joinToString(" ")
                         // v1.0.5 opt: skip a tail whose key the whole-key variant
@@ -246,8 +265,43 @@ class ChineseComposer(val engine: ChineseEngine) {
                         // would dedupe the results anyway; this just skips the
                         // redundant trie walk. No behaviour change.
                         if (tailKey in variants) continue
+                        queriedTailKeys.add(tailKey)
                         for (e in dict.prefix(tailKey, VARIANT_PREFIX_LIMIT))
                             put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
+                    }
+                    // v1.0.7-1.1: double swap — a whole-key variant of an
+                    // earlier syllable combined with a fuzzy tail: "sah" needs
+                    // "sha f" (沙发), which neither the whole-key variant
+                    // "sha h" (沙皇) nor the tail key "sa f" reaches alone.
+                    // Same 1/16 fuzzy-prefix score and same limit 8 per key,
+                    // and it never feeds exactlyConvertible's continuation
+                    // check (fullPrefix stays exact-only), so a mistype still
+                    // corrects the same way. New tail keys are capped at
+                    // DOUBLE_SWAP_LIMIT in total, fewest-changed variants
+                    // first; the probe measured at most 2 new keys on 27
+                    // representative inputs, so 16 is 8x headroom.
+                    // A single-syllable input has no earlier syllable, so the
+                    // "double swap" would chain two substitutions onto the one
+                    // syllable ("na" -> "la" -> "ra") — a combination the engine
+                    // never builds elsewhere, and one that crowds the v1.0.3
+                    // floor word 蜡 out of the list entirely. The first tail
+                    // loop above already covers the tail variants of a single
+                    // syllable, so nothing is lost by skipping it here.
+                    if (base.size >= 2) {
+                        var doubleSwaps = 0
+                        for (variant in variants) {
+                            if (doubleSwaps >= DOUBLE_SWAP_LIMIT) break
+                            val parts = variant.split(" ")
+                            for (tail in engine.fuzzyPrefixVariants(parts.last(), options)) {
+                                if (doubleSwaps >= DOUBLE_SWAP_LIMIT) break
+                                val tailKey = (parts.dropLast(1) + tail).joinToString(" ")
+                                if (tailKey in queriedTailKeys) continue
+                                queriedTailKeys.add(tailKey)
+                                doubleSwaps++
+                                for (e in dict.prefix(tailKey, VARIANT_PREFIX_LIMIT))
+                                    put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
+                            }
+                        }
                     }
                 }
             }
@@ -302,6 +356,38 @@ class ChineseComposer(val engine: ChineseEngine) {
                     else exactCached(key).firstOrNull()?.freq ?: 0
                 corrected to bestFreq
             }.sortedByDescending { it.second }
+            // v1.0.7-1.2: the best-ranked correction may add no new word while
+            // its best word is already shown — e.g. "shijiee" -> "shijie":
+            // 世界 is already in the list, so the old rule fell through to
+            // "shijier" (实际), a worse correction that displaces it. The
+            // best-ranked correction wins instead: its best word (user word
+            // for the full corrected key if there is one, else the first exact
+            // match) is promoted to first place as the original Candidate
+            // object — text and syllable count unchanged, only the order
+            // moves — and the hint names it.
+            //
+            // The promotion is pending, not immediate: it only replaces a
+            // correction that would otherwise fire. The probe showed why the
+            // two naive readings both fail an acceptance:
+            // - "already first, keep looking" leaves strong "shijiee" at
+            //   "shijiee → shijier" with 实际 first (世界 is already first in
+            //   the main-loop list, so the promotion never triggers).
+            // - "take it at once" also fires for "shijiew" ("shijiew →
+            //   shijie"), which must stay hint-free while it is still being
+            //   typed — "shi jie w" is a prefix of 世界卫生, and the loop only
+            //   runs for it at all because dict.prefix matches same syllable
+            //   counts, so the continuation check cannot see it.
+            // The two inputs are indistinguishable to the promotion branch
+            // (same best word, same rank); they differ only in what comes
+            // after: "shijiee" has a later correction ("shijier") that would
+            // add words, "shijiew" has none. So a pending promotion is applied
+            // only when a later correction adds words, and dropped otherwise.
+            // If there is no best word at all (the full corrected phrase is
+            // not in the dictionary — e.g. "woaizhongguo"), there is nothing
+            // to promote, so the loop just keeps looking; that is what keeps
+            // "woaizhonggup" hint-free.
+            var pendingHint: String? = null
+            var pendingWord: String? = null
             for ((corrected, _) in ranked) {
                 val correctedSyl = engine.segment(corrected)
                 if (correctedSyl.isEmpty()) continue
@@ -317,9 +403,43 @@ class ChineseComposer(val engine: ChineseEngine) {
                     addCorrected(exactCached(key).take(VARIANT_LIMIT), count)
                 }
                 if (correctedResults.size > before) {
-                    // one correction only: the best one that produced candidates
-                    hint = "${engine.rawText(raw.toString())} → ${engine.rawText(corrected)}"
+                    // one correction only: the best one that produced candidates —
+                    // unless an earlier, better-ranked correction is pending
+                    // promotion, in which case the earlier one wins and these
+                    // words are dropped (e.g. "shijier"'s 实际 gives way to
+                    // "shijie"'s 世界).
+                    if (pendingHint != null) {
+                        val word = pendingWord!!
+                        val at = result.indexOfFirst { it.text == word }
+                        if (at >= 0) {
+                            if (at > 0) {
+                                val moved = result.removeAt(at)
+                                result.add(0, moved)
+                            }
+                            hint = pendingHint
+                            correctedResults.clear()
+                        } else {
+                            // cannot happen (the word was in the list when the
+                            // promotion was recorded, and the list is untouched
+                            // until here) — fall back to this correction rather
+                            // than dropping its words for nothing.
+                            hint = "${engine.rawText(raw.toString())} → ${engine.rawText(corrected)}"
+                        }
+                    } else {
+                        hint = "${engine.rawText(raw.toString())} → ${engine.rawText(corrected)}"
+                    }
                     break
+                }
+                if (pendingHint == null) {
+                    val fullKey = correctedSyl.joinToString(" ") { it.key }
+                    val bestWord = userWords?.exact(fullKey, 1)?.firstOrNull()?.word
+                        ?: exactCached(fullKey).firstOrNull()?.word
+                    if (bestWord != null && result.any { it.text == bestWord }) {
+                        pendingHint = "${engine.rawText(raw.toString())} → ${engine.rawText(corrected)}"
+                        pendingWord = bestWord
+                        // no break and no move yet (see the NOTE above): only
+                        // a later correction that adds words confirms this one.
+                    }
                 }
             }
             if (correctedResults.isNotEmpty()) {
@@ -330,7 +450,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                 result.addAll(insertAt, correctedResults)
             }
         }
-        correctionHint = hint
+        correctionHintBacking = hint
         return result
     }
 
@@ -341,6 +461,8 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val FUZZY_PENALTY = 8L
         private const val PREFIX_LIMIT = 40
         private const val VARIANT_PREFIX_LIMIT = 8
+        /** Cap on new double-swap tail keys per pass (v1.0.7-1.1). */
+        private const val DOUBLE_SWAP_LIMIT = 16
         private const val PREFIX_PENALTY = 2L
         private const val FUZZY_PREFIX_PENALTY = 16L
         /** Top-10 window for the v1.0.3-4.1 fuzzy-exact floor (0-based index 9). */
