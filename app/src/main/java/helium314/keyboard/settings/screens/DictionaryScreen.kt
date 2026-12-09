@@ -19,12 +19,13 @@ import androidx.compose.material3.Badge
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SecondaryTabRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
+import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
@@ -157,7 +158,17 @@ fun DictionaryScreen(
             },
             content = {
                 Column(Modifier.fillMaxSize()) {
-                    TabRow(selectedTabIndex = selectedTab) {
+                    // M3E (v1.0.4, S29): TabRow is @Deprecated in 1.5.0; SecondaryTabRow
+                    // is its replacement. Its defaults differ (secondaryContainerColor /
+                    // secondaryContentColor vs TabRow's primary*), so both colours are
+                    // passed explicitly to keep the exact v1.0.3 look. Indicator and
+                    // divider stay the defaults (SecondaryIndicator with animated
+                    // tabIndicatorOffset, HorizontalDivider).
+                    SecondaryTabRow(
+                        selectedTabIndex = selectedTab,
+                        containerColor = TabRowDefaults.primaryContainerColor,
+                        contentColor = TabRowDefaults.primaryContentColor,
+                    ) {
                         Tab(
                             selected = selectedTab == 0,
                             onClick = { selectedTab = 0 },
