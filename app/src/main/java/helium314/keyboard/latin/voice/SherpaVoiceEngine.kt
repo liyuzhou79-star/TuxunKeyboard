@@ -9,6 +9,7 @@ import com.k2fsa.sherpa.onnx.OnlineRecognizer
 import com.k2fsa.sherpa.onnx.OnlineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OnlineStream
 import com.k2fsa.sherpa.onnx.OnlineZipformer2CtcModelConfig
+import helium314.keyboard.latin.utils.Log
 import java.io.File
 
 /**
@@ -36,6 +37,7 @@ class SherpaVoiceEngine private constructor(
     private val recognizer: OnlineRecognizer,
 ) {
     companion object {
+        private const val TAG = "SherpaVoiceEngine"
         private const val ZIPFORMER_MODEL_FILE = "model.int8.onnx"
         private const val TOKENS_FILE = "tokens.txt"
         private const val BPE_FILE = "bbpe.model"
@@ -78,7 +80,18 @@ class SherpaVoiceEngine private constructor(
                     modelConfig = modelConfig,
                 )
                 SherpaVoiceEngine(OnlineRecognizer(context.assets, config))
-            } catch (_: Exception) {
+            } catch (t: Throwable) {
+                // v1.0.9 crash fix: creating the recognizer loads up to
+                // 237 MB of model (streaming Paraformer encoder + decoder)
+                // and can fail with an Error (OutOfMemoryError,
+                // UnsatisfiedLinkError), not just an Exception — catching
+                // only Exception let those crash the IME. Log the state
+                // (which model, which files are present) for diagnosis.
+                val present = descriptor.files.joinToString(",") { name ->
+                    val f = File(dir, name)
+                    "$name=${if (f.isFile) f.length() else "missing"}"
+                }
+                Log.e(TAG, "create recognizer failed (model=${descriptor.id}, dir=$dir, files: $present)", t)
                 null
             }
         }
@@ -109,7 +122,7 @@ class SherpaVoiceEngine private constructor(
     fun release() {
         try {
             recognizer.release()
-        } catch (_: Exception) {
+        } catch (_: Throwable) {
             // best effort; the native side is already gone in the worst case
         }
     }

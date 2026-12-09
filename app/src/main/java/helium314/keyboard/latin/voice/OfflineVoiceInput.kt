@@ -12,6 +12,7 @@ import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.permissions.PermissionsUtil
 import helium314.keyboard.latin.utils.Haptics
+import helium314.keyboard.latin.utils.Log
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -47,6 +48,7 @@ import kotlin.math.sqrt
  * place that uses the network, only when the user taps download.
  */
 object OfflineVoiceInput {
+    private const val TAG = "OfflineVoiceInput"
     private const val SAMPLE_RATE = 16000
     private const val SILENCE_TIMEOUT_MS = 3000L
     private const val MAX_RECORD_MS = 60_000L
@@ -175,7 +177,17 @@ object OfflineVoiceInput {
                 // M3E (v1.0.2, S14): preparation runs through VoiceModelDownload
                 // so the settings page can show its progress; the no-model
                 // outcome is unchanged (the "coming soon" toast below).
-                val ready = VoiceModelDownload.prepare(ime.applicationContext)
+                // v1.0.9 crash fix: catch Throwable, not just what prepare()
+                // itself catches — an Error here used to kill this thread
+                // without posting back, sticking the voice key in PREPARING
+                // until the IME restarted. Log the state (which model was
+                // usable) so a repeat report is diagnosable.
+                val ready = try {
+                    VoiceModelDownload.prepare(ime.applicationContext)
+                } catch (t: Throwable) {
+                    Log.e(TAG, "voice model prepare failed", t)
+                    false
+                }
                 mainHandler.post {
                     state = State.IDLE
                     // v1.0.3 opt: the IME was destroyed while preparing — do
@@ -243,7 +255,11 @@ object OfflineVoiceInput {
                 android.media.AudioFormat.ENCODING_PCM_16BIT,
                 minBufferSize * 2,
             )
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            // v1.0.9 crash fix: an Error (e.g. OutOfMemoryError) used to
+            // escape here, killing the recording thread with the state stuck
+            // in RECORDING. Log it (state: which model was requested).
+            Log.e(TAG, "AudioRecord create failed (model=${descriptor.id})", t)
             null
         }
         if (audioRecord == null || audioRecord.state != AudioRecord.STATE_INITIALIZED) {
@@ -276,7 +292,11 @@ object OfflineVoiceInput {
                 offlineModelId = descriptor.id
             }
             offlineEngine
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            // v1.0.9 crash fix: engine creation can fail with an Error
+            // (see ParaformerVoiceEngine.create) — log the state (which
+            // model, whether a previous engine was cached).
+            Log.e(TAG, "offline engine create failed (model=${descriptor.id}, hadCached=${offlineEngine != null})", t)
             null
         }
         if (engine == null) {
@@ -308,13 +328,20 @@ object OfflineVoiceInput {
                 if (now - startTime > MAX_RECORD_MS) break
                 if (now - lastSpeechTime > SILENCE_TIMEOUT_MS) break
             }
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            // v1.0.9 crash fix: catch Throwable, not just Exception — an
+            // Error (e.g. from startRecording) used to escape with the
+            // AudioRecord released by the finally below but the state stuck
+            // in RECORDING, since nothing posted back. Log the state
+            // (how much was heard) and fall through to finishing, so
+            // whatever was heard so far is all we decode.
+            Log.e(TAG, "offline recording failed (model=${descriptor.id}, samples=$totalSamples)", t)
             // fall through to finishing; a failure here just means whatever
             // was heard so far is all we decode
         } finally {
             try {
                 audioRecord.stop()
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
             audioRecord.release()
         }
@@ -336,7 +363,11 @@ object OfflineVoiceInput {
         }
         val text = try {
             engine.recognize(allSamples)
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            // v1.0.9 crash fix: recognize() already catches Throwable
+            // itself; this is belt-and-braces so an Error can never stick
+            // the voice key in RECOGNIZING.
+            Log.e(TAG, "offline recognize call failed (model=${descriptor.id}, samples=$totalSamples)", t)
             ""
         }
         engineInUse = false
@@ -357,7 +388,8 @@ object OfflineVoiceInput {
                 onlineModelId = descriptor.id
             }
             onlineEngine
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            Log.e(TAG, "online engine create failed (model=${descriptor.id}, hadCached=${onlineEngine != null})", t)
             null
         }
         if (engine == null) {
@@ -367,7 +399,8 @@ object OfflineVoiceInput {
         }
         val stream = try {
             engine.createStream()
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            Log.e(TAG, "online stream create failed (model=${descriptor.id})", t)
             audioRecord.release()
             finishWithError(R.string.voice_recognition_failed)
             return
@@ -387,7 +420,8 @@ object OfflineVoiceInput {
                 val samples = FloatArray(read) { shorts[it] / 32768f }
                 val partial = try {
                     engine.decode(stream, samples)
-                } catch (_: Exception) {
+                } catch (t: Throwable) {
+                    Log.e(TAG, "online decode failed (model=${descriptor.id})", t)
                     break
                 }
                 if (partial != lastPartial) {
@@ -401,13 +435,17 @@ object OfflineVoiceInput {
                 if (now - lastChangeTime > SILENCE_TIMEOUT_MS) break
                 if (runCatching { engine.isEndpoint(stream) }.getOrDefault(false)) break
             }
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            // v1.0.9 crash fix: catch Throwable, not just Exception — an
+            // Error used to escape with the state stuck in RECORDING.
+            // Log the state and fall through to finishing the stream.
+            Log.e(TAG, "online recording failed (model=${descriptor.id})", t)
             // fall through to finishing the stream; a failure here just means
             // whatever was heard so far is all we commit
         } finally {
             try {
                 audioRecord.stop()
-            } catch (_: Exception) {
+            } catch (_: Throwable) {
             }
             audioRecord.release()
         }

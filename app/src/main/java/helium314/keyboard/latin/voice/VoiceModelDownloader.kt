@@ -2,6 +2,7 @@
 package helium314.keyboard.latin.voice
 
 import android.content.Context
+import helium314.keyboard.latin.utils.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * is observed by the VoiceModel screen.
  */
 object VoiceModelDownloader {
+    private const val TAG = "VoiceModelDownloader"
     enum class Status { IDLE, DOWNLOADING, VERIFYING, DONE, FAILED, CANCELLED }
 
     data class DownloadState(
@@ -55,10 +57,22 @@ object VoiceModelDownloader {
 
     private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
 
+    // v1.0.9 crash fix: models currently downloading. A second download()
+    // for the same model must never run concurrently with the first: the
+    // two would write the same ".part" file, overwrite each other's cancel
+    // flag, and the first one's finally would remove the second one's flag
+    // (so cancel stopped working). The screen already guards double taps,
+    // but two taps in the same frame can both pass it before the first
+    // DOWNLOADING state publishes — the guard belongs here.
+    private val runningIds = ConcurrentHashMap<String, Boolean>()
+
     fun stateFor(id: String): DownloadState = _states.value[id] ?: DownloadState()
 
-    /** True while a download for [id] is running. */
-    fun isRunning(id: String): Boolean = stateFor(id).status == Status.DOWNLOADING
+    /** True while a download for [id] is running (downloading or verifying its hash). */
+    fun isRunning(id: String): Boolean {
+        val status = stateFor(id).status
+        return status == Status.DOWNLOADING || status == Status.VERIFYING
+    }
 
     /** Asks a running download for [id] to stop; the partial file is kept for resume. */
     fun cancel(id: String) {
@@ -91,6 +105,10 @@ object VoiceModelDownloader {
      */
     fun download(context: Context, descriptor: VoiceModels.Descriptor): Boolean {
         val id = descriptor.id
+        if (runningIds.putIfAbsent(id, true) != null) {
+            Log.w(TAG, "download already running for $id, ignoring duplicate start")
+            return false
+        }
         val dir = VoiceModels.dir(context, descriptor).apply { mkdirs() }
         val cancelFlag = AtomicBoolean(false)
         cancelFlags[id] = cancelFlag
@@ -99,7 +117,11 @@ object VoiceModelDownloader {
             var completedBytes = 0L
             for (spec in descriptor.downloadFiles) {
                 val target = File(dir, spec.name)
-                if (target.isFile && sha256(target) == spec.sha256) {
+                // v1.0.9 crash fix: a file that disappears or fails to read
+                // between the isFile check and the hash must count as
+                // "not downloaded" (re-download it), not throw out of the
+                // whole download.
+                if (target.isFile && runCatching { sha256(target) }.getOrNull() == spec.sha256) {
                     completedBytes += spec.sizeBytes
                     continue
                 }
@@ -131,11 +153,17 @@ object VoiceModelDownloader {
                 else DownloadState(Status.FAILED, null, "download finished but files are missing"),
             )
             installed
-        } catch (e: Exception) {
-            setState(id, DownloadState(Status.FAILED, null, e.message ?: "download failed"))
+        } catch (t: Throwable) {
+            // v1.0.9 crash fix: download() promises to throw nothing (the
+            // screen only reads states) — an Error (e.g. OutOfMemoryError
+            // while hashing a 237 MB model) must land in FAILED the same
+            // way an Exception does. Log the state (which model, how far).
+            Log.e(TAG, "download failed (model=$id)", t)
+            setState(id, DownloadState(Status.FAILED, null, t.message ?: "download failed"))
             false
         } finally {
             cancelFlags.remove(id)
+            runningIds.remove(id)
         }
     }
 
@@ -220,6 +248,13 @@ object VoiceModelDownloader {
 
     /** Deletes a downloaded model (its whole dir). Returns true when gone. */
     fun delete(context: Context, descriptor: VoiceModels.Descriptor): Boolean {
+        // v1.0.9 crash fix: never delete a model dir while its download is
+        // still writing into it — the writer would recreate files in a
+        // deleted dir or fail its rename, and the install state would lie.
+        if (isRunning(descriptor.id)) {
+            Log.w(TAG, "refusing to delete ${descriptor.id} while it is downloading")
+            return false
+        }
         val dir = VoiceModels.dir(context, descriptor)
         var ok = true
         dir.listFiles()?.forEach { if (!it.deleteRecursively()) ok = false }

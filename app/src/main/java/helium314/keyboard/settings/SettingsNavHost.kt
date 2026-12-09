@@ -60,7 +60,11 @@ fun SettingsNavHost(
 
     NavHost(
         navController = navController,
-        startDestination = startDestination ?: SettingsDestination.Settings,
+        // v1.0.9 crash fix: an unknown start destination (e.g. a stale or
+        // foreign "screen" intent extra — SettingsActivity is exported)
+        // throws in NavHost and crashes settings on launch. Only a known
+        // route is accepted, anything else opens the settings root.
+        startDestination = startDestination?.takeIf { SettingsRoutes.isKnown(it) } ?: SettingsDestination.Settings,
         enterTransition = { slideInHorizontally(initialOffsetX = { +it * dir }, animationSpec = animation) },
         exitTransition = { slideOutHorizontally(targetOffsetX = { -it * dir }, animationSpec = animation) },
         popEnterTransition = { slideInHorizontally(initialOffsetX = { -it * dir }, animationSpec = animation) },
