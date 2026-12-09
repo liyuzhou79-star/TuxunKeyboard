@@ -239,6 +239,13 @@ class ChineseComposer(val engine: ChineseEngine) {
                     // corrects the same way.
                     for (tail in engine.fuzzyPrefixVariants(syl.last().key, options)) {
                         val tailKey = (base.dropLast(1).map { it.key } + tail).joinToString(" ")
+                        // v1.0.5 opt: skip a tail whose key the whole-key variant
+                        // prefix loop above already looked up (same key, same
+                        // limit 8, same 1/16 penalty) — e.g. "zha" -> tail "za"
+                        // is also a whole-key fuzzy variant of "zha". put()
+                        // would dedupe the results anyway; this just skips the
+                        // redundant trie walk. No behaviour change.
+                        if (tailKey in variants) continue
                         for (e in dict.prefix(tailKey, VARIANT_PREFIX_LIMIT))
                             put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
                     }
