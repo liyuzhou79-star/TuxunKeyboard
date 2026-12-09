@@ -6,6 +6,7 @@ import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import helium314.keyboard.latin.utils.JniUtils
+import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.settings.screens.createAboutSettings
 import helium314.keyboard.settings.screens.createAdvancedSettings
 import helium314.keyboard.settings.screens.createAppearanceSettings
@@ -19,8 +20,13 @@ class SettingsContainer(context: Context) {
     private val list = createSettings(context)
     private val map: Map<String, Setting> = HashMap<String, Setting>(list.size).apply {
         list.forEach {
-            if (put(it.key, it) != null)
-                throw IllegalArgumentException("key $it added twice")
+            // 鯨魚鍵盤 v1.0.20-2(d): 重複 key 不再拋 IllegalArgumentException 炸掉整個設定頁——
+            // 保留第一個、記 Log，設定頁照常開。
+            if (containsKey(it.key)) {
+                Log.w("SettingsContainer", "duplicate setting key ${it.key}, keeping first")
+            } else {
+                put(it.key, it)
+            }
         }
     }
 

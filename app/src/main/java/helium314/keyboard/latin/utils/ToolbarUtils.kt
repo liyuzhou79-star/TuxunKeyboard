@@ -140,6 +140,21 @@ enum class ToolbarMode {
 val toolbarKeyStrings = entries.associateWithTo(EnumMap(ToolbarKey::class.java)) { it.toString().lowercase(Locale.US) }
 
 val defaultToolbarPref by lazy {
+    // 鯨魚鍵盤 v1.0.20-6: 主工具列瘦身，照 Gboard 現行排法——展開箭頭（SuggestionStripView
+    // 自帶，不在清單內）＋ 剪貼版／單手／設定／語音 ＝ 5 個按鈕。UNDO、REDO、SELECT_WORD、
+    // COPY、PASTE、LEFT、RIGHT 只從主工具列預設移走，不刪代碼，展開面板／工具列設定頁找得到。
+    val default = listOf(CLIPBOARD, ONE_HANDED, SETTINGS, VOICE)
+    val others = entries.filterNot { it in default || it == CLOSE_HISTORY }
+    default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
+            others.joinToString(Separators.ENTRY) { it.name + Separators.KV + false }
+}
+
+/**
+ * 鯨魚鍵盤 v1.0.20-6: v1.0.19（含）以前的舊預設主工具列（10 鍵）。
+ * 只用於一次性遷移比對：已存 PREF_TOOLBAR_KEYS 與它完全相同（用戶未自訂）才換成新預設；
+ * 用戶自訂過的保持不動。
+ */
+val legacyDefaultToolbarPref by lazy {
     val default = listOf(SETTINGS, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT)
     val others = entries.filterNot { it in default || it == CLOSE_HISTORY }
     default.joinToString(Separators.ENTRY) { it.name + Separators.KV + true } + Separators.ENTRY +
@@ -159,6 +174,11 @@ val defaultClipboardToolbarPref by lazy {
 
 /** add missing keys, typically because a new key has been added */
 fun upgradeToolbarPrefs(prefs: SharedPreferences) {
+    // 鯨魚鍵盤 v1.0.20-6: 一次性遷移——舊預設（10 鍵，未自訂）換成新預設（4 鍵＋展開箭頭＝5 個）。
+    // 自訂過的保持不動；全新安裝本來就用新預設。
+    if (prefs.getString(Settings.PREF_TOOLBAR_KEYS, null) == legacyDefaultToolbarPref) {
+        prefs.edit { putString(Settings.PREF_TOOLBAR_KEYS, defaultToolbarPref) }
+    }
     upgradeToolbarPref(prefs, Settings.PREF_TOOLBAR_KEYS, defaultToolbarPref)
     upgradeToolbarPref(prefs, Settings.PREF_PINNED_TOOLBAR_KEYS, defaultPinnedToolbarPref)
     upgradeToolbarPref(prefs, Settings.PREF_CLIPBOARD_TOOLBAR_KEYS, defaultClipboardToolbarPref)

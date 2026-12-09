@@ -56,14 +56,20 @@ fun <T: Any> ListPreference(
 
 @Suppress("UNCHECKED_CAST")
 fun <T: Any> getPrefOfType(prefs: SharedPreferences, key: String, default: T): T =
-    when (default) {
-        is String -> prefs.getString(key, default)
-        is Int -> prefs.getInt(key, default)
-        is Long -> prefs.getLong(key, default)
-        is Float -> prefs.getFloat(key, default)
-        is Boolean -> prefs.getBoolean(key, default)
-        else -> throw IllegalArgumentException("unknown type ${default.javaClass}")
-    } as T
+    try {
+        when (default) {
+            is String -> prefs.getString(key, default)
+            is Int -> prefs.getInt(key, default)
+            is Long -> prefs.getLong(key, default)
+            is Float -> prefs.getFloat(key, default)
+            is Boolean -> prefs.getBoolean(key, default)
+            else -> throw IllegalArgumentException("unknown type ${default.javaClass}")
+        } as T
+    } catch (_: ClassCastException) {
+        // 鯨魚鍵盤 v1.0.20-2(c): 髒資料（存入型別與讀取型別不一致）會讓 SharedPreferences
+        // 的型別 getter 拋 ClassCastException——回 default，不要炸掉設定頁。
+        default
+    }
 
 private fun <T: Any> putPrefOfType(prefs: SharedPreferences, key: String, value: T) =
     prefs.edit {

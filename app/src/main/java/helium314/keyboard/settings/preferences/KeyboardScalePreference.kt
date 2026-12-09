@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.settings.createPrefKeyForBooleanSettings
 import helium314.keyboard.latin.utils.FoldableUtils
+import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.settings.WithSmallTitle
@@ -55,8 +56,15 @@ fun KeyboardScalePreference(
     description: (Float) -> String,
     onDone: () -> Unit
 ) {
-    if (defaults.size != 1.shl(dimensions.size))
-        throw ArithmeticException("defaults size does not match with dimensions, expected ${1.shl(dimensions.size)}, got ${defaults.size}")
+    // 鯨魚鍵盤 v1.0.20-2(a): 組合期間絕不拋——defaults 尺寸與 dimensions 對不上時
+    // 降級為全 1f 預設並記 Log，而不是 ArithmeticException 炸掉整個外觀頁。
+    val safeDefaults = remember(defaults, dimensions) {
+        if (defaults.size == 1.shl(dimensions.size)) defaults
+        else {
+            Log.w("KeyboardScalePreference", "defaults size ${defaults.size} does not match dimensions ${dimensions.size}, expected ${1.shl(dimensions.size)} — falling back to 1f")
+            FloatArray(1.shl(dimensions.size)) { 1f }
+        }
+    }
     var showDialog by remember { mutableStateOf(false) }
     Preference(
         name = name,
@@ -69,7 +77,7 @@ fun KeyboardScalePreference(
             title = { Text(name) },
             baseKey = baseKey,
             onDone = onDone,
-            defaultValues = defaults,
+            defaultValues = safeDefaults,
             range = range,
             dimensions = dimensions,
             positionString = description
