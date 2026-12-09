@@ -2266,3 +2266,50 @@
 ### v1.0.31-4. 书写 UI（本版无凭据可改的项）
 
 - 用户 02:22 点名的 UI（候选字条可读性、按键反馈、键盘整体质感）本版没有他新报的具体毛病可对：回弹 150ms／?123 圆盘仍等他真机回话，候选字 24dp 已在 v1.0.20 落地。本版用户可见的变化是纠正提示变对（niaho／shijiee 的提示不再错／不再缺席）与排名修正。UI 不凭猜改。
+
+## 鲸鱼键盘 v1.0.32 设计卡（打字：短语拼装＋纠正两类修复＋探针扩充）
+
+### v1.0.32-0. 总览／测量基线
+
+- 任务来源：用户 2026-12-10 02:22 亲令：重点转打字体验／准确率／拼音识别／模糊拼音／书写 UI 和质量／识别效率和准确度；「100」持续模式。语音已停，本版不碰；zhg→中国不做（等他拍板）；回弹、?123、朋友圈等他回话，不碰。
+- 基线（远端 main e74d4cc5＝v1.0.31，kotlinc 2.5.0＋真词典 harness）：核心单测 115 项全过；Probe131 与 v131-fixed 输出一致（只差 G 组毫秒噪声）；Probe110c 与 v131 输出逐字一致。
+- 测量基线（Probe132a／132b／132c／132d＋Probe132，全部实测，不凭空写排名）：
+  - 短语正确输入全 MISS：woaizhongguo→我爱中国、woaichifan→我爱吃饭、womenquchifan→我们去吃饭、jintianhenhao→今天很好、chifanma→吃饭吗、nizaiganma→你在干嘛、wozaigongzuo→我在工作、tianqizenmeyang→天气怎么样、wananshuijiao→晚安睡觉、zaodianxiu→早点休。反例：mingtianjian／xiexienin／zaijian／buhaoyisi 本来就是词典词，已是 #1。
+  - 尾巴打错全 MISS 且无提示：woaizhonggup、woaichifam、xiexienim、zaijiam、buhaoyisj；只有 mingtianjiam 已是 #1＋提示 mingtianjiam → mingtianjian。
+  - Probe132 B 组 36 条新日常输入：33 条进前 10，3 条 MISS（xiangchishenme→想吃什么、hebeishui→喝杯水、kaihuila→开会了）。
+- 定罪（三类，不是一例一补丁）：
+  1. 短语拼装缺失：我爱中国不是词典词（exact("wo ai zhong guo") 为空；wo ai chi fan／wo men qu chi fan／jin tian hen hao／tian qi zen me yang 等全空），整句纠正加不出新词，主循环只出 leading 前缀（我爱）。
+  2. 一字母尾巴续接误判：xiexienim／zaijiam 的 exactlyConvertible 被 dict.prefix("xie xie ni m")＝谢谢你们／dict.prefix("zai jia m")＝在家吗／在加盟 续接顶住，纠正层根本不跑。shijiew 之所以无提示，靠的是待定提升兜底，不是这道门——两件事别混。
+  3. 删字门误杀整块不可切：buhaoyisj 整串切不出音节（尾巴 "sj" 不是任何音节前缀），segmentPinyin 一个 complete 都没有，删字循环被门挡住，corrections=[]。同门还守着 hello→helo 的口子，不能直接拆掉。
+
+### v1.0.32-1. 机制：短语拼装＋两类纠正修复
+
+- 拼装 assemblePhrase（ChineseComposer 私有方法，系统词典 only，不查 userWords；纠正层与主循环共用）：
+  - 输入：整串音节 key 列表（主循环是 typed keys，纠正层是 corrected keys）。
+  - DP：覆盖全部音节，每块须是 exact 词典词（取该 key 频度最高的词）；目标先是最少块数、再是块频度对数和最大；每块词频 ≥ ASSEMBLY_MIN_FREQ = 10_000（与 CORRECTED_MIN_FREQ 同线、同理：电池合法目标全 ≥100k，观测到的幽灵在 100 量级；中古 5137 已在线下）。
+  - 形状门：块数 ≥2，且单音节块至多 1 个——全单字拼装不准出（woaizhonggu 打字中途会拼出我爱中谷；he／bei 单字顶读是和／被，拼不出喝杯水）。多音节词才能定字（意思 vs 一四、吃饭 vs 吃翻），单字顶读常错，这条门就是防这个。
+  - 整词门：整串 key 没有频度 ≥10k 的 exact 词才拼（明天见 4525、开会了 12 这种幽灵级 exact 不算数——kaihuila 正是靠这条才拼得出来；明天见拼出来与 exact 同文，去重后无事）。
+  - 排名：拼出的短语以最低分块频度计分（min component freq），进整长 count 档（自然在 leading 前缀之前）；不设顶 pin，不碰 FLOOR_*。
+  - 落点两处：①主循环 count==syl.size 档，逐音节纠正之后、混合切分之前（拼到了混合门就不用开——真短语优先于首字母猜）；②纠正层：某条纠正按 counts 加不出新词时，试拼纠正后的整串，拼出来就当纠正候选（带提示，如 woaizhonggup→woaizhongguo，短语进 tier 首位）。
+  - 打字中途的已知瞬态：尾音节未完成时也会拼（如 woaichifa→我爱吃法；woaizhonggu 不拼——中古 5137 在线下、全单字又被形状门挡住），多敲一个字母就变正；这是真输入法都会有的逐键猜测，不是假候选。打字中途的拼装不触发提示（提示只在纠正层）。
+- 一字母尾巴（ChineseComposer 纠正门）：
+  - 改法：纠正门从 `!exactlyConvertible(...)` 改成 `!exactlyConvertible(...) || 末音节 raw 长 1 且未完成`。exactlyConvertible 本身一字不动；纠正层内部的 exactlyConvertible 调用也不动。
+  - 理由：一字母尾巴既可能是下一音节的开头（shijiew 的 w），也可能是打错的整音节（zaijiam 的 m→n、xiexienim 的 m→n）。分不清时交给纠正层仲裁：待定提升机制兜底——最好纠正的词若已在列、且没有后来的纠正加出新词，提示就不出现（shijiew、xiexien、nihaoh、woaih 全靠这条保住，见验收）。
+  - 预期：zaijiam→再见进前列＋提示 zaijiam → zaijian；xiexienim→谢谢您进前列＋提示；mingtianjiam 不变（#1＋提示）。
+- 删字门放宽（ChineseEngine correctChunk）：
+  - 改法：门从 `segmentPinyin(chunk).any { it.complete }` 改成「旧条件 OR 最长可切前缀只差末尾 ≤1 字母」。实现：从长到短试 canSegmentFully(chunk 前缀），取最长 p；chunk.length - p <= 1 即放行。
+  - 校核：buhaoyisj（p=8，差 1）放行→删 j 得 buhaoyisi；hello（p=2 "he"，差 3）仍挡；haoo（p=3，差 1）仍放行；nihaoo／shijiee 不变；llo（p=0，差 3）仍挡。换位不设门（v1.0.31 已定），本版不动。
+- 不动的：FUZZY_PENALTY／PREFIX_PENALTY／FLOOR_*／INITIALS_*／CORRECTED_MIN_FREQ 全不动；zhg→中国不做（等他拍板）；语音、回弹、?123、朋友圈一律不碰。
+- 验收：
+  - [ ] A 组正确输入：10 条短语全部进前列（目标 #1：woaizhongguo→我爱中国、woaichifan→我爱吃饭、womenquchifan→我们去吃饭、jintianhenhao→今天很好、chifanma→吃饭吗、nizaiganma→你在干嘛、wozaigongzuo→我在工作、tianqizenmeyang→天气怎么样、wananshuijiao→晚安睡觉、zaodianxiu→早点休）
+  - [ ] A 组尾巴打错：woaizhonggup／woaichifam→整句 #1＋提示；mingtianjiam 不变；xiexienim→谢谢您进前列＋提示；zaijiam→再见进前列＋提示；buhaoyisj→不好意思进前列＋提示
+  - [ ] B 组：36 条里 33 条保持进前 10；3 条 MISS 里 xiangchishenme→想吃什么、kaihuila→开会了进前列（拼装修好）；hebeishui→喝杯水仍 MISS（机制够不着，见 v1.0.32-2 已知限度，不算回归）
+  - [ ] 红线：qqq／zxw／shg 仍零词典词；fan→方 #9、zhun→准 #1、nhao→你好 #1、nihap→你好 #1 不动；shijiee→世界 #1＋提示 shijiee→shijie、实际不在列；shijiew／xiexien／woaizhongguo／shijie 仍无提示；Probe110c 与 main 基线逐字比对、逐处说明差异；Probe131 全表重跑全绿；核心单测全过
+  - [ ] 故意改掉的旧钉：correctionWoaizhonggupAddsNothing 改名重写（woaizhonggup→我爱中国 #1＋提示；旧断言「我爱 #1、无提示」是拼装缺失时代的写法）
+
+### v1.0.32-2. 探针扩充＋准确率打磨
+
+- Probe132 新文件（本地 harness，不进仓库；进仓库的只有 ChineseEngine.kt／ChineseComposer.kt／ChineseComposerTest.kt）：A 组短语拼装 16 条（正确 10＋尾错 6）、B 组日常短语 36 条（打招呼／吃饭／时间／天气／工作／家里各 6 条）、C 组红线、D 组效率（逐键永不空＋ms／键）。
+- 打磨按类：A 组拼装类（机制见 v1.0.32-1）；B 组 3 条 MISS 里 2 条同属拼装类（xiangchishenme→想吃什么 [xiang chi][shen me]、kaihuila→开会了 [kai hui][le]，开会了的 exact 只有 12、靠整词门才拼得出来）。
+- 已知限度（不修）：hebeishui→喝杯水（逐块只取顶词：he 顶读是和、bei 顶读是被，拼不出喝杯水；须字级消歧／语言模型，超出本版机制；用户现成路径是选喝杯 #2 再打 shui）；woele→我饿了仍 #2（我饿 3280 在 10k 线下，不拼；已在前 10）；zhg→中国（等他拍板，shg 出手工撞明令）。
+- 效率：拼装 DP 每键 O(n²) 查表、全走 exactCache；稳态仍 1–3ms／键，G 组逐键永不空；若某键超 10ms 且三次复现落在同一键，另立项查，不在本版猜。
