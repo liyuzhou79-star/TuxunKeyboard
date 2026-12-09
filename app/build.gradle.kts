@@ -400,6 +400,8 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
+    // 鯨魚鍵盤 v1.0.25-6: createComposeRule 要用的測試 Activity
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     "debugNoMinifyImplementation"("androidx.compose.ui:ui-tooling")
     implementation("androidx.navigation:navigation-compose:2.9.8")
     implementation("sh.calvin.reorderable:reorderable:3.1.0") // for easier re-ordering
@@ -411,6 +413,8 @@ dependencies {
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit")
     testImplementation("org.mockito:mockito-core:5.23.0")
     testImplementation("org.robolectric:robolectric:4.16.1")
+    // 鯨魚鍵盤 v1.0.25-6: ButtonGroup 閃退測試要真的量 Compose（createComposeRule）
+    testImplementation("androidx.compose.ui:ui-test-junit4")
     testImplementation("androidx.test:runner:1.7.0")
     testImplementation("androidx.test:core:1.7.0")
 }

@@ -39,8 +39,10 @@ import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.getStringResourceOrName
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.settings.preferences.ListPreference
+import helium314.keyboard.settings.NarrowSafeRow
 import helium314.keyboard.settings.SettingsWithoutKey
 import helium314.keyboard.settings.Setting
+import helium314.keyboard.settings.coerceMinWidth
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.SettingsActivity
@@ -146,27 +148,36 @@ fun createAppearanceSettings(context: Context) = listOf(
         }
         // M3E: capsule switch (official ButtonGroup, overflowIndicator must be passed)
         // instead of a list dialog; same persistence key and same side effects as before
+        // v1.0.25-6: wrapped in NarrowSafeRow — the 4 capsules total ~1072 px
+        // intrinsic in ~900 px, and the M3E 1.5.0 ButtonGroupMeasurePolicy
+        // throws when the overflow leftover (95 px) is below the incoming
+        // minWidth (900 px). The scroll gives the group minWidth 0 /
+        // maxWidth Infinity, so it can never crash at any width.
         Column {
             Preference(
                 name = setting.title,
                 description = current.getStringResourceOrName("style_name_", ctx),
                 onClick = { },
             )
-            ButtonGroup(
-                overflowIndicator = {},
+            NarrowSafeRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                KeyboardTheme.STYLES.forEach { style ->
-                    toggleableItem(
-                        checked = style == current,
-                        label = style.getStringResourceOrName("style_name_", ctx),
-                        onCheckedChange = {
-                            if (it) {
-                                Haptics.tick()
-                                selectStyle(style)
-                            }
-                        },
-                    )
+                ButtonGroup(
+                    overflowIndicator = {},
+                    modifier = Modifier.coerceMinWidth(),
+                ) {
+                    KeyboardTheme.STYLES.forEach { style ->
+                        toggleableItem(
+                            checked = style == current,
+                            label = style.getStringResourceOrName("style_name_", ctx),
+                            onCheckedChange = {
+                                if (it) {
+                                    Haptics.tick()
+                                    selectStyle(style)
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -271,22 +282,30 @@ fun createAppearanceSettings(context: Context) = listOf(
                 ),
                 onClick = { },
             )
-            SingleChoiceSegmentedButtonRow(
+            // v1.0.25-6: same NarrowSafeRow guard as the style group above
+            // (SingleChoiceSegmentedButtonRow uses a plain Row, so it cannot
+            // hit the ButtonGroup overflow crash — but it gets the same
+            // narrow-width protection so it never clips an option away).
+            NarrowSafeRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                options.forEachIndexed { index, (mode, labelRes) ->
-                    SegmentedButton(
-                        selected = mode == current,
-                        onClick = {
-                            if (mode != current) {
-                                Haptics.tick()
-                                ThemeMode.save(prefs, mode)
-                                KeyboardSwitcher.getInstance().setThemeNeedsReload()
-                            }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                        label = { Text(stringResource(labelRes)) },
-                    )
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.coerceMinWidth(),
+                ) {
+                    options.forEachIndexed { index, (mode, labelRes) ->
+                        SegmentedButton(
+                            selected = mode == current,
+                            onClick = {
+                                if (mode != current) {
+                                    Haptics.tick()
+                                    ThemeMode.save(prefs, mode)
+                                    KeyboardSwitcher.getInstance().setThemeNeedsReload()
+                                }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                            label = { Text(stringResource(labelRes)) },
+                        )
+                    }
                 }
             }
         }

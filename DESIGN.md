@@ -1984,3 +1984,35 @@
 - [ ] 回彈手感與 v1.0.24 一致（150ms／3.5 未動，等他回話再調）
 - [ ] ?123 鍵外觀若仍有問題，請發真機截圖（不要只說「圓盤」）
 - [ ] 若 v1.0.20／v1.0.21／v1.0.22／v1.0.23／v1.0.24 有閃退復現，請給步驟＋日誌（按 CHECKPOINT.md §4）
+
+## 鯨魚鍵盤 v1.0.25-6 語音鍵閃退修復（ButtonGroup，2026-12-09，最優先）
+
+用戶真機三份報告（13:47 v1.0.8、18:04 v1.0.19、21:45 v1.0.23）全同一簽名；21:50 用戶糾正：不是外觀頁進去崩，是點語音鍵觸發——點一下鍵盤收下去、語音依舊沒觸發；v1.0.20 的語音接線沒修好，語音至今一次都沒真正啟動過。
+
+### 定罪（已核對日誌原文＋material3 1.5.0 官方源碼）
+
+- 崩潰點：`ButtonGroupMeasurePolicy.measure`（ButtonGroup.kt:712）量 overflow indicator 時 `constraints.copy(maxWidth = remainingSpace + overflowWidth)`，incoming minWidth 900 ＞ 剩餘 95，拋 IllegalArgumentException。
+- 唯一真兇：外觀頁風格膠囊那組 `ButtonGroup`（4 個 toggleableItem，`fillMaxWidth()` → minWidth＝maxWidth＝900px；4 顆總內在寬約 1072px＞900 → 溢出分支 → 前 3 顆佔 805px、剩 95px → copy 拋錯）。全寬下每次進外觀必崩，與 13:47／18:04「外觀點進去就閃退」一致。95 不是父層寬度，是溢出後剩下的空間。
+- 兩組 `SingleChoiceSegmentedButtonRow`（主題模式、糾正強度）走 `Row`＋`SegmentedButtonContentMeasurePolicy`，沒有這行 copy，不會這樣崩；但同組包法順帶包起來，防以後窄寬度出事。
+- 語音鍵怎麼觸發它：點麥克風 → `OfflineVoiceInput` 無權限 → `VoicePermissionActivity` 用 `FLAG_ACTIVITY_NEW_TASK`＋預設 taskAffinity 起來，系統把 App 已有的任務（SettingsActivity，停在外觀頁）帶到前台 → 輸入法退下、設定頁重組 → ButtonGroup 再崩一次 → 進程死 → 權限結果永遠回不來 → 語音一次都啟動不了。崩潰本身就是語音起不來的原因之一。
+- 另：App 內除此 Activity 外沒有任何地方要 RECORD_AUDIO，所以第一次點麥克風必然走對話框；系統權限對話框出現時鍵盤本來就會短暫退下（平台行為），修法是讓權限預先在設定裡授好，麥克風鍵平時不再彈對話框。
+
+### 修法（四件，不拆）
+
+- 1. 共用防崩包法（新檔 settings/ButtonGroupSafe.kt）：`NarrowSafeRow`——外層 `fillMaxWidth`＋`horizontalScroll`，組內 minWidth=0、maxWidth=Infinity，量測策略永遠走「全部放得下」分支，溢出分支不再跑；另附 `coerceMinWidth()`（量測前把 minWidth 壓到 ≤ maxWidth），雙重防護。三處呼叫點全換成它（外觀風格 ButtonGroup、外觀主題模式、糾正強度），官方 M3E 組件不動、樣式不動；窄到放不下時可橫滑，不藏選項。
+- 2. `VoicePermissionActivity` 加 `android:taskAffinity=""`：NEW_TASK 永遠開自己的新任務，不再把設定任務帶到前台；它一關就回到輸入法，不再閃設定頁、不再重組外觀頁。
+- 3. 語音模型頁加麥克風權限列（VoiceModelScreen）：顯示已授權／未授權，未授權點按直接在設定裡要權限（`rememberLauncherForActivityResult`）。授好一次，麥克風鍵就不再經過 Activity／對話框。
+- 4. 語音接線不動大結構（先錄後建引擎、錄音列在輸入法窗口、pendingText 兜底都在）；只加測試縫（見下），生產行為一行不改。
+
+### 測試（CI 要跑的）
+
+- ButtonGroupCrashTest（Robolectric＋Compose）：真外觀風格設定內容，360dp 手機寬（未修必崩：剩餘空間＜minWidth）＋95dp 極窄寬（未修：0 顆放得下、4 個標籤全消失），斷言不崩且 4 個風格標籤都在；另有純 JVM 的 Constraints.copy 復現（minWidth 900／maxWidth 95 拋錯）＋coerce 不拋錯。
+- VoiceKeyFlowTest（Robolectric，沿用 InputTest 支架）：種好內置模型檔（精確大小）＋授好權限＋假音訊／假辨識，點麥克風鍵 → 斷言錄音列出現、走到辨識回調、文字「你好」進輸入框、再點一次還能錄（狀態回 IDLE）；另釘拒絕權限（不崩、回 IDLE、可再點）與 manifest taskAffinity=""。
+- 真機驗收（等他回話，不許代他驗）：點麥克風鍵 → 鍵盤保持彈著 → 錄音列出現 → 說話 → 文字進輸入框；進外觀頁不閃退；去設定→語音模型頁點「允許」授權後再點麥克風鍵不再彈對話框。
+
+### 驗收清單
+
+- [ ] 點麥克風鍵 → 鍵盤保持彈著 → 錄音列出現 → 說話 → 文字進輸入框
+- [ ] 進外觀頁不閃退；切換風格／主題模式／糾正強度不閃退
+- [ ] 設定→語音模型頁有麥克風權限列；點「允許」授權後，麥克風鍵不再彈對話框
+- [ ] v1.0.20 九件仍在（外觀不閃退、語音權限框不搶焦點、候選字 24dp、工具欄 5 個、fan 方前 10、zhun 中約第 10）

@@ -597,6 +597,11 @@
     <string name="voice_recording_status">正在錄音 %1$s · 點麥克風停止</string>
     <string name="voice_pending_text">已識別「%1$s」，回到輸入框後自動填入</string>
     <string name="voice_no_permission">請允許麥克風權限，才能用語音輸入</string>
+    <!-- 鯨魚鍵盤 v1.0.25-6: 語音模型頁的麥克風權限列 -->
+    <string name="voice_mic_permission_title">麥克風權限</string>
+    <string name="voice_mic_permission_granted">已授權，點麥克風鍵可直接開始錄音，不用離開鍵盤。</string>
+    <string name="voice_mic_permission_not_granted">尚未授權，在這裡允許一次，之後點麥克風鍵可直接錄音，不用離開鍵盤。</string>
+    <string name="voice_mic_permission_grant">允許</string>
     <string name="voice_not_heard">沒聽清，再試一次</string>
     <string name="voice_recognition_failed">語音辨識失敗，再試一次</string>
     <string name="voice_models_title">語音模型</string>

@@ -417,6 +417,11 @@
     <string name="voice_recording_status">Recording %1$s · tap the mic to stop</string>
     <string name="voice_pending_text">Recognized “%1$s” — it will be entered when you return to the text field</string>
     <string name="voice_no_permission">Allow microphone permission to use voice input</string>
+    <!-- 鯨魚鍵盤 v1.0.25-6: microphone permission row on the VoiceModel screen -->
+    <string name="voice_mic_permission_title">Microphone permission</string>
+    <string name="voice_mic_permission_granted">Granted. The mic key starts recording right away, without leaving the keyboard.</string>
+    <string name="voice_mic_permission_not_granted">Not granted yet. Allow it once here, and the mic key will work without leaving the keyboard.</string>
+    <string name="voice_mic_permission_grant">Allow</string>
     <string name="voice_not_heard">Didn\'t catch that, try again</string>
     <string name="voice_recognition_failed">Voice recognition failed, try again</string>
     <string name="voice_models_title">Voice models</string>
