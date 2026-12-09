@@ -49,6 +49,7 @@ import helium314.keyboard.settings.dialogs.ConfirmationDialog
 import helium314.keyboard.settings.preferences.Preference
 import helium314.keyboard.settings.preferences.SettingsGroup
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -99,12 +100,16 @@ fun VoiceModelScreen(
 
     fun startDownload(descriptor: VoiceModels.Descriptor) {
         if (VoiceModelDownloader.isRunning(descriptor.id)) return
-        scope.launch(Dispatchers.IO) {
-            val ok = VoiceModelDownloader.download(ctx.applicationContext, descriptor)
-            withContext(Dispatchers.Main) {
-                modelsVersion++
-                if (ok) selectModel(descriptor)
-            }
+        // v1.0.9-opt: the download runs on the downloader's application-owned
+        // scope, not this screen's composition scope — leaving the screen (or
+        // rotating the phone) no longer kills it. The completion callback
+        // runs on the main thread but the screen may be gone by then, so it
+        // touches screen state only while this scope is still active; if the
+        // user comes back, the installed model is simply there to tap.
+        VoiceModelDownloader.launchDownload(ctx.applicationContext, descriptor) { ok ->
+            if (!scope.isActive) return@launchDownload
+            modelsVersion++
+            if (ok) selectModel(descriptor)
         }
     }
 

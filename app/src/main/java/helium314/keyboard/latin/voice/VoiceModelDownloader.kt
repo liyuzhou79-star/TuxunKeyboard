@@ -2,9 +2,14 @@
 package helium314.keyboard.latin.voice
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
@@ -55,6 +60,40 @@ object VoiceModelDownloader {
 
     private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
 
+    // v1.0.9-opt: downloads run on this application-owned scope, not on the
+    // settings screen's composition scope — leaving the VoiceModel screen
+    // (back press, or a rotation recreating the settings activity) used to
+    // cancel the screen's rememberCoroutineScope and kill a download in
+    // flight, which for the ~226 MB streaming Paraformer meant starting
+    // over from the .part resume point again and again. The scope lives as
+    // long as the app process; the screen observes [states] when it comes
+    // back, and cancel still works through [cancel]. Never cancelled.
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    // v1.0.9-opt: ids with a download currently running. The screen guards
+    // double taps with [isRunning], but between the tap and the first
+    // DOWNLOADING state there is a window where a second launch would slip
+    // through and two coroutines would write the same .part file. The guard
+    // lives here so every caller gets it.
+    private val runningIds = ConcurrentHashMap<String, Boolean>()
+
+    /**
+     * Starts [download] on the application-owned scope (see [downloadScope]).
+     * [onFinished] runs on the main thread afterwards with the result; the
+     * caller must guard any screen UI inside it — the screen may be gone by
+     * then (check that its composition scope is still active first).
+     */
+    fun launchDownload(
+        context: Context,
+        descriptor: VoiceModels.Descriptor,
+        onFinished: ((Boolean) -> Unit)? = null,
+    ) {
+        downloadScope.launch {
+            val ok = download(context.applicationContext, descriptor)
+            withContext(Dispatchers.Main) { onFinished?.invoke(ok) }
+        }
+    }
+
     fun stateFor(id: String): DownloadState = _states.value[id] ?: DownloadState()
 
     /** True while a download for [id] is running. */
@@ -91,6 +130,9 @@ object VoiceModelDownloader {
      */
     fun download(context: Context, descriptor: VoiceModels.Descriptor): Boolean {
         val id = descriptor.id
+        // v1.0.9-opt: one download per model at a time (see [runningIds]).
+        // A rejected second launch reports false without touching [states].
+        if (runningIds.putIfAbsent(id, true) != null) return false
         val dir = VoiceModels.dir(context, descriptor).apply { mkdirs() }
         val cancelFlag = AtomicBoolean(false)
         cancelFlags[id] = cancelFlag
@@ -136,6 +178,7 @@ object VoiceModelDownloader {
             false
         } finally {
             cancelFlags.remove(id)
+            runningIds.remove(id)
         }
     }
 
