@@ -16,6 +16,15 @@ class ChineseComposer(val engine: ChineseEngine) {
     private var cachedSyllables: List<Syllable>? = null
     private var cachedCandidates: List<Candidate>? = null
 
+    /**
+     * Whether each ASCII letter in [raw] was typed uppercase, in order
+     * (v1.0.8-10 caps lock). The raw buffer itself stays lowercase so
+     * dictionary lookup is untouched; the case is only re-applied when the
+     * input is shown or committed as plain text (see [applyCase]).
+     * Apostrophes and non-letters (e.g. zhuyin) have no entry.
+     */
+    private val rawUpper = ArrayList<Boolean>()
+
     /** Pinyin feature options (fuzzy, correction, ...); defaults are all on. */
     var options: PinyinOptions = PinyinOptions.DEFAULT
 
@@ -46,7 +55,7 @@ class ChineseComposer(val engine: ChineseEngine) {
         get() = cachedSyllables ?: engine.segment(raw.toString()).also { cachedSyllables = it }
 
     /** Text shown underlined in the editor while composing. */
-    val composingText: String get() = engine.display(syllables)
+    val composingText: String get() = applyCase(engine.display(syllables))
 
     val candidates: List<Candidate>
         get() {
@@ -77,6 +86,11 @@ class ChineseComposer(val engine: ChineseEngine) {
     fun type(codePoint: Int): Boolean {
         if (!engine.accepts(codePoint, raw)) return false
         raw.appendCodePoint(engine.normalize(codePoint))
+        // v1.0.8-10: remember the typed case per letter. The buffer stays
+        // lowercase for lookup (PinyinEngine.normalize lowercases), so a
+        // caps-locked 'A' would otherwise come back out as 'a'.
+        if (codePoint in 'A'.code..'Z'.code || codePoint in 'a'.code..'z'.code)
+            rawUpper.add(Character.isUpperCase(codePoint))
         invalidate()
         return true
     }
@@ -84,7 +98,11 @@ class ChineseComposer(val engine: ChineseEngine) {
     /** Removes the last raw character. Returns false if nothing was composing. */
     fun backspace(): Boolean {
         if (raw.isEmpty()) return false
-        raw.setLength(raw.length - Character.charCount(raw.codePointBefore(raw.length)))
+        val removed = raw.codePointBefore(raw.length)
+        raw.setLength(raw.length - Character.charCount(removed))
+        // v1.0.8-10: keep the case record aligned with the raw buffer
+        if ((removed in 'a'.code..'z'.code || removed in 'A'.code..'Z'.code) && rawUpper.isNotEmpty())
+            rawUpper.removeAt(rawUpper.lastIndex)
         invalidate()
         return true
     }
@@ -126,7 +144,7 @@ class ChineseComposer(val engine: ChineseEngine) {
 
     /** Ends composition without conversion, returning the raw input as text. */
     fun commitRaw(): String {
-        val text = engine.rawText(raw.toString())
+        val text = applyCase(engine.rawText(raw.toString()))
         reset()
         return text
     }
@@ -134,9 +152,36 @@ class ChineseComposer(val engine: ChineseEngine) {
     fun reset() = replaceRaw("")
 
     private fun replaceRaw(s: String) {
+        // v1.0.8-10: the remaining text is the suffix of the old buffer's
+        // letters (syllables partition the raw input in order), so drop the
+        // case entries of the consumed leading letters.
+        val lettersLeft = s.count { it in 'a'..'z' || it in 'A'..'Z' }
+        val consumed = (rawUpper.size - lettersLeft).coerceIn(0, rawUpper.size)
+        if (consumed > 0) rawUpper.subList(0, consumed).clear()
         raw.setLength(0)
         raw.append(s)
         invalidate()
+    }
+
+    /**
+     * Re-applies the typed case (v1.0.8-10) to [text]: its ASCII letters are
+     * the raw buffer's letters in order, so the i-th letter takes the case
+     * the user typed for it. Non-letters (apostrophes, tones, Chinese) pass
+     * through, and a text with no typed case (e.g. zhuyin) is unchanged.
+     */
+    private fun applyCase(text: String): String {
+        if (rawUpper.isEmpty()) return text
+        val out = StringBuilder(text.length)
+        var letter = 0
+        for (ch in text) {
+            if ((ch in 'a'..'z' || ch in 'A'..'Z') && letter < rawUpper.size) {
+                out.append(if (rawUpper[letter]) ch.uppercaseChar() else ch)
+                letter++
+            } else {
+                out.append(ch)
+            }
+        }
+        return out.toString()
     }
 
     /**

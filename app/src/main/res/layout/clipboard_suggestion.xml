@@ -22,7 +22,7 @@
         android:gravity="center"
         android:ellipsize="end"
         android:textStyle="bold"
-        style="?android:attr/textAppearanceSmall" />
+        android:textSize="20sp" />
     <ImageView
         android:id="@+id/clipboard_suggestion_image"
         android:adjustViewBounds="true"
