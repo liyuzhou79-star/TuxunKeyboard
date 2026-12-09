@@ -2240,11 +2240,15 @@
   - 行上／行下邻键（neighbors strong 参数）仍是 STRONG-only：nihak 在 STANDARD 下继续静默（k→i 是上行邻键），这是 STANDARD 不乱纠的护栏。
   - 其余关卡一字不动：每变体须 canSegmentFully、整词须 exactlyConvertible、须加出新词、按 bestFreq 排名、待定提升（pending promotion）逻辑不动。纠正只在输入本身转不出来时才触发，有效输入（woaizhongguo、shijie、shijiew）继续零提示。
   - correctRaw 注释改写分级说明；设置文案不动（pinyin_correction_summary 只说「自动纠正打错的拼音」，没枚举操作）。
+- 实现跟进（测试中发现、卡后补的两处，验收时已并入）：
+  - 逐音节纠正频度下限（ChineseComposer.kt，CORRECTED_MIN_FREQ = 10_000，只卡逐音节纠正循环，不卡精确匹配）：分级一放开，jintina 的逐音节纠正「ti」→「yi」（同行邻键）生出金伊娜（freq 153），3 字词被排进 count-3 档，挡住了整词纠正的今天上首位。实测电池里的合法目标全 ≥100k，下限 10k 介于两者之间（幽灵 153 的 65 倍、合法目标的十分之一）。修后 jintina → 今天 #1。
+  - 删字门只卡删字、换位不设门（ChineseEngine.kt correctChunk）：初版两门同卡「块里须有完整音节」，xiexei 跑不通——它整块切不出完整音节（「xei」不是任何音节的前缀），换位被误杀；同时 hello 的反例（删一个 l 得 helo、劫持大写 HELLO 提交）只出在删字上。拆开后：换位无门（保字母多重集，外文一换变拼音远比替换／插入罕见，且不比已无门的两路更危险）；删字仍须块里有完整音节（haoo、nihaoo、shijiee 都有，llo 这种整块坏掉的单音节打错本版不纠，接受）。修后 xiexei → 谢谢进前 10、hello 仍走原文提交。
+  - 删字新测试的提示断言改过一次：nihaoo／zhongguoo／xihuann／mingtiann 四例词已在主列表（经更短切分）、后续纠正加不出新词，待定提升按设计不触发，故断言「词进前 10＋提示为 null」，shijiee 才是提示出现的那一例（见 correctionShijieeToShijier）。
 - 验收：
   - [ ] niaho → 你好 #1、提示 niaho → nihao；jintina → 今天 #1、提示 jintina → jintian；xihuna → 喜欢 #1、提示 xihuna → xihuan；tainqi → 天气 #1、提示 tainqi → tianqi；shijiee → 世界 #1、提示 shijiee → shijie、实际不在列（待定提升在 STANDARD 下触发）
   - [ ] nihak 在 STANDARD 下仍无提示（上行邻键护栏）；woaizhongguo／shijie／shijiew 在两档下都无提示；woaizhonggup 仍是 我爱 #1、无提示
-  - [ ] 核心单测全过（基线 114 项＋新增；故意改掉的两项旧钉见下）；Probe110c 50 输入 top-12 与 v1.0.10 修后输出逐字一致（floor／补全／模糊一字不動）；Probe131 全表重跑：A 组全绿、B／C 组全在前 10、E 组模糊全在前 10、F 组 qqq／zxw／shg 仍只有原文＋单字
-  - [ ] 故意改掉的旧钉（行为改了，测试跟着改，不是回归）：correctionStandardNiahoNoCorrection 改名重写为 STANDARD 下纠正 niaho；correctionShijieeToShijier 的 STANDARD 半段改成与 STRONG 一致（世界 #1、提示 shijie、无实际）；typoCorrectionStrongTransposition 改成 STANDARD 档断言（换位错字进前 10），STRONG 断言保留
+  - [ ] 核心单测全过（基线 114 项＋新增；故意改掉的两项旧钉见下）；Probe110c 50 输入 top-12 与当前 main 基线逐字一致（与 v1.0.10 修后输出比有差，全是 v1.0.20 已落地的改动：fan→方 #9 补全救援、zhun→准 #1 词尾上限、run／tun 的模糊读法，不属本版回归）；Probe131 全表重跑：A 组全绿、B／C 组全在前 10、E 组模糊全在前 10、F 组 qqq／zxw／shg 仍只有原文＋单字
+  - [ ] 故意改掉的旧钉（行为改了，测试跟着改，不是回归）：correctionStandardNiahoNoCorrection 改名重写为 STANDARD 下纠正 niaho；correctionShijieeToShijier 的 STANDARD 半段改成与 STRONG 一致（世界 #1、提示 shijie、无实际）；typoCorrectionStrongTransposition 改成 STANDARD 档断言（换位错字进前 10），STRONG 断言保留；新增 typoCorrectionStandardDeletion（删字错字进前 10、提示为 null 的设计说明见上）
   - [ ] CI 两轮绿（打包＋单测），包验过（包名、10031／1.0.31、测试钥证书、图标 sha 不变）
 
 ### v1.0.31-2. 永不空条：逐键前缀单测（只加测试，零生产码改动）
