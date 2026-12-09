@@ -37,6 +37,20 @@ android {
                 keyPassword = signingValue("SIGNING_KEY_PASSWORD", "keyPassword")
             }
         }
+        // 鯨魚鍵盤 v1.0.8-7: pinned disposable TEST keystore (app/test-signing.jks).
+        // Every CI runner used to generate its own throwaway debug keystore, so
+        // each release had a different signature and upgrading from an older build
+        // forced a reinstall. This committed test keystore (NOT the release key;
+        // the release keystore stays out of the repo) makes every debug build share
+        // one signature from v1.0.8 on. Passwords are disposable test values; CI
+        // needs no secret to build. Certificate SHA-256 is asserted in CI
+        // (build-debug-apk.yml); update it there if this keystore is ever replaced.
+        create("testSigning") {
+            storeFile = file("test-signing.jks")
+            storePassword = "tuxun-test"
+            keyAlias = "tuxun-test"
+            keyPassword = "tuxun-test"
+        }
     }
 
     defaultConfig {
@@ -78,6 +92,9 @@ android {
             isJniDebuggable = false
         }
         debug {
+            // v1.0.8-7: pin the committed test keystore (see signingConfigs
+            // "testSigning") so every CI debug build shares one signature.
+            signingConfig = signingConfigs.getByName("testSigning")
             // "normal" debug has minify for smaller APK to fit the GitHub 25 MB limit when zipped
             // and for better performance in case users want to install a debug APK
             isMinifyEnabled = true
