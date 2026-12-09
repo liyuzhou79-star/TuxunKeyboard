@@ -39,6 +39,114 @@ jobs:
       - name: Build with Gradle
         run: ./gradlew assembleDebug
 
+      # v1.0.8-7: the debug APK must be signed by the pinned test keystore
+      # (app/test-signing.jks). Two independent checks, both must pass:
+      # 1) apksigner's own certificate report, 2) a hand-rolled parse of the
+      # v2 signing block (signer block -> signedData -> certificates sequence)
+      # cross-checked against (1). A mismatch fails the build.
+      - name: Verify APK signing certificate (pinned test keystore)
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+          EXPECTED_CERT_SHA256: AB:B4:6E:28:02:12:E9:A6:8B:49:AC:92:25:AE:0B:60:F5:94:0C:D7:E2:B9:E3:2D:04:1A:D2:E8:FF:35:08:CB
+        run: |
+          APK=$(ls app/build/outputs/apk/debug/*-debug*.apk | head -n 1)
+          echo "APK: $APK"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          echo "apksigner: $APKSIGNER"
+          "$APKSIGNER" verify --print-certs "$APK" | tee apksigner-certs.txt
+          grep -qi "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT_SHA256" apksigner-certs.txt
+          python3 - "$APK" "$EXPECTED_CERT_SHA256" <<'PYEOF'
+          """Verify an APK's v2 signing-block certificate SHA-256 against the pinned fingerprint.
+
+          Parses the APK Signing Block by hand (EOCD -> central directory offset ->
+          signing-block footer -> id-value pairs -> v2 block 0x7109871a -> signer ->
+          signedData -> certificates sequence) and SHA-256-hashes each certificate's raw
+          DER bytes. This is the independent second check next to `apksigner verify
+          --print-certs`: both must report the pinned fingerprint or the build fails.
+
+          Usage: verify_signing.py <apk> <expected-sha256-colon-upper>
+          Exit 0 on match, 1 otherwise.
+          """
+          import hashlib
+          import struct
+          import sys
+
+          V2_BLOCK_ID = 0x7109871A
+          APK_SIG_BLOCK_MAGIC = b"APK Sig Block 42"
+
+
+          def u32(b, o):
+              return struct.unpack_from("<I", b, o)[0]
+
+
+          def u64(b, o):
+              return struct.unpack_from("<Q", b, o)[0]
+
+
+          def length_prefixed(b, o, size=4):
+              """Read a length-prefixed field; return (field_bytes, next_offset)."""
+              n = u32(b, o) if size == 4 else u64(b, o)
+              return b[o + size:o + size + n], o + size + n
+
+
+          def v2_cert_fingerprints(apk_path):
+              with open(apk_path, "rb") as f:
+                  data = f.read()
+              eocd = data.rfind(b"PK\x05\x06")
+              if eocd < 0:
+                  raise SystemExit("EOCD record not found - not a ZIP/APK")
+              cd_offset = u32(data, eocd + 16)
+              footer = cd_offset - 24
+              if data[footer + 8:footer + 24] != APK_SIG_BLOCK_MAGIC:
+                  raise SystemExit("APK signing block magic not found - APK is not v2-signed")
+              block_size = u64(data, footer)
+              block_start = cd_offset - block_size - 8
+              if u64(data, block_start) != block_size:
+                  raise SystemExit("signing block size fields disagree")
+              pairs_start, pairs_end = block_start + 8, footer
+              o = pairs_start
+              certs = []
+              while o < pairs_end:
+                  pair_len = u64(data, o)
+                  pair_id = u32(data, o + 8)
+                  value = data[o + 12:o + 8 + pair_len]
+                  o += 8 + pair_len
+                  if pair_id != V2_BLOCK_ID:
+                      continue
+                  # The v2 value is a length-prefixed sequence of length-prefixed
+                  # signers (apksigner writes the outer sequence length; tolerate
+                  # a value that is already a bare sequence of signers).
+                  if len(value) >= 4 and u32(value, 0) == len(value) - 4:
+                      value = value[4:]
+                  p = 0
+                  while p < len(value):
+                      signer, p = length_prefixed(value, p)
+                      signed_data, _ = length_prefixed(signer, 0)
+                      q = 0
+                      digests, q = length_prefixed(signed_data, q)
+                      certs_seq, q = length_prefixed(signed_data, q)
+                      r = 0
+                      while r < len(certs_seq):
+                          cert, r = length_prefixed(certs_seq, r)
+                          certs.append(hashlib.sha256(cert).hexdigest().upper())
+              if not certs:
+                  raise SystemExit("no v2 block / no certificates found")
+              return [":".join(a[i:i + 2] for i in range(0, len(a), 2)) for a in certs]
+
+
+          if __name__ == "__main__":
+              apk, expected = sys.argv[1], sys.argv[2].upper()
+              found = v2_cert_fingerprints(apk)
+              print("v2 block certificate SHA-256:")
+              for fp in found:
+                  print("  " + fp)
+              print("expected: " + expected)
+              if expected not in found:
+                  print("MISMATCH: APK certificate does not match the pinned test keystore")
+                  sys.exit(1)
+              print("MATCH: v2 certificate matches the pinned test keystore")
+          PYEOF
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
