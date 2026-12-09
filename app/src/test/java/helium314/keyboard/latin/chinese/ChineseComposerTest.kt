@@ -288,6 +288,60 @@ class ChineseComposerTest {
         assertEquals("是", c.candidates.first().text)
     }
 
+    @Test fun fuzzyExactFloorMinScoreZhunKeepsZun() {
+        // v1.0.10-2.1 floor min-score gate: for "zhun" the most-buried
+        // fuzzy exact match is 噂 (freq 3, score 0, rank 29) — a
+        // dictionary ghost. Before the gate the floor rescued it into
+        // the top 10 and pushed 尊 (freq 260962, natural rank 10) out.
+        // Now a most-buried match below the line means no rescue at all:
+        // the natural order stands and 尊 keeps its place.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("zhun")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertEquals("尊", c.candidates[9].text)
+        assertTrue("噂" !in top10, top10.toString())
+        assertEquals("中", c.candidates.first().text)
+    }
+
+    @Test fun fuzzyExactFloorMinScoreGhostRescuesGone() {
+        // same gate, the rest of the real ghost-rescue set (Probe110c,
+        // real composer top-12s, not the uncapped simulation): each of
+        // these inputs used to show a freq<=136 ghost at rank 10 and now
+        // shows its natural rank-10 word instead.
+        val cases = mapOf(
+            "ran" to ("郎" to "瀼"), "san" to ("桑" to "磉"),
+            "can" to ("产" to "鸧"), "zan" to ("掌" to "驵"),
+            "cen" to ("臣" to "嶒"), "wen" to ("蚊" to "滃"),
+            "sun" to ("隼" to "楯"), "kun" to ("琨" to "硿"),
+            "chun" to ("匆" to "蹲")
+        )
+        for ((input, keepAndGhost) in cases) {
+            val (keep, ghost) = keepAndGhost
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            val top10 = c.candidates.take(10).map { it.text }
+            assertEquals(keep, c.candidates[9].text, "$input: ${top10}")
+            assertTrue(ghost !in top10, "$input: ${top10}")
+        }
+    }
+
+    @Test fun fuzzyExactFloorMinScoreKeepsLegitRescues() {
+        // the gate only drops rescues below the line: every legitimate
+        // rescue (most-buried match scoring >= 100) is untouched.
+        // sa -> 沙 (5345), na -> 蜡 (3287), fan -> 杭 (4254),
+        // shi -> 司 (113973), fen -> 亨 (3353).
+        val cases = mapOf(
+            "sa" to "沙", "na" to "蜡", "fan" to "杭",
+            "shi" to "司", "fen" to "亨"
+        )
+        for ((input, rescued) in cases) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            val top10 = c.candidates.take(10).map { it.text }
+            assertTrue(rescued in top10, "$input: ${top10}")
+        }
+    }
+
     @Test fun fuzzyPrefixZhaGivesZhao() {
         // unfinished last syllable: "zha" is still short of "zhao", but 找/照
         // must already surface near the top (v1.0.2-4.1), not behind 40 exact matches
