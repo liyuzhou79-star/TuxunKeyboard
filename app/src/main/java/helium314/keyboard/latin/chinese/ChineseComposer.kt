@@ -605,8 +605,45 @@ class ChineseComposer(val engine: ChineseEngine) {
                                     // battery's legitimate targets are all
                                     // >= 100k, so 10k sits 65x above the
                                     // observed ghost and 10x below them.
-                                    if (e.freq >= CORRECTED_MIN_FREQ)
-                                        put(e, e.freq.toLong() / CORRECTED_PENALTY)
+                                    if (e.freq >= CORRECTED_MIN_FREQ) {
+                                        // v1.0.33-5: and it must never
+                                        // outrank the best exact reading
+                                        // of what was typed — unless it is
+                                        // overwhelmingly more common. A
+                                        // diagonal correction joins the main
+                                        // pass at 1/16 with no tier
+                                        // discipline, so a common corrected
+                                        // word ("xingqiji" -> 星期一,
+                                        // 99145/16 = 6196) displaces the
+                                        // exact word (星期几, 5415). Same
+                                        // smooth cap as the fuzzy final-only
+                                        // rule above (finalOnlyCap): just
+                                        // under the best exact frequency,
+                                        // keeping frequency order among
+                                        // corrections. But the cap must not
+                                        // crush a correction that is clearly
+                                        // the user's word: "xituan" ->
+                                        // 喜欢 (501039) is 460x the only
+                                        // literal reading 戏团 (1090), and
+                                        // "henbao" -> 很好 (500592) is 176x
+                                        // 很饱 (2845) — capping those to
+                                        // ~1090/~2845 drops them to #2/#5.
+                                        // So the cap applies only when the
+                                        // correction is within
+                                        // PER_SYLLABLE_CAP_RATIO of the cap
+                                        // (its penalised score at most 2x
+                                        // the literal reading); a correction
+                                        // more common than that wins
+                                        // outright, as in v1.0.20. No exact
+                                        // word for the typed key ("katei"
+                                        // -> 咖啡, "ka tei" has none) means
+                                        // no cap at all.
+                                        var score = e.freq.toLong() / CORRECTED_PENALTY
+                                        if (score > finalOnlyCap && finalOnlyCap != Long.MAX_VALUE &&
+                                            e.freq / finalOnlyCap <= PER_SYLLABLE_CAP_RATIO)
+                                            score = finalOnlyCap * e.freq.toLong() / (e.freq.toLong() + finalOnlyCap)
+                                        put(e, score)
+                                    }
                             }
                         }
                     }
@@ -867,10 +904,32 @@ class ChineseComposer(val engine: ChineseEngine) {
         val tailTypo = lastSyl.key.length == 1 && !lastSyl.complete &&
             engine.fuzzyPrefixVariants(lastSyl.key, options).isEmpty() &&
             engine.hasTailSubstitution(raw.toString(), options.correction == CorrectionStrength.STRONG)
-        if (options.correction != CorrectionStrength.OFF && (!exactlyConvertible(syl, dict, ::exactCached, fullPrefix) || tailTypo)) {
+        // v1.0.33-5: caps-lock input is Latin, not pinyin — the correction
+        // tier must not turn it into Chinese ("HELLO" -> "heilo" -> 黑 via
+        // the l->i diagonal). Exact conversion is untouched ("NIHAO" still
+        // gives 你好: the tier never runs for exactly-convertible input),
+        // only corrections are suppressed. Mixed case ("Ni'Hao") keeps the
+        // tier: a casual capital is not caps lock.
+        val allCaps = rawUpper.isNotEmpty() && rawUpper.all { it }
+        if (options.correction != CorrectionStrength.OFF && !allCaps && (!exactlyConvertible(syl, dict, ::exactCached, fullPrefix) || tailTypo)) {
             val correctedResults = ArrayList<Candidate>()
+            // v1.0.33-5: pending-confirmation rule — a pending promotion is
+            // only confirmed by a correction that adds a word for its FULL
+            // corrected key, or a partial-count word that is genuinely
+            // common (freq >= CONFIRM_MIN_FREQ). A marginal partial word
+            // ("woaih" -> "woaiu" -> 我啊, 67120) must not confirm the
+            // pending "woaih -> woai": the input is still being typed,
+            // and the hint would fire for a word nobody wants. A common
+            // partial word ("shijiee" -> "shijier" -> 实际, 500916) still
+            // confirms, as does any full-key word ("xiexienim" -> 谢谢您,
+            // 42360). Tracked here per correction, reset each iteration.
+            var confirmCommon = false
+            var confirmFullCount = -1
             fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int) {
-                for (e in entries) if (seen.add(e.word)) correctedResults.add(Candidate(e.word, count))
+                for (e in entries) if (seen.add(e.word)) {
+                    correctedResults.add(Candidate(e.word, count))
+                    if (count < confirmFullCount && e.freq >= CONFIRM_MIN_FREQ) confirmCommon = true
+                }
             }
             // Rank corrections by how well the whole corrected input matches the dictionary:
             // a correction whose full pinyin is a real phrase (nihao -> 你好) wins over
@@ -914,7 +973,13 @@ class ChineseComposer(val engine: ChineseEngine) {
             // "woaizhonggup" hint-free.
             var pendingHint: String? = null
             var pendingWord: String? = null
+            // v1.0.33-5 (insertAt R4): where the promoted word sat before
+            // the promotion moved it to index 0 (0 = it was already first,
+            // no move). Only one promotion can fire (later pending
+            // branches are guarded by hint == null).
+            var promotedFrom = 0
             var firstValidCorrection = true
+            var addedCorrection = false
             for ((corrected, _) in ranked) {
                 val correctedSyl = engine.segment(corrected)
                 if (correctedSyl.isEmpty()) continue
@@ -955,7 +1020,20 @@ class ChineseComposer(val engine: ChineseEngine) {
                 val allowAssembly = firstValidCorrection
                 firstValidCorrection = false
                 val before = correctedResults.size
-                for (count in correctedSyl.size downTo 1) {
+                // v1.0.33-5: the tier is no longer single-winner — a later
+                // correction still contributes its full-key words
+                // ("meiyuo": "meiguo" -> 美国 wins, but "meiyou" -> 没有
+                // must still surface; "zhongvuo": "zhongguo" -> 中国 behind
+                // "zhongduo" -> 众多). Partial-count words stay with the
+                // first correction (the shijiee pin: "shijier"'s 实际, two
+                // of three syllables, still gives way to 世界).
+                val counts = if (addedCorrection) listOf(correctedSyl.size)
+                    else (correctedSyl.size downTo 1).toList()
+                // v1.0.33-5: reset the pending-confirmation trackers for
+                // this correction (see the declaration above addCorrected).
+                confirmCommon = false
+                confirmFullCount = correctedSyl.size
+                for (count in counts) {
                     val key = correctedSyl.subList(0, count).joinToString(" ") { it.key }
                     userWords?.let { addCorrected(it.exact(key, VARIANT_LIMIT), count) }
                     addCorrected(exactCached(key).take(VARIANT_LIMIT), count)
@@ -987,18 +1065,39 @@ class ChineseComposer(val engine: ChineseEngine) {
                     }
                 }
                 if (correctedResults.size > before) {
-                    // one correction only: the best one that produced candidates —
-                    // unless an earlier, better-ranked correction is pending
-                    // promotion, in which case the earlier one wins and these
-                    // words are dropped (e.g. "shijier"'s 实际 gives way to
-                    // "shijie"'s 世界).
-                    if (pendingHint != null) {
+                    // v1.0.33-5: no break — later corrections still add their
+                    // full-key words (see the counts above). The hint is set
+                    // once, by the first correction that adds words (or by
+                    // the pending promotion it confirms); a later pending
+                    // must never overwrite it.
+                    // Pending-confirmation rule: this correction confirms
+                    // the pending promotion only if it adds a word for its
+                    // full corrected key (any frequency — the any{} below,
+                    // including an assembled phrase) or a partial-count
+                    // word that is genuinely common (confirmCommon, set by
+                    // addCorrected). A marginal partial word ("woaih" ->
+                    // "woaiu" -> 我啊, 67120) confirms nothing: its words
+                    // are dropped, the pending stays pending, and the hint
+                    // stays unset — a later correction may still confirm.
+                    val confirms = confirmCommon ||
+                        correctedResults.subList(before, correctedResults.size)
+                            .any { it.syllables == correctedSyl.size }
+                    // A correction whose words were dropped for not
+                    // confirming the pending promotion does not count as
+                    // "added": later corrections may still add partial
+                    // words, including a common one that confirms.
+                    val droppedForNonConfirmation = pendingHint != null && hint == null && !confirms
+                    if (pendingHint != null && hint == null) {
+                        if (!confirms) {
+                            correctedResults.subList(before, correctedResults.size).clear()
+                        } else {
                         val word = pendingWord!!
                         val at = result.indexOfFirst { it.text == word }
                         if (at >= 0) {
                             if (at > 0) {
                                 val moved = result.removeAt(at)
                                 result.add(0, moved)
+                                promotedFrom = at
                             }
                             hint = pendingHint
                             // v1.0.32: a later correction may still add a word
@@ -1021,12 +1120,13 @@ class ChineseComposer(val engine: ChineseEngine) {
                             // than dropping its words for nothing.
                             hint = "${engine.rawText(raw.toString())} → ${engine.rawText(corrected)}"
                         }
-                    } else {
+                        }
+                    } else if (hint == null) {
                         hint = "${engine.rawText(raw.toString())} → ${engine.rawText(corrected)}"
                     }
-                    break
+                    if (!droppedForNonConfirmation) addedCorrection = true
                 }
-                if (pendingHint == null) {
+                if (pendingHint == null && hint == null) {
                     val fullKey = correctedSyl.joinToString(" ") { it.key }
                     val bestWord = userWords?.exact(fullKey, 1)?.firstOrNull()?.word
                         ?: exactCached(fullKey).firstOrNull()?.word
@@ -1061,9 +1161,43 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // and ahead of assembled phrases, which rank with
                 // corrections, not with exact matches ("xihuna": the
                 // correction 喜欢 lands ahead of the assembled 西湖那).
-                val insertAt = result.indexOfFirst {
-                    it.text.codePointCount(0, it.text.length) < tier || it.text in assembledWords
-                }.takeIf { it >= 0 } ?: result.size
+                // v1.0.33-5 (R5): which rule depends on whether a pending
+                // promotion moved a word SHORTER THAN THE CORRECTION BLOCK
+                // ITSELF to index 0. A promotion breaks count-ordering
+                // only then: the old "first short item" rule would put
+                // the whole block at 0, ahead of the longer prefix words
+                // that should precede it, and push the real reading out
+                // of the top ranks — so for a promoted short word,
+                // insert after the LAST full-length candidate instead.
+                // When the promoted word is as long as the block's words
+                // ("xiexienim": 谢谢你, 3 chars, promoted from index 1;
+                // the block is 谢谢您, 3 chars), the block belongs ahead
+                // of it anyway and the old rule is exact (谢谢您 #1).
+                // Comparing against tier alone was wrong: 谢谢你 (3) is
+                // shorter than tier (4) but not shorter than the block.
+                // (The shape that motivated this — "nih" promoting 你
+                // while the tier held eight one-character 牛-words — is
+                // now also kept out by the tail gate in the engine, which
+                // no longer opens the tier for a two-piece valid prefix;
+                // this branch is the guard for the same shape when the
+                // tier does run.)
+                val maxCorrectedChars = correctedResults.maxOf {
+                    it.text.codePointCount(0, it.text.length)
+                }
+                val promotedShort = promotedFrom > 0 &&
+                    result[0].text.codePointCount(0, result[0].text.length) < maxCorrectedChars
+                val firstAssembled = result.indexOfFirst { it.text in assembledWords }
+                    .takeIf { it >= 0 } ?: result.size
+                val insertAt = if (promotedShort) {
+                    val afterLastFull = result.indexOfLast {
+                        it.text.codePointCount(0, it.text.length) >= tier && it.text !in assembledWords
+                    }.let { if (it >= 0) it + 1 else 0 }
+                    minOf(firstAssembled, afterLastFull)
+                } else {
+                    result.indexOfFirst {
+                        it.text.codePointCount(0, it.text.length) < tier || it.text in assembledWords
+                    }.takeIf { it >= 0 } ?: result.size
+                }
                 result.addAll(insertAt, correctedResults)
             }
         }
@@ -1105,6 +1239,20 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val CORRECTED_PENALTY = 16L
         /** Minimum dictionary frequency a per-syllable correction may have (v1.0.31): see the loop. */
         private const val CORRECTED_MIN_FREQ = 10_000
+
+        // v1.0.33-5: the per-syllable cap (see the loop) applies only when
+        // the corrected word's frequency is within this factor of the cap:
+        // 星期一 99145 is 18x 星期几 5415, so it is capped; 喜欢 501039
+        // is 460x 戏团 1090 and 很好 500592 is 176x 很饱 2845, so they win
+        // outright. The gap between 18x and 176x is wide; 32 sits in it.
+        private const val PER_SYLLABLE_CAP_RATIO = 32L
+
+        // v1.0.33-5: a partial-count word confirms a pending promotion
+        // only if it is at least this common (the floor is between 我啊
+        // 67120, which must not confirm "woaih -> woai", and 实际 500916,
+        // which must confirm "shijiee -> shijie"; full-key words confirm
+        // at any frequency, e.g. 谢谢您 42360).
+        private const val CONFIRM_MIN_FREQ = 100_000
         /** Minimum dictionary frequency a phrase-assembly component word may have (v1.0.32): same line
          * as CORRECTED_MIN_FREQ, same rationale — the battery's legitimate components are all >= 100k,
          * the observed ghosts sit in the 100s (中古 5137 is already below the line). */
