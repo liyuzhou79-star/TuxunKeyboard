@@ -2213,3 +2213,52 @@
   - [ ] 推完後全倉 grep：93 檔裡一個 HeliBoard 都不剩
   - [ ] 抽查 en-US、zh-CN 全文通順，名字、描述、簡短描述都已是鯨魚鍵盤／Whale Keyboard
   - [ ] 元數據只進倉庫、不進 APK：包大小無異常增長（fastlane 不打包）
+
+## 鲸鱼键盘 v1.0.31 设计卡（打字：纠正分级修＋探针扩充）
+
+### v1.0.31-0. 总览／测量先说
+
+- 任务来源：用户 2026-12-10 02:22 亲令：语音降级，重点转打字体验／准确率／拼音识别／模糊拼音／书写 UI 和质量／识别效率和准确度。版本仍是 v1.0.31（versionCode 10031）。
+- 语音线已停：02:12 派的语音端到端测试代码一行没推上远端（只在 hidden/v131-work/ 本地：harness＋stubs＋neutralize_versions.py＋模型／wav 提取），无分支、无 CI，本地 scratch 留档不入仓。
+- 测量基线（远端 main 0aeaefc4＝v1.0.29，kotlinc 2.5.0＋真词典 harness，Probe131／131b／131c）：
+  - 点名的四项旧账已是绿的（v1.0.20 已修、v1.0.26 已钉）：fan→方 #9（补全救援）、zhun→准 #1／中 #10（词尾限定上限）、nhao→你好 #1（混合切分）、nihap→你好 #1。日常单音节、双字常用词全部 #1–#2；模糊 9 对全在前 10；qqq／zxw／shg 零词典词；候选条每步都不空。
+  - 真毛病（Probe131 定罪，见下）：一类打错——换位／删字在默认 STANDARD 档不纠正。
+  - 效率：稳态 1–3ms／键；60–111ms 尖峰在三次重复测量里每次落在不同键／不同输入上，是 VM 的 JIT／GC 噪声，不是算法热点，不改代码。
+  - zhg→中国：混合切分只认单字母声母，zh／ch／sh 不能当声母片；修它会让 shg 出手工（241,920 ≥ 100k 线），撞用户「shg 必须零候选」的明令——本版不做，等他一句话（见 v1.0.31-3）。
+
+### v1.0.31-1. 纠正分级：换位＋删字进 STANDARD 档（唯一生产码改动）
+
+- 病因：correctChunk 里换位（transpose）和删字（delete）只在 STRONG 档跑，默认 STANDARD 只有替换＋插入。触屏打字最常见的两种打错——相邻两键按反（niaho、jintina、xihuna、tainqi）、多按一个键（shijiee）——在默认档下全都不纠正：
+  - niaho → 你好 MISS、无提示（STRONG 才有 nihao）
+  - jintina → 今天 MISS、错提示 jintina → jinyina（替换 t→y 抢先）
+  - xihuna → 喜欢 MISS、错提示 xihuna → xiahuna（插入抢先）
+  - tainqi → 天气 MISS、无提示
+  - shijiee → 世界 #9、错提示 shijiee → shijier（删字是 STRONG-only，STANDARD 生不出 shijie，待定提升逻辑无从触发）
+  - 反证：woaizhonggup 的纠正（p→o 替换）本来就在 STANDARD，生得出但加不出新词（我爱中国不是词典词、我爱已在列）——那是另一件事（短语拼装，见 v1.0.31-3），本版不动。
+- 改法（ChineseEngine.kt correctChunk，只动两处门＋注释）：
+  - 换位循环、删字循环去掉 `if (strength == CorrectionStrength.STRONG)` 门，STANDARD／STRONG 都跑；顺序不变（替换 → 换位 → 删字 → 插入），cap 仍 16——实测五例里换位／删字都在插入之前入队，不会被 cap 挤掉。
+  - 行上／行下邻键（neighbors strong 参数）仍是 STRONG-only：nihak 在 STANDARD 下继续静默（k→i 是上行邻键），这是 STANDARD 不乱纠的护栏。
+  - 其余关卡一字不动：每变体须 canSegmentFully、整词须 exactlyConvertible、须加出新词、按 bestFreq 排名、待定提升（pending promotion）逻辑不动。纠正只在输入本身转不出来时才触发，有效输入（woaizhongguo、shijie、shijiew）继续零提示。
+  - correctRaw 注释改写分级说明；设置文案不动（pinyin_correction_summary 只说「自动纠正打错的拼音」，没枚举操作）。
+- 验收：
+  - [ ] niaho → 你好 #1、提示 niaho → nihao；jintina → 今天 #1、提示 jintina → jintian；xihuna → 喜欢 #1、提示 xihuna → xihuan；tainqi → 天气 #1、提示 tainqi → tianqi；shijiee → 世界 #1、提示 shijiee → shijie、实际不在列（待定提升在 STANDARD 下触发）
+  - [ ] nihak 在 STANDARD 下仍无提示（上行邻键护栏）；woaizhongguo／shijie／shijiew 在两档下都无提示；woaizhonggup 仍是 我爱 #1、无提示
+  - [ ] 核心单测全过（基线 114 项＋新增；故意改掉的两项旧钉见下）；Probe110c 50 输入 top-12 与 v1.0.10 修后输出逐字一致（floor／补全／模糊一字不動）；Probe131 全表重跑：A 组全绿、B／C 组全在前 10、E 组模糊全在前 10、F 组 qqq／zxw／shg 仍只有原文＋单字
+  - [ ] 故意改掉的旧钉（行为改了，测试跟着改，不是回归）：correctionStandardNiahoNoCorrection 改名重写为 STANDARD 下纠正 niaho；correctionShijieeToShijier 的 STANDARD 半段改成与 STRONG 一致（世界 #1、提示 shijie、无实际）；typoCorrectionStrongTransposition 改成 STANDARD 档断言（换位错字进前 10），STRONG 断言保留
+  - [ ] CI 两轮绿（打包＋单测），包验过（包名、10031／1.0.31、测试钥证书、图标 sha 不变）
+
+### v1.0.31-2. 永不空条：逐键前缀单测（只加测试，零生产码改动）
+
+- 现况：never-empty 兜底（原文＋首字母单字）在 Probe131 G 组四输入、每步前缀全数成立；稳态 1–3ms／键。
+- 改法：ChineseComposerTest.kt 里 candidateStripNeverEmpty 扩成逐键前缀：woaizhongguo／zhongguorenmin／nihaoshijie／qqqqqqqqqq 每个前缀候选都不空。
+- 验收：[ ] 新增测试在本地 harness 与 CI 都过；[ ] 不改任何生产码行为。
+
+### v1.0.31-3. 本版不做的两项（已定罪，等他拍板／下一版）
+
+- zhg → 中国：混合切分 mixedSegmentations 只认单字母声母片，[zh][g] 切不出来，只有 [z][h][g] → 指挥官。修法是 DFS 里加 zh／ch／sh 双字母声母片（composer 侧不用动，syllablesStartingWith 取首字母已含 zh*）。但实测：[sh][g] 会让 shg 出手工（freq 241,920 ≥ INITIALS_MIN_FREQ 100k），[ch][g] 会让 chg 出成功（501,106）——撞用户「qqq／zxw／shg 必须零候选」的明令，也撞 initialsGibberishStaysEmpty 钉子。shg 的其它双字母读法全在 100k 线下（山谷 82,365、傻瓜 85,270、伤感 95,770），只有手工越线。等他一句话：shg 出手工算不算假阳性？
+- woaizhonggup → 我爱中国：纠正生得出 woaizhongguo（STANDARD 第 1 位），但加不出新词——我爱中国不是词典词，是一句拼装（我爱＋中国）。要出就得做「纠正拼装」（纠正后按最佳切分拼短语进候选条），是新功能、另立设计卡，不在本版偷塞。
+- fan／zhun／nhao 三项旧账本版复核全绿，不动评分不变量（FUZZY_PENALTY=8、PREFIX_PENALTY=2、FLOOR_* 全不动）。
+
+### v1.0.31-4. 书写 UI（本版无凭据可改的项）
+
+- 用户 02:22 点名的 UI（候选字条可读性、按键反馈、键盘整体质感）本版没有他新报的具体毛病可对：回弹 150ms／?123 圆盘仍等他真机回话，候选字 24dp 已在 v1.0.20 落地。本版用户可见的变化是纠正提示变对（niaho／shijiee 的提示不再错／不再缺席）与排名修正。UI 不凭猜改。
