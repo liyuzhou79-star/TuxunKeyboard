@@ -177,6 +177,59 @@ class ChineseComposerTest {
         assertTrue(c2.candidates.take(12).any { it.text == "找" })
     }
 
+    @Test fun fuzzyExactFloorSaGivesShaTop10() {
+        // v1.0.3-4.1 floor: the whole-syllable fuzzy exact match 沙 (fuzzy
+        // "sha", freq 42765) was buried at rank ~32 under high-frequency
+        // prefix completions (三/上/散…); the floor guarantees it into the
+        // top 10 without moving the top 9 (上/啥 stay, 三 stays first).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("sa")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("沙" in top10, top10.toString())
+        assertTrue("上" in top10, top10.toString())
+        assertTrue("啥" in top10, top10.toString())
+        assertEquals("三", c.candidates.first().text)
+    }
+
+    @Test fun fuzzyExactFloorNaGivesLaTop10() {
+        // same floor, second witness: 蜡 (fuzzy "la", the most-buried fuzzy
+        // exact match for "na", natural rank ~36) lands in the top 10;
+        // 啦 stays near the top and 喇 stays in the list, unpromoted.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("na")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("蜡" in top10, top10.toString())
+        assertTrue("啦" in top10, top10.toString())
+        assertEquals("那", c.candidates.first().text)
+        assertTrue("喇" in c.candidates.map { it.text })
+    }
+
+    @Test fun fuzzyExactFloorLeavesNearMissAlone() {
+        // the floor only rescues matches buried past rank 20: 爪 (fuzzy
+        // "zhao" for "zao", natural rank 20) is one short of the gate, so
+        // the top 10 stays in frequency order — 找/照 keep their places
+        // and 躁 stays 10th.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("zao")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("找" in top10, top10.toString())
+        assertTrue("照" in top10, top10.toString())
+        assertEquals("躁", c.candidates[9].text)
+        assertTrue("爪" !in top10, top10.toString())
+    }
+
+    @Test fun fuzzyExactFloorLeavesSiAlone() {
+        // same gate, the other side: for "si" the most-buried fuzzy exact
+        // match is 屎 at rank 16 — one swipe away, not deeply buried — so
+        // the floor must not promote it over 事 (rank 10).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("si")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("事" in top10, top10.toString())
+        assertTrue("屎" !in top10, top10.toString())
+        assertEquals("是", c.candidates.first().text)
+    }
+
     @Test fun fuzzyPrefixZhaGivesZhao() {
         // unfinished last syllable: "zha" is still short of "zhao", but 找/照
         // must already surface near the top (v1.0.2-4.1), not behind 40 exact matches
@@ -318,6 +371,44 @@ class ChineseComposerTest {
         store.noteCommit("火锅", "很辣")
         store.noteCommit("火锅", "很辣")
         assertEquals(listOf("很辣", "真好吃"), store.suggest("火锅"))
+    }
+
+    @Test fun nextWordLearnedOrderStableThreeWays() {
+        // v1.0.3-4.2 recheck: three pairs with equal counts sort alphabetically
+        // no matter the order they were learned in (HashMap order is not stable).
+        val store = NextWordStore(java.nio.file.Files.createTempDirectory("next-word-test").toFile())
+        for (w in listOf("真好吃", "很辣", "好香")) {
+            store.noteCommit("火锅", w)
+            store.noteCommit("火锅", w)
+        }
+        assertEquals(listOf("好香", "很辣", "真好吃"), store.suggest("火锅"))
+    }
+
+    @Test fun nextWordPersistsAcrossRestart() {
+        // v1.0.3-4.2 recheck: learned pairs survive a restart through the
+        // prev\tword\tcount file, with their counts intact (2 = shows,
+        // 3 = outranks built-in).
+        val dir = java.nio.file.Files.createTempDirectory("next-word-test").toFile()
+        val store = NextWordStore(dir)
+        store.noteCommit("你好", "在吗")
+        store.noteCommit("你好", "在吗")
+        waitForFile(java.io.File(dir, "next_words.txt"), "你好\t在吗\t2")
+        val reloaded = NextWordStore(dir)
+        assertTrue("在吗" in reloaded.suggest("你好"))
+        assertEquals("吗", reloaded.suggest("你好").first())
+        reloaded.noteCommit("你好", "在吗")
+        waitForFile(java.io.File(dir, "next_words.txt"), "你好\t在吗\t3")
+        assertEquals("在吗", NextWordStore(dir).suggest("你好").first())
+    }
+
+    /** Polls for the async next-word save to land (single-thread executor). */
+    private fun waitForFile(file: java.io.File, expectedLine: String) {
+        val deadline = System.currentTimeMillis() + 5000
+        while (System.currentTimeMillis() < deadline) {
+            if (file.isFile && expectedLine in file.readText()) return
+            Thread.sleep(50)
+        }
+        error("timed out waiting for $file to contain $expectedLine")
     }
 
     @Test fun pinyinKeyParsing() {
