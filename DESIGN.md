@@ -1689,15 +1689,15 @@
 最初設想「精確＞模糊嚴格分層」已被頻率實測推翻：si→是 #1 靠的是模糊（是＝shi，s→sh，freq 31,422,712／8＝3,927,839），嚴格分層會把 是 壓到全部精確 si 詞之後，破壞 `fuzzyExactFloorLeavesSiAlone` 測試與用戶已習慣的行為；floor 救援（v1.0.3-4.1／v1.0.10-2.1）也在分數混合空間裡工作，沙／蜡／杭／司／亨的救援全靠它。接著設想的「尾音模糊另起一層」也被鼻音測試推翻：lun→龍、long→論、dong→頓、yun→用、guan→光／廣、jian→將——這些全是尾音模糊詞（un~ong、an~ang），測試要求它們在前 10／前 15；另起一層會把它們推到 40 名外。最終設計是「混合評分不動＋兩處精準手術」：
 
 1. **主清單保持分數混合**：精確（freq）＋前綴補全（freq/2）＋聲母模糊（freq/8）＋尾音模糊（freq/8）＋模糊前綴（freq/16）＋尾部變體＋雙換＋混合切分＋逐音節糾正（見下），全部進同一 scored map 按分數排。這保住 si→是 #1、保住全部 floor 救援、保住全部鼻音測試、保住 `fuzzyTail*`、`correction*`、`initials*` 測試不動。**不加精確層 freq 門檻**：分數混合本來就把鬼字（zhun 的 窀 41／衠 10／屯 1／𬘯 1）壓到 #17 之後（聲母模糊詞 總／宗／尊／縱／蹤 分數都比它們高），不需要過濾。
-2. **尾音模糊分數上限（取代分層）**：整鍵變體裡「每個變了的音節都只變了韻母、聲母不變」（an~ang、en~eng、in~ing、un~ong）的稱為 FINAL_ONLY；它的精確匹配分數取 `min(freq/8, 第二高精確詞頻)`——第二高精確詞頻即本 pass 精確迴圈裡第二高的 freq（精確詞少於 2 個時取最高、0 個時不設上限）。zhun→中 由此解決：精確 zhun 詞是 准 805,527、諄 3,505、肫 178……第二高＝3,505，中（7,680,869／8＝960,346）被壓到 3,505，與諄並列約 #10，不在前 3；准仍 #1、尊（zun，聲母變，不設上限）仍在主清單前 10。鼻音測試全在上限之下不動：龍（344,588＜倫 ~800k）、論（~187k＜隆）、用（~375k＜運 ~1.5M）、光（~187k＜觀 ~1M）、將（~250k＜件 ~2M）。聲母變體（si→是）永不設上限。分類用字串比對（拆聲母／韻母逐音節比），不需改引擎；雙變（zhun→zong：聲母＋韻母都變）視為聲母變體，不設上限。
-3. **完整音節前綴補全救援**（fan→方）：floor 之前、taken 建好後，掃描第 11–20 名：找「來自前綴補全迴圈、freq ≥ 300,000」的詞，取頻率最高的一個，移到第 9 名（index 8）。實測：方 347,176 是 fan 唯一符合的（番 223,306 是精確詞不算補全、未達門檻），移後 floor 再把 杭 救到第 10 名，兩測試都過。門檻 300,000 約為詞頻前 1500 詞；Probe110c 會驗證沒有別的輸入被誤觸。
+2. **尾音模糊分數上限（取代分層）**：整鍵變體裡「每個變了的音節都只變了韻母、聲母不變」（an~ang、en~eng、in~ing、un~ong）的稱為 FINAL_ONLY；它的精確匹配分數取 `min(freq/8, 第二高精確詞頻)`——第二高精確詞頻即本 pass 精確迴圈裡第二高的 freq（精確詞少於 2 個時取最高、0 個時不設上限）。zhun→中 由此解決：精確 zhun 詞是 准 805,527、諄 3,505、肫 178……第二高＝3,505，中（7,680,869／8＝960,346）被壓到約 3,503，約 #10，不在前 3；准仍 #1、尊（zun，聲母變，不設上限）仍在主清單前 10。**上限必須是平滑的，不是平的**：高於上限的詞分數為 `上限×freq/(freq+上限)`（略低於上限、族內仍按詞頻排）——平上限會把整族（gun 的 公／工／功／攻、run 的 龍／容／榮、zhun 的 中／種／重）壓成同分，HashMap 排序任意打散，實測 gun／run 大洗牌。鼻音測試全在上限之下不動：龍（344,588＜倫 ~800k）、論（~187k＜隆）、用（~375k＜運 ~1.5M）、光（~187k＜觀 ~1M）、將（~250k＜件 ~2M）。聲母變體（si→是）永不設上限。分類用字串比對（拆聲母／韻母逐音節比），不需改引擎；雙變（zhun→zong：聲母＋韻母都變）視為聲母變體，不設上限。**同分時按詞頻排**：taken 排序加 `thenByDescending freq`，殘留同分不再由 HashMap 任意決定。
+3. **完整音節前綴補全救援**（fan→方）：floor 之前、taken 建好後，掃描第 13–20 名：找「來自前綴補全迴圈、freq ≥ 300,000」的詞，取頻率最高的一個，移到第 9 名（index 8）。實測：方 347,176 是 fan 唯一符合的（番 223,306 是精確詞不算補全、未達門檻；防 406,226 在第 12 名，窗口從 13 名起把它排除——11–12 名按 floor 的規矩留在詞頻順序裡，zha 的 掌、zhe 的 證因此不動），移後 floor 再把 杭 救到第 10 名，兩測試都過。門檻 300,000 約為詞頻前 1500 詞；Probe110c 會驗證沒有別的輸入被誤觸（sha 的 尚、yan 的 揚同為深埋高頻補全，被救援到第 9 名是設計內的行為）。
 4. **floor 救援原樣保留**（只看 taken）：沙／蜡／杭／司／亨救援不變。順序固定：補全救援（→#9）先、floor（→#10）後。
 
 重做其餘部分：
 
-5. 混合切分列舉（取代 initials DFS）：新引擎函數 `mixedSegmentations(raw)`（ChineseEngine 介面預設空清單、PinyinEngine 實作；Segment(key, isInitial)）：把輸入切成若干段，每段是「完整音節」或「單個首字母」（首字母可出現在任何位置：全拼＋首字母、首字母＋全拼、首字母＋首字母、全拼＋全拼、三字以上混搭）；去 apostrophe 後 DFS 列舉，上限 64 種，按「完整音節多、段數少」排序。每種切分做 DFS 展開（首字母段展開為所有以該字母開頭的音節，`syllablesStartingWith`），每層用 `dict.hasPrefix` 剪枝；展開鍵一律用 `dict.prefix(expandedKey, INITIALS_PER_KEY)`（末段 Full 時 prefix==exact；末段 Initial 時 prefix 才能命中補全，如 nha→你好）。沿用現有 initials 閘門（exact／variants／fullPrefix／scored 全空＋模糊開啟＋字母 2..4）與限制（INITIALS_MIN_FREQ 100,000、INITIALS_LIMIT 8、首字 1.6 加權、commonSingleChars 前 5）。
-6. 容錯：逐音節一處錯——新引擎函數 `PinyinEngine.correctSyllable(syllable, strength)`（包住 correctChunk＋新增「插入一字母」——現有 correctRaw／correctChunk 沒有插入，zhonguo 缺 g 糾不出來）：換（QWERTY 鄰鍵，STRONG 再加上下行）→ 換位 → 刪 → 插，順序如此，每音節上限 ~16 個變體；只在全長 pass、每音節都糾（完整音節與未完成尾音節都算——「uo」→「guo」這類缺字母的尾音節必須糾，否則 zhonguo 修不了）；correction＝OFF 時跳過。命中詞以 freq/16 進 scored（低於模糊 /8）。**只在多音節輸入（syl.size ≥ 2）時跑**：單音節輸入（zao→zai 會把 在 衝進前 10、擠掉 躁）與單字母的精心分層已有 correctRaw／tier-B 覆蓋，不許逐音節糾正插手。整串 correctRaw 兜底保留不動。
-7. 永不為空：第 4 層——computeCandidates 結束前（correction 區塊之後、return 之前），result 仍空且 syl 非空時：加原字母本身（`Candidate(engine.rawText(raw), syl.size)`）＋首字母最佳單字至多 3 個（commonSingleChars）＋最長可轉換前綴的部分候選。syl 為空仍回空清單（無輸入時顯示工具列）。**只在模糊開啟時跑**：模糊關掉時用戶要的是嚴格匹配，`initialsOffWhenFuzzyOff`（nh 模糊關 → 空）必須繼續通過。
+5. 混合切分列舉（取代 initials DFS）：新引擎函數 `mixedSegmentations(raw)`（ChineseEngine 介面預設空清單、PinyinEngine 實作；Segment(key, isInitial)）：把輸入切成若干段，每段是「完整音節」或「單個首字母」（首字母可出現在任何位置：全拼＋首字母、首字母＋全拼、首字母＋首字母、全拼＋全拼、三字以上混搭）；去 apostrophe 後 DFS 列舉，上限 64 種，按「完整音節多、段數少」排序。每種切分做 DFS 展開（首字母段展開為所有以該字母開頭的音節，`syllablesStartingWith`），每層用 `dict.hasPrefix` 剪枝；展開鍵一律用 `dict.prefix(expandedKey, INITIALS_PER_KEY)`（末段 Full 時 prefix==exact；末段 Initial 時 prefix 才能命中補全，如 nha→你好）。**閘門已修（v1.0.20 實作中定罪）**：舊閘門用 DP 切分後的字母數（"jtian" 被切成 [ji, tian]＝6 字母＞4 上限，混合路徑根本不跑），改為原始輸入長度 2..8（`INITIALS_MAX_RAW_LETTERS = 8`，舊 `INITIALS_MAX_LETTERS = 4` 已刪）且「有切分是 2–4 段且含首字母」；其餘沿用現有條件（exact／variants／fullPrefix／scored 全空＋模糊開啟）。限制：INITIALS_MIN_FREQ 100,000、**INITIALS_LIMIT 10（原 8：谢谢在 "xx" 排第 9，僅比學習低 0.3%，被上限卡掉；候選條上限 40，多兩詞無成本）**、首字 1.6 加權、commonSingleChars 前 5。
+6. 容錯：逐音節一處錯——新引擎函數 `PinyinEngine.correctSyllable(syllable, strength)`（包住 correctChunk＋新增「插入一字母」）：換（QWERTY 鄰鍵，STRONG 再加上下行）→ 換位 → 刪 → 插，順序如此，每音節上限 ~16 個變體；只在全長 pass、每音節都糾（完整音節與未完成尾音節都算——「uo」→「guo」這類缺字母的尾音節必須糾，否則 zhonguo 修不了）；correction＝OFF 時跳過。命中詞以 freq/16 進 scored（低於模糊 /8）。**只在多音節輸入（syl.size ≥ 2）時跑**：單音節輸入（zao→zai 會把 在 衝進前 10、擠掉 躁）與單字母的精心分層已有 correctRaw／tier-B 覆蓋，不許逐音節糾正插手。整串 correctRaw 兜底保留不動。**correctChunk／correctRaw 也新增插入（不分強弱）**：correctRaw 原本沒有插入，zhonguo 缺 g 永遠糾不出來；插入是新操作、非 STRONG 專屬，上限 8→16（correctChunk 與 correctRaw 皆然，免得代換把名額佔滿）；**換位／刪除維持 STRONG 專屬**（STANDARD 只有同行鄰鍵代換，`correctionStandardNiahoNoCorrection` 與 `correctionShijieeToShijier` 把這條邊界釘死了）。**每音節用用戶實際打的拼法糾，不只用字典鍵**：切分器會把別名正規化（"uo"→"wo"），而打錯藏在別名後面——"zhonguo" 讀成 [zhong, wo] 後，"wo" 一處錯永遠變不成 "guo"（要改 w→g 再插 u，兩處），但用戶打的 "uo" 插個 'g' 就是 "guo"。新引擎函數 `spellings(key)`（介面預設 [key]；PinyinEngine 反查 ALIASES，如 wo→[wo, uo]、wen→[wen, uen, un]）列出該字典鍵的全部可能拼法，逐音節糾正逐一試；修正後的音節以 `dictKey(alt)` 正規化後再組鍵查字典。
+7. 永不為空：第 4 層——computeCandidates 結束前（correction 區塊之後、return 之前），result 仍空且 syl 非空時：加原字母本身（`Candidate(engine.rawText(raw), syl.size)`，經 `applyCase` 保住大小寫）＋首字母最佳單字至多 3 個（commonSingleChars）。syl 為空仍回空清單（無輸入時顯示工具列）。**只在模糊開啟時跑**：模糊關掉時用戶要的是嚴格匹配，`initialsOffWhenFuzzyOff`（nh 模糊關 → 空）必須繼續通過。（最長可轉換前綴的部分候選不需另寫：若有部分能轉換，result 本來就不會是空的。）
 8. fan→方／zhun→中在本重做內解決，不寫「不動」：fan→方靠第 3 條救援（方進前 10）；zhun→中靠第 2 條分層（中不在前 3）。
 9. 現成引擎評估（用戶問）：rime／librime 與 Fcitx5 libime 皆 C++、須 NDK 接入，以週計、包體大增，不是隨手可換；現有字典已是 rime-ice 好字典，弱的是自家匹配邏輯——先重做 Kotlin 匹配器。實作中若找到可直接用的 JVM／Kotlin 拼音解碼器且授權合規可評估，但不許停下等它。
 
@@ -1706,19 +1706,34 @@
 - `fun isSyllable(key: String): Boolean`（介面預設 false；PinyinEngine 以 SYLLABLES 實作）——供 composer 判斷「完整音節」。
 - `fun mixedSegmentations(raw: String): List<List<Segment>>`（介面預設 emptyList；PinyinEngine 實作；`data class Segment(val key: String, val isInitial: Boolean)` 放 ChineseEngine.kt）。
 - `fun correctSyllable(syllable: String, strength: CorrectionStrength): List<String>`（PinyinEngine companion 公開；correctChunk 保持 private）。
+- `fun spellings(key: String): List<String>`（介面預設 [key]；PinyinEngine 反查 ALIASES）——供逐音節糾正試用戶實際打的拼法。
+
+糾正插入位置（v1.0.20 實作中定罪兩次，皆已修）：
+
+- **tier 取 max**：舊邏輯 `result.indexOfFirst { it.syllables < syl.size }`——"zhonguo" 的 DP 只有 1 段（syl.size=1，後來實測是 [zhong, wo] 2 段，但舊邏輯的問題一樣），閾值 <1 什麼都匹配不到，中国掉到隊尾。改為 `tier = maxOf(syl.size, correctedResults.maxOf { it.syllables })` 再取第一個 `< tier` 的位置。
+- **比較用字元數，不用 Candidate.syllables**：`syllables` 欄位是「消耗了幾個 DP 音節」，不是詞本身的音節數——首字母路徑的詞會被低估（謝謝消耗 1 個 DP 音節 "xxie" 但本身是兩字詞），tier 修正後會把 "xixie" 糾正插到謝謝前面、把 IF 目標詞全擠到隊尾（CatProbe 142→134 的回歸）。改為用詞的字元數（一個中文字＝一個音節，`codePointCount`）比：謝謝 2 字不小於 tier 2，糾正排它後面；哄我 2 字不小於 tier 2，中国排它後面、單字詞前面。
+- **整鍵檢查試過又撤掉（勿再試）**：曾想在 `exactlyConvertible` 加「整鍵須有精確匹配或前綴延續」，讓 [zhong, wo] 判成不可轉換、整串糾正跑起來。實測立刻炸掉三個測試：我爱中国根本不在主字典裡（raw bytes 搜不到），"woaizhongguo" 這種由短詞拼成的真詞組（我爱＋中国）整鍵無匹配，被判成打錯，"eoaizhongguo" 垃圾糾正衝到首位、commitBest 串出「饿爱啊过」。教訓：per-syllable 覆蓋才是正確的閘門，整鍵是不是詞不能決定要不要糾正；zhonguo 的正解是上面那條「拼法」路子，不是整鍵檢查。
 
 效能護欄：切分列舉上限 64 種；每鍵 dict 查詢沿用現有限制（prefix 40、variant 8、scanLimit 30000）；單元測試整套（含新類別探針）須在 CI 合理時間內跑完（現有測試任務已在 CI 跑，新增不得使其超時；本地先量一次）。
 
 測試（ChineseComposerTest.kt 新增，類別探針，不只例子）：
 
 - 混合切分：取 20 個常用兩字詞，FF／FI／IF／II 四種組合全測（nhao→你好必在前 10；nih／nihao／nh 行為不退化）。
-- 三字以上混搭：如 nhx→你好想（首＋首＋全）、nxh 類組合至少 5 組。
-- 容錯：10 個常用詞 × 每一位置各打錯一字母（鄰鍵換字、刪一字母、換位），候選框非空且目標詞在前 10。
-- 前後鼻音全套：an／ang、en／eng、in／ing、un／ong 正反向全測（沿用現有 nasal 測試再擴）。
-- 永不為空：亂串（zxqw、qqq、nihap 等）候選條非空（顯示原字母／單字／部分候選）；注意：現有 `initialsGibberishStaysEmpty` 與 `woaizhonggupAddsNothing` 預期「空／無新增」——兜底層下改寫為「無字典詞、但顯示原字母」，不是刪測試了事。
-- fan→方進前 10；zhun→中不在前 3（精確層 準在前、尊在前 10）；Probe110c 50 輸入重跑：每處變動逐項人工核對、只接受「變好或不變」的變動，變壞的一律修到不變壞；核心測試 105／105 全過。
-- 排序穩定：同一輸入連敲（n→ni→nih→niha→nihao）前 3 名不洗牌。
-- **必須改寫的測試**（設計卡批准）：`fuzzyExactFloorMinScoreZhunKeepsZun`（舊預期 中 #1 且 尊恰好 #10——新預期：准 #1、中不在前 3、尊在前 10、噂不在前 10）、`correctionWoaizhonggupAddsNothing`（逐音節糾正把「gup」→「guo」的 我爱中国 送進主清單首位、hint 仍為 null——舊預期「我爱首位、無新增」是整串糾正時代的寫法，新行為是逐音節糾正的正當結果，不是回歸）。其餘 floor／tail／correction／initials／nasal 測試預期不動——任何一處動了先停下核對是不是設計要的。特別盯：`initialsOffWhenFuzzyOff`（模糊關時永不為空不許跑）、`fuzzyTailLaGivesRanRangFloorKeepsNa`（然／让／纳前 10）、`nasalUnOng*` 與 `nasalAnAngAlreadyCovered`（尾音模糊詞仍在前 10／前 15）、`fuzzyExactFloorLeavesNearMissAlone`（躁 #10）。
+- 三字以上混搭：字典裡真有的三字／四字詞，首字母組合至少 10 組（zgr→中国人、zmb→怎么办、mgx→没关系、dbq→对不起、bzd→不知道、xxn→谢谢你、wsm→为什么、bjd→北京的、qkl→巧克力、wbzd→我不知道）。"nhx"（你好想）／"nxh"（你想好）／"zhgg"（中国国）不在字典裡，不測。
+- 容錯：STANDARD 下鄰鍵換字與缺字母（插入）打錯，目標詞在前 10（nihap→你好、womem→我们、zhonguo→中国、zhonggup→中国、xianzao→现在、keyu→可以、shihuo→时候、niha→你好）；STRONG 下換位打錯目標詞在前 10（shenem→什么、xiexei→谢谢、jintina→今天、mingtina→明天、zheynag→这样、meiyuo→没有、niaho→你好），STANDARD 下只斷言條不空。
+- 前後鼻音全套：an／ang、en／eng、in／ing、un／ong 正反向全測（沿用現有 nasal 測試再擴），含裸母音 in→因、ing→应、un→问、ong→翁。
+- 永不為空：亂串（zxqw、qqq、nihap 等）候選條非空（顯示原字母／單字）；注意：現有 `initialsGibberishStaysEmpty` 預期「空」——兜底層下改寫為「無字典詞、但顯示原字母」，不是刪測試了事；`correctionWoaizhonggupAddsNothing` 預期不動（見下）。
+- fan→方進前 10；zhun→中不在前 3（精確層 準在前、尊在前 10）；Probe110c 50 輸入重跑：每處變動逐項人工核對、只接受「變好或不變」的變動，變壞的一律修到不變壞；核心測試 113／113 全過（105 舊例＋8 類別測試）。
+- 排序穩定：同一輸入連敲（n→ni→nih→niha→nihao），目標詞（你好）排名單調改善、不掉出前 10。（舊寫法「前 3 名不洗牌」字面不可能：每敲一鍵候選類型就變，單字→音節詞→兩字詞；實測 nih #4 → niha #2 → nihao #1，符合單調改善。）
+- **必須改寫的測試**（設計卡批准）：`fuzzyExactFloorMinScoreZhunKeepsZun`（舊預期 中 #1 且 尊恰好 #10——新預期：准 #1、中不在前 3、尊在前 10、噂不在前 10）、`initialsGibberishStaysEmpty`（永不為空兜底下改寫為「無字典詞、但顯示原字母」）。**`correctionWoaizhonggupAddsNothing` 不改寫**：曾誤寫成「逐音節糾正把我爱中国送進首位」，實測我爱中国根本不在主字典裡，且修正後鍵仍留尾音 "p"（"wo ai zhong guo p"），查不到精確匹配——原預期「我爱首位、hint null」就是正確行為，改寫已撤回。其餘 floor／tail／correction／initials／nasal 測試預期不動——任何一處動了先停下核對是不是設計要的。特別盯：`initialsOffWhenFuzzyOff`（模糊關時永不為空不許跑）、`fuzzyTailLaGivesRanRangFloorKeepsNa`（然／让／纳前 10）、`nasalUnOng*` 與 `nasalAnAngAlreadyCovered`（尾音模糊詞仍在前 10／前 15）、`fuzzyExactFloorLeavesNearMissAlone`（躁 #10）。
+
+已知限制（設計內的行為，不當 bug 修）：
+
+- 單音節讀法勝出：輸入本身就是有效單音節時，主路徑已有匹配，混合路徑的閘門擋住——"shou"（時候 IF）、"sh"（時候 II）、"wan"（我爱你）皆屬此類，用戶打 "shih" 可得時候。
+- 換位打錯 STANDARD 不糾：換位／刪除是 STRONG 專屬（`correctionStandardNiahoNoCorrection` 釘死），STANDARD 下候選條不空（兜底保證），但目標詞不一定出現；STRONG 才糾得出來。
+- 非鄰鍵代換超出範圍："zhonggoo"（'o' 代 'u'，QWERTY 上隔一個 'i'）correctChunk 糾不出來；鄰鍵形 "zhonggup"（'o'→'p'）已通過。
+- 字典裡沒有的詞出不來："nhx"（你好想）／"nxh"（你想好）／"zhgg"（中国国）經頻率探針核實根本不存在，改用字典裡真有的三字詞測。
+- 裸母音：SYLLABLES 已加 19 個裸母音（ia／ian／iang／iao／ie／in／ing／iong／iu／ua／uai／uan／uang／ue／uen／ui／un／uo／ong，ALIASES 映射到字典鍵）；單字母 "i"／"u"／"v" 不加（仍走單字母 tier，本來就無 tier-B）。
 
 ## v1.0.20-6. 第九件：工具欄瘦身（照 Gboard）
 
