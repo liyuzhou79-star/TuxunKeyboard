@@ -12,5 +12,30 @@
          key-press popup. Single source: the key feedback drawable references this dimen,
          no dp radius is written in the drawable. Value matches M3eShapes.medium (12dp). -->
     <dimen name="key_preview_corner_radius">12dp</dimen>
+    <!-- 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-14): M3E shape tokens for the rest of the
+         keyboard body. Values identical to v1.0.7; drawables reference these, no dp
+         radius is written in UI code any more. Nearest M3E token per value: extraSmall
+         4dp / small 8dp / medium 12dp / large 16dp / extraLarge 28dp. Values that match
+         no token are kept exact (look preserved) and say so, not forced onto a token. -->
+    <!-- lxx popup keys + pressed/normal border keys; between extraSmall 4dp and small 8dp, kept at 5dp. -->
+    <dimen name="popup_key_corner_radius">5dp</dimen>
+    <!-- Rounded popup keys + pressed/normal border keys; between small 8dp and medium 12dp, kept at 10dp. -->
+    <dimen name="popup_key_corner_radius_rounded">10dp</dimen>
+    <!-- Spacebar long bar; kept at 5dp like the lxx popup keys. -->
+    <dimen name="spacebar_corner_radius">5dp</dimen>
+    <!-- Functional keys: pill / fully rounded, M3E shapes.full equivalent. -->
+    <dimen name="functional_key_corner_radius_full">500dp</dimen>
+    <!-- lxx popup panel top = M3E shapes.small. -->
+    <dimen name="popup_panel_corner_radius_top">8dp</dimen>
+    <!-- lxx popup panel bottom; no M3E token is 5dp, kept. -->
+    <dimen name="popup_panel_corner_radius_bottom">5dp</dimen>
+    <!-- Rounded popup panel top; nearest M3E token is medium 12dp, kept at 13dp. -->
+    <dimen name="popup_panel_rounded_corner_radius_top">13dp</dimen>
+    <!-- Rounded popup panel bottom; nearest M3E token is medium 12dp, kept at 10dp. -->
+    <dimen name="popup_panel_rounded_corner_radius_bottom">10dp</dimen>
+    <!-- Clipboard suggestion chip; nearest M3E token is extraLarge 28dp, kept at 32dp. -->
+    <dimen name="clipboard_suggestion_corner_radius">32dp</dimen>
+    <!-- More-suggestions divider + toast: fully rounded ends, kept at 24dp. -->
+    <dimen name="pill_corner_radius">24dp</dimen>
     <dimen name="settings_screen_icon_inset">16dp</dimen>
 </resources>

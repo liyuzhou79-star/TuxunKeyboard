@@ -71,7 +71,7 @@
             android:layout_width="16dp"
             android:layout_height="16dp"
             android:src="@drawable/btn_keyboard_key_action_normal_lxx_base"
-            android:tint="#a00000"
+            android:tint="@color/background_gathering_indicator"
             android:layout_gravity="top"
             />
     </helium314.keyboard.latin.KeyboardWrapperView>

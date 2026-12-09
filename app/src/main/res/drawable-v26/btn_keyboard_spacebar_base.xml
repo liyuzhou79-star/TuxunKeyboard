@@ -3,6 +3,6 @@
     android:insetTop="25%p" android:insetBottom="25%p">
     <shape android:shape="rectangle">
         <solid android:color="@color/key_background_lxx_base" />
-        <corners android:radius="5dp" />
+        <corners android:radius="@dimen/spacebar_corner_radius" />
     </shape>
 </inset>
