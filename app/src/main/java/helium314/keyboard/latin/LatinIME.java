@@ -406,6 +406,9 @@ public class LatinIME extends InputMethodService implements
         public void onStartInput(final EditorInfo editorInfo, final boolean restarting) {
             if (hasMessages(MSG_PENDING_IMS_CALLBACK)) {
                 // Typically this is the second onStartInput after orientation changed.
+                // v1.0.8-16: log it — while the pending window is open, this start is
+                // deferred, and if it is never executed the re-show loses its input.
+                Log.i(TAG, "onStartInput deferred, pending IMS callback");
                 mHasPendingStartInput = true;
             } else {
                 if (mIsOrientationChanging && restarting) {
@@ -425,6 +428,9 @@ public class LatinIME extends InputMethodService implements
             if (hasMessages(MSG_PENDING_IMS_CALLBACK)
                     && KeyboardId.Companion.equivalentEditorInfoForKeyboard(editorInfo, mAppliedEditorInfo)) {
                 // Typically this is the second onStartInputView after orientation changed.
+                // v1.0.8-16: log it — this branch skips onStartInputViewInternal, so if it
+                // fires outside a rotation the keyboard comes up with stale state.
+                Log.i(TAG, "onStartInputView skipped, pending IMS callback, same editor");
                 resetPendingImsCallback();
             } else {
                 if (mPendingSuccessiveImsCallback) {
@@ -433,6 +439,9 @@ public class LatinIME extends InputMethodService implements
                     resetPendingImsCallback();
                     sendMessageDelayed(obtainMessage(MSG_PENDING_IMS_CALLBACK),
                             PENDING_IMS_CALLBACK_DURATION_MILLIS);
+                    // v1.0.8-16: log it — while this 800ms window is open, finish/start
+                    // callbacks are deferred, which is the only path that can swallow a re-show.
+                    Log.i(TAG, "pending IMS callback window opened (800ms)");
                 }
                 final LatinIME latinIme = getOwnerInstance();
                 if (latinIme != null) {
@@ -447,6 +456,9 @@ public class LatinIME extends InputMethodService implements
         public void onFinishInputView(final boolean finishingInput) {
             if (hasMessages(MSG_PENDING_IMS_CALLBACK)) {
                 // Typically this is the first onFinishInputView after orientation changed.
+                // v1.0.8-16: log it — a deferred finish leaves mAppliedEditorInfo set,
+                // which is what lets the next onStartInputView take the skip branch above.
+                Log.i(TAG, "onFinishInputView deferred, pending IMS callback");
                 mHasPendingFinishInputView = true;
             } else {
                 final LatinIME latinIme = getOwnerInstance();
@@ -463,6 +475,8 @@ public class LatinIME extends InputMethodService implements
         public void onFinishInput() {
             if (hasMessages(MSG_PENDING_IMS_CALLBACK)) {
                 // Typically this is the first onFinishInput after orientation changed.
+                // v1.0.8-16: log it, see onFinishInputView above.
+                Log.i(TAG, "onFinishInput deferred, pending IMS callback");
                 mHasPendingFinishInput = true;
             } else {
                 final LatinIME latinIme = getOwnerInstance();
@@ -880,6 +894,9 @@ public class LatinIME extends InputMethodService implements
 
         // In landscape mode, this method gets called without the input view being created.
         if (mainKeyboardView == null) {
+            // v1.0.8-16: log it — in portrait this must never happen, and it would
+            // leave the keyboard invisible after a re-show.
+            Log.i(TAG, "onStartInputViewInternal: mainKeyboardView is null, returning");
             return;
         }
 
@@ -988,6 +1005,7 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onWindowShown() {
         super.onWindowShown();
+        Log.i(TAG, "onWindowShown");
         if (isInputViewShown()) {
             mKeyboardSwitcher.onWindowShown();
             setNavigationBarColor();
@@ -1183,10 +1201,16 @@ public class LatinIME extends InputMethodService implements
 
     @Override
     public boolean onShowInputRequested(int flags, boolean configChange) {
+        // v1.0.8-16: log every show request and its result — this is the first place
+        // a re-show can fail (e.g. if the app never asks us to show again after hiding).
         if (isImeSuppressedByHardwareKeyboard()) {
+            Log.i(TAG, "onShowInputRequested: suppressed by hardware keyboard");
             return true;
         }
-        return super.onShowInputRequested(flags, configChange);
+        final boolean result = super.onShowInputRequested(flags, configChange);
+        Log.i(TAG, "onShowInputRequested: flags=" + flags + " configChange=" + configChange
+                + " result=" + result + " shown=" + isInputViewShown());
+        return result;
     }
 
     @Override
