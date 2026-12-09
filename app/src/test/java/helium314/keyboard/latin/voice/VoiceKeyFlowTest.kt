@@ -181,15 +181,18 @@ class VoiceKeyFlowTest {
     }
 
     @Test fun voicePermissionActivityHasOwnTaskAffinity() {
-        // v1.0.25-6: an empty affinity keeps the permission activity out
-        // of the app's task, so a mic tap can never drag SettingsActivity
-        // (and its ButtonGroup) to the front again.
+        // v1.0.25-6: a named affinity of its own keeps the permission
+        // activity out of the app's task, so a mic tap can never drag
+        // SettingsActivity (and its ButtonGroup) to the front again.
+        // (An empty string was tried first, but PackageManager reads it
+        // back as null, so it can neither be asserted nor trusted to
+        // take effect on a real device.)
         val ctx = ApplicationProvider.getApplicationContext<Context>()
         val info = ctx.packageManager.getActivityInfo(
             ComponentName(ctx, VoicePermissionActivity::class.java),
             0,
         )
-        assertEquals("", info.taskAffinity)
+        assertEquals("com.tuxun.keyboard.voice", info.taskAffinity)
     }
 
     @Test fun noUsableModelWithoutInstalledFiles() {

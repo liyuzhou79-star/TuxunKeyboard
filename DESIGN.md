@@ -2000,14 +2000,14 @@
 ### 修法（四件，不拆）
 
 - 1. 共用防崩包法（新檔 settings/ButtonGroupSafe.kt）：`NarrowSafeRow`——外層 `fillMaxWidth`＋`horizontalScroll`，組內 minWidth=0、maxWidth=Infinity，量測策略永遠走「全部放得下」分支，溢出分支不再跑；另附 `coerceMinWidth()`（量測前把 minWidth 壓到 ≤ maxWidth），雙重防護。三處呼叫點全換成它（外觀風格 ButtonGroup、外觀主題模式、糾正強度），官方 M3E 組件不動、樣式不動；窄到放不下時可橫滑，不藏選項。
-- 2. `VoicePermissionActivity` 加 `android:taskAffinity=""`：NEW_TASK 永遠開自己的新任務，不再把設定任務帶到前台；它一關就回到輸入法，不再閃設定頁、不再重組外觀頁。
+- 2. `VoicePermissionActivity` 加 `android:taskAffinity="com.tuxun.keyboard.voice"`：NEW_TASK 永遠開自己的新任務，不再把設定任務帶到前台；它一關就回到輸入法，不再閃設定頁、不再重組外觀頁。（2026-12-09 單測補註：最初寫的是空字串 `""`，但 PackageManager／Robolectric 讀回來是 null——空字串沒法被測試讀到，也沒法證明它在真機上真的生效，框架很可能把它當成沒設；所以改成具名獨立 affinity，一樣是自己的任務、不劫持設定任務，且合併後可讀、可測、行為明確。）
 - 3. 語音模型頁加麥克風權限列（VoiceModelScreen）：顯示已授權／未授權，未授權點按直接在設定裡要權限（`rememberLauncherForActivityResult`）。授好一次，麥克風鍵就不再經過 Activity／對話框。
 - 4. 語音接線不動大結構（先錄後建引擎、錄音列在輸入法窗口、pendingText 兜底都在）；只加測試縫（見下），生產行為一行不改。
 
 ### 測試（CI 要跑的）
 
 - ButtonGroupCrashTest（Robolectric＋Compose）：真外觀風格設定內容，360dp 手機寬（未修必崩：剩餘空間＜minWidth）＋95dp 極窄寬（未修：0 顆放得下、4 個標籤全消失），斷言不崩且 4 個風格標籤都在；另有純 JVM 的 Constraints.copy 復現（minWidth 900／maxWidth 95 拋錯）＋coerce 不拋錯。
-- VoiceKeyFlowTest（Robolectric，沿用 InputTest 支架）：種好內置模型檔（精確大小）＋授好權限＋假音訊／假辨識，點麥克風鍵 → 斷言錄音列出現、走到辨識回調、文字「你好」進輸入框、再點一次還能錄（狀態回 IDLE）；另釘拒絕權限（不崩、回 IDLE、可再點）與 manifest taskAffinity=""。
+- VoiceKeyFlowTest（Robolectric，沿用 InputTest 支架）：種好內置模型檔（精確大小）＋授好權限＋假音訊／假辨識，點麥克風鍵 → 斷言錄音列出現、走到辨識回調、文字「你好」進輸入框、再點一次還能錄（狀態回 IDLE）；另釘拒絕權限（不崩、回 IDLE、可再點）與 manifest taskAffinity="com.tuxun.keyboard.voice"。
 - 真機驗收（等他回話，不許代他驗）：點麥克風鍵 → 鍵盤保持彈著 → 錄音列出現 → 說話 → 文字進輸入框；進外觀頁不閃退；去設定→語音模型頁點「允許」授權後再點麥克風鍵不再彈對話框。
 
 ### 驗收清單

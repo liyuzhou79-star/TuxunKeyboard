@@ -109,20 +109,23 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
         <!-- 鯨魚鍵盤 v1.0.1: transparent activity that asks for the microphone
              permission for the offline voice input (an IME service cannot show the
              runtime permission dialog itself). Shows nothing of its own. -->
-        <!-- 鯨魚鍵盤 v1.0.25-6: taskAffinity="" — this activity is launched
+        <!-- 鯨魚鍵盤 v1.0.25-6: taskAffinity="com.tuxun.keyboard.voice" — this activity is launched
              with FLAG_ACTIVITY_NEW_TASK from the IME. With the default
              (app) affinity, that reuses the app's existing task and brings
              SettingsActivity (whatever screen it was left on) to the front:
              the keyboard drops, the settings recompose, and on the
              Appearance screen the ButtonGroup crash killed the process
              before the permission result ever came back — so voice input
-             could never start. An empty affinity gives the activity a task
-             of its own; when it finishes, the user is back at the keyboard. -->
+             could never start. A named affinity of its own gives the
+             activity a task of its own; when it finishes, the user is
+             back at the keyboard. (An empty string was tried first, but
+             PackageManager reads it back as null — untestable, and the
+             framework likely treats it as unset — so it is a real name.) -->
         <activity android:name="helium314.keyboard.latin.voice.VoicePermissionActivity"
             android:theme="@android:style/Theme.Translucent.NoTitleBar"
             android:excludeFromRecents="true"
             android:noHistory="true"
-            android:taskAffinity=""
+            android:taskAffinity="com.tuxun.keyboard.voice"
             android:exported="false" />
 
         <!-- Broadcast receivers -->
