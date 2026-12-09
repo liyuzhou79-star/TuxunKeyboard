@@ -437,6 +437,8 @@
     <string name="voice_model_delete">Delete</string>
     <string name="voice_model_delete_title">Delete this model?</string>
     <string name="voice_model_delete_message">The downloaded files will be removed. You can download them again later.</string>
+    <string name="voice_model_download_title">Download this model?</string>
+    <string name="voice_model_download_message">The download starts right away. The model is used automatically once it is ready.</string>
     <string name="voice_model_deleted">Model deleted</string>
     <string name="voice_model_switched">Voice model switched</string>
     <string name="voice_model_about_privacy">Recognition runs entirely on this phone; recordings are never uploaded. The internet permission is only used when you tap Download, and only to fetch model files.</string>

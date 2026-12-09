@@ -332,6 +332,8 @@
     <string name="voice_model_delete">删除</string>
     <string name="voice_model_delete_title">删除这个模型？</string>
     <string name="voice_model_delete_message">下载的模型文件会被删除，之后可以重新下载。</string>
+    <string name="voice_model_download_title">下载这个模型？</string>
+    <string name="voice_model_download_message">下载会立即开始，完成后会自动切换使用。</string>
     <string name="voice_model_deleted">模型已删除</string>
     <string name="voice_model_switched">语音模型已切换</string>
     <string name="voice_model_about_privacy">识别全程在本机进行，录音不上传。联网权限只在你点下载时使用，只用来下载模型文件。</string>
