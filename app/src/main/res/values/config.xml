@@ -58,8 +58,11 @@
     <fraction name="config_min_more_suggestions_width">90%</fraction>
     <dimen name="config_suggestion_min_width">44dp</dimen>
     <dimen name="config_suggestion_text_horizontal_padding">6dp</dimen>
-    <!-- 鯨魚鍵盤 v1.0.20-4: 候選詞字 18dp -> 24dp（肉眼明顯更大）；條高 40dp 不動，24sp 單行字高約 29dp 不截斷 -->
-    <dimen name="config_suggestion_text_size">24dp</dimen>
+    <!-- 鯨魚鍵盤 v1.0.20-4（修正）：config_suggestion_text_size 是中文候選列與拉丁候選條共用的
+         （SuggestionWord style 的 android:textSize 就是它），不能直接改 24dp，否則拉丁候選字也
+         跟著變大。此 dimen 保持 18dp 不動；中文候選列改用下面新增的專用 dimen 24dp。 -->
+    <dimen name="config_suggestion_text_size">18dp</dimen>
+    <dimen name="config_chinese_candidate_text_size">24dp</dimen>
     <dimen name="config_more_suggestions_hint_text_size">27dp</dimen>
 
     <!-- Gesture floating preview text parameters -->

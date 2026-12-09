@@ -29,7 +29,9 @@ import kotlin.math.ceil
 @SuppressLint("ViewConstructor")
 class ChineseCandidateView(context: Context, private val onPick: (Int) -> Unit) : LinearLayout(context) {
     private var words: List<String> = emptyList()
-    private val textSize = resources.getDimension(R.dimen.config_suggestion_text_size)
+    // 鯨魚鍵盤 v1.0.20-4: 中文候選字 18dp -> 24dp（專用 dimen；共用的 config_suggestion_text_size
+    // 保持 18dp，拉丁候選條不動）。條高 40dp 不變，24sp 單行字高約 29dp 不截斷。
+    private val textSize = resources.getDimension(R.dimen.config_chinese_candidate_text_size)
     private val cellPadding = (12 * resources.displayMetrics.density).toInt()
     private val paint = Paint().apply { textSize = this@ChineseCandidateView.textSize }
 
