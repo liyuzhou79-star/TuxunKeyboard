@@ -156,7 +156,11 @@ class ParaformerVoiceEngine private constructor(
                     tmp.delete()
                     assets.open("$ASSETS_MODEL_DIR/$name").use { input ->
                         tmp.outputStream().use { output ->
-                            val buffer = ByteArray(8192)
+                            // v1.0.9-opt: 64 KB chunks (same as the download
+                            // center) instead of 8 KB — ~8x fewer read/write
+                            // syscalls on the ~78 MB first-use copy; the
+                            // cancel check still runs after every chunk.
+                            val buffer = ByteArray(64 * 1024)
                             while (true) {
                                 val read = input.read(buffer)
                                 if (read <= 0) break

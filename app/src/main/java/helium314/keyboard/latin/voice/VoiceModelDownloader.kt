@@ -3,9 +3,14 @@ package helium314.keyboard.latin.voice
 
 import android.content.Context
 import helium314.keyboard.latin.utils.Log
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
@@ -65,6 +70,33 @@ object VoiceModelDownloader {
     // but two taps in the same frame can both pass it before the first
     // DOWNLOADING state publishes — the guard belongs here.
     private val runningIds = ConcurrentHashMap<String, Boolean>()
+
+    // v1.0.9-opt: downloads run on this application-owned scope, not on the
+    // settings screen's composition scope — leaving the VoiceModel screen
+    // (back press, or a rotation recreating the settings activity) used to
+    // cancel the screen's rememberCoroutineScope and kill a download in
+    // flight, which for the ~226 MB streaming Paraformer meant starting
+    // over from the .part resume point again and again. The scope lives as
+    // long as the app process; the screen observes [states] when it comes
+    // back, and cancel still works through [cancel]. Never cancelled.
+    private val downloadScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Starts [download] on the application-owned scope (see [downloadScope]).
+     * [onFinished] runs on the main thread afterwards with the result; the
+     * caller must guard any screen UI inside it — the screen may be gone by
+     * then (check that its composition scope is still active first).
+     */
+    fun launchDownload(
+        context: Context,
+        descriptor: VoiceModels.Descriptor,
+        onFinished: ((Boolean) -> Unit)? = null,
+    ) {
+        downloadScope.launch {
+            val ok = download(context.applicationContext, descriptor)
+            withContext(Dispatchers.Main) { onFinished?.invoke(ok) }
+        }
+    }
 
     fun stateFor(id: String): DownloadState = _states.value[id] ?: DownloadState()
 
