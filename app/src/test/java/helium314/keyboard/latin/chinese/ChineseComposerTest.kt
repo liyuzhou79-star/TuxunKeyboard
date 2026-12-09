@@ -990,4 +990,250 @@ class ChineseComposerTest {
         assertEquals("nihap → nihao", c.correctionHint)
         assertSame(first, c.candidates)
     }
+
+    // ---- v1.0.8-8 fuzzy pinyin: initials, nasals, single letters ----
+
+    @Test fun dictionaryHasPrefix() {
+        // v1.0.8-8.1: the existence probe the initials search prunes with.
+        // "qiao ke" is not a word, but 巧克力 starts with it — pruning must
+        // check prefix existence, not word existence.
+        assertTrue(pinyinDict.hasPrefix("ni h"))
+        assertTrue(pinyinDict.hasPrefix("qiao ke"))
+        assertTrue(pinyinDict.hasPrefix("ni hao m"))
+        assertTrue(pinyinDict.hasPrefix("ni"))
+        assertFalse(pinyinDict.hasPrefix("zg"))
+        assertFalse(pinyinDict.hasPrefix("xq"))
+        assertFalse(pinyinDict.hasPrefix("zz"))
+    }
+
+    @Test fun initialsNhGivesNihaoTop5() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nh")
+        val top5 = c.candidates.take(5).map { it.text }
+        assertTrue("你好" in top5, top5.toString())
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun initialsZgGivesZhongguoTop10() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("zg")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("中国" in top10, top10.toString())
+    }
+
+    @Test fun initialsSmGivesShenmeAndShangmianTop10() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("sm")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("什么" in top10, top10.toString())
+        assertTrue("上面" in top10, top10.toString())
+    }
+
+    @Test fun initialsBjWxTop() {
+        val bj = ChineseComposer(PinyinEngine(pinyinDict))
+        bj.typeAll("bj")
+        assertEquals("北京", bj.candidates.first().text)
+        val wx = ChineseComposer(PinyinEngine(pinyinDict))
+        wx.typeAll("wx")
+        assertEquals("微信", wx.candidates.first().text)
+    }
+
+    @Test fun initialsOtherCitiesTop10() {
+        // dx 大学 is first (the 1.6x first-character boost lifts it); gz/xm/wh
+        // sit at 5th/5th/8th — inside the top 10 either way.
+        val dx = ChineseComposer(PinyinEngine(pinyinDict))
+        dx.typeAll("dx")
+        assertEquals("大学", dx.candidates.first().text)
+        for ((input, word) in listOf("gz" to "广州", "xm" to "厦门", "wh" to "武汉")) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertTrue(word in c.candidates.take(10).map { it.text },
+                "$input top10=${c.candidates.take(10).map { it.text }}")
+        }
+    }
+
+    @Test fun initialsThreeLetters() {
+        // "qkl" -> 巧克力 is the pruning proof: "qiao ke" is not a word,
+        // so a word-existence prune would kill the branch before "li".
+        // Each of these has only one (or two) initials words above the 100k
+        // line, so the target word is first.
+        val bjd = ChineseComposer(PinyinEngine(pinyinDict))
+        bjd.typeAll("bjd")
+        assertEquals("北京的", bjd.candidates.first().text)
+        val zgr = ChineseComposer(PinyinEngine(pinyinDict))
+        zgr.typeAll("zgr")
+        assertEquals("中国人", zgr.candidates.first().text)
+        val wsm = ChineseComposer(PinyinEngine(pinyinDict))
+        wsm.typeAll("wsm")
+        assertEquals("为什么", wsm.candidates.first().text)
+        val qkl = ChineseComposer(PinyinEngine(pinyinDict))
+        qkl.typeAll("qkl")
+        assertEquals("巧克力", qkl.candidates.first().text)
+    }
+
+    @Test fun initialsGibberishStaysEmpty() {
+        // below the 100k frequency line, so no initials word qualifies:
+        // qqq tops out at 请求权 34170, zxw at 资讯网 59525, shg at 山海关 26600.
+        for (input in listOf("qqq", "zxw", "shg")) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertTrue(c.candidates.isEmpty(), "$input: ${c.candidates}")
+        }
+    }
+
+    @Test fun initialsGateLeavesValidInputAlone() {
+        // "zh" is a real prefix (这/中/只…): the initials path must not fire,
+        // so the top 10 stays single characters — no two-character initials
+        // word like 再会 may sneak in.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("zh")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue(top10.all { it.length == 1 }, top10.toString())
+        assertEquals("这", c.candidates.first().text)
+    }
+
+    @Test fun initialsOffWhenFuzzyOff() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyEnabled = false)
+        c.typeAll("nh")
+        assertTrue(c.candidates.isEmpty(), c.candidates.toString())
+    }
+
+    @Test fun nasalUnOngLunGivesLongTop10() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("lun")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("龙" in top10, top10.toString())
+        assertTrue("论" in top10, top10.toString())
+    }
+
+    @Test fun nasalUnOngDongGivesDun() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("dong")
+        assertTrue(c.candidates.any { it.text == "顿" }, c.candidates.take(15).toString())
+    }
+
+    @Test fun nasalUnOngYunGivesYongTop10() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("yun")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("用" in top10, top10.toString())
+    }
+
+    @Test fun nasalUnOngReverseLongGivesLun() {
+        // the other direction: "long" fuzzy "lun" -> 论
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("long")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("论" in top10, top10.toString())
+        assertEquals("龙", c.candidates.first().text)
+    }
+
+    @Test fun nasalAnAngAlreadyCovered() {
+        // ian/iang and uan/uang already ride on an/ang (their finals end in
+        // an/ang); these pins stop a future change from breaking them.
+        val guan = ChineseComposer(PinyinEngine(pinyinDict))
+        guan.typeAll("guan")
+        val guanTop10 = guan.candidates.take(10).map { it.text }
+        assertTrue("光" in guanTop10, guanTop10.toString())
+        assertTrue("广" in guanTop10, guanTop10.toString())
+        val jian = ChineseComposer(PinyinEngine(pinyinDict))
+        jian.typeAll("jian")
+        val jianTop10 = jian.candidates.take(10).map { it.text }
+        assertTrue("将" in jianTop10, jianTop10.toString())
+        assertTrue("讲" in jian.candidates.map { it.text })
+        val xian = ChineseComposer(PinyinEngine(pinyinDict))
+        xian.typeAll("xian")
+        assertTrue("想" in xian.candidates.take(10).map { it.text }, xian.candidates.take(10).toString())
+    }
+
+    @Test fun nasalUnOngOffWithAnAngOff() {
+        // un/ong rides on the AN_ANG gate (the front/back-nasal family
+        // gate), so switching that pair off must take 龙 with it: "lun" is
+        // not a prefix of "long", so 龙 reaches "lun" only through the
+        // fuzzy final rule. (No "guan" half here: 光/广 reach "guan"
+        // through the plain prefix path too — "guan" is a literal prefix
+        // of "guang" — so they stay even with AN_ANG off, by design.)
+        val lun = ChineseComposer(PinyinEngine(pinyinDict))
+        lun.options = PinyinOptions.DEFAULT.copy(fuzzyPairs = FuzzyPair.ALL_BITS and FuzzyPair.AN_ANG.bit.inv())
+        lun.typeAll("lun")
+        assertFalse(lun.candidates.any { it.text == "龙" }, lun.candidates.take(10).toString())
+    }
+
+    @Test fun nasalNinSanUnchanged() {
+        // the user's acceptance pins: nin -> 您 first, san -> 桑 in the list.
+        val nin = ChineseComposer(PinyinEngine(pinyinDict))
+        nin.typeAll("nin")
+        assertEquals("您", nin.candidates.first().text)
+        val san = ChineseComposer(PinyinEngine(pinyinDict))
+        san.typeAll("san")
+        assertTrue("桑" in san.candidates.map { it.text }, san.candidates.take(15).toString())
+    }
+
+    @Test fun singleLetterNGivesNiNeTop10() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("n")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertEquals(listOf("你", "那", "年", "能", "奶", "拿", "呢", "娘", "女", "哪"), top10)
+    }
+
+    @Test fun singleLetterWGivesWoWangTop10() {
+        // 9 tier-B characters, then tier D's 违法 at 10th
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("w")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertEquals(listOf("我", "问", "晚", "为", "五", "外", "完", "玩", "王", "违法"), top10)
+    }
+
+    @Test fun singleLetterSGivesShiSanTop10() {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("s")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertEquals(listOf("是", "上", "时", "十", "生", "什", "事", "手", "三", "声"), top10)
+    }
+
+    @Test fun singleLetterAGivesATierAFirst() {
+        // tier A (exact "a": 啊/阿…) stays first; tier B (安/爱) follows it.
+        // 啊 is in both tiers and must not move out of tier A.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("a")
+        assertEquals("啊", c.candidates.first().text)
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("安" in top10, top10.toString())
+        assertTrue("爱" in top10, top10.toString())
+    }
+
+    @Test fun singleLetterWordTierD() {
+        // tier D: two-character words by first letter, after tier B.
+        val n = ChineseComposer(PinyinEngine(pinyinDict))
+        n.typeAll("n")
+        val nTop15 = n.candidates.take(15).map { it.text }
+        for (w in listOf("能力", "牛奶", "你啊", "内容")) assertTrue(w in nTop15, nTop15.toString())
+        val w = ChineseComposer(PinyinEngine(pinyinDict))
+        w.typeAll("w")
+        val wTop15 = w.candidates.take(15).map { it.text }
+        for (word in listOf("违法", "微信", "猥琐", "网络")) assertTrue(word in wTop15, wTop15.toString())
+        val s = ChineseComposer(PinyinEngine(pinyinDict))
+        s.typeAll("s")
+        val sTop15 = s.candidates.take(15).map { it.text }
+        for (word in listOf("守法", "收购", "实现", "市场")) assertTrue(word in sTop15, sTop15.toString())
+    }
+
+    @Test fun singleLetterTierBOffWhenFuzzyOff() {
+        // with fuzzy off a lone letter behaves exactly as before: 那 first,
+        // and 呢 (37th in the old order) is nowhere near the top 10.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyEnabled = false)
+        c.typeAll("n")
+        assertEquals("那", c.candidates.first().text)
+        assertFalse(c.candidates.take(10).any { it.text == "呢" }, c.candidates.take(10).toString())
+    }
+
+    @Test fun singleLetterOtherLettersTop() {
+        for ((input, first) in listOf("d" to "的", "y" to "一", "t" to "他", "z" to "在", "k" to "看")) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertEquals(first, c.candidates.first().text, "$input: ${c.candidates.take(5).map { it.text }}")
+        }
+    }
 }

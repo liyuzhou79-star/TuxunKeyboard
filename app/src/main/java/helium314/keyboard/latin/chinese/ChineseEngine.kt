@@ -34,6 +34,24 @@ interface ChineseEngine {
      */
     fun fuzzyPrefixVariants(partial: String, options: PinyinOptions): List<String> = emptyList()
 
+    /**
+     * Real syllables starting with [letter], for initials input
+     * ("nh" -> "你好"): the search tries each in turn, pruned by whether any
+     * real word can still start with the partial key. Empty by default.
+     */
+    fun syllablesStartingWith(letter: Char): List<String> = emptyList()
+
+    /**
+     * Most common single characters spelled by [letter] alone, most frequent
+     * first, with the syllable each is read as — the tier-B list for a lone
+     * letter ("n" -> 你/那/年/能/奶/拿/呢/娘/女/哪). Empty by default.
+     * Source: literatelanguages.com "The 1,000 Most Common Chinese Characters"
+     * (958 graded stories, counted November 2026); every entry was verified
+     * to exist in the dictionary. Letters with no common character map to
+     * an empty list.
+     */
+    fun commonSingleChars(letter: Char): List<Pair<String, String>> = emptyList()
+
     /** New raw input if a space press is part of the input (e.g. zhuyin first tone), or null if space means "convert". */
     fun absorbSpace(raw: String): String? = null
 
@@ -67,6 +85,12 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
     override fun fuzzyPrefixVariants(partial: String, options: PinyinOptions): List<String> =
         fuzzyPrefixAlternates(partial, options)
 
+    override fun syllablesStartingWith(letter: Char): List<String> =
+        SYLLABLES_BY_INITIAL[letter] ?: emptyList()
+
+    override fun commonSingleChars(letter: Char): List<Pair<String, String>> =
+        SINGLE_LETTER_COMMON[letter] ?: emptyList()
+
     override fun display(syllables: List<Syllable>) = syllables.joinToString("'") { it.raw }
 
     override fun remainingRaw(syllables: List<Syllable>, count: Int) = syllables.drop(count).joinToString("'") { it.raw }
@@ -98,6 +122,39 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
         private val SYLLABLE_PREFIXES: Set<String> = SYLLABLES.flatMap { s -> (1..s.length).map { s.substring(0, it) } }.toSet()
         /** Strings that are a proper prefix of some longer syllable. */
         private val SYLLABLE_PREFIXES_STRICT: Set<String> = SYLLABLES.flatMap { s -> (1 until s.length).map { s.substring(0, it) } }.toSet()
+
+        /** Real syllables grouped by their first letter, for initials input. */
+        private val SYLLABLES_BY_INITIAL: Map<Char, List<String>> = SYLLABLES.groupBy { it[0] }
+
+        /** Most common single characters per starting letter, most frequent first, with the syllable
+         * each is read as. One data source serves two uses: the tier-B list for a lone letter, and
+         * the first-character boost for initials words (see ChineseComposer). Letters 'i', 'u',
+         * 'v' have no entry: no syllable starts with them, so a lone 'i'/'u'/'v' has no tier-B
+         * characters. At most 10 entries per letter, by construction. */
+        private val SINGLE_LETTER_COMMON: Map<Char, List<Pair<String, String>>> = mapOf(
+    'a' to listOf("安" to "an", "爱" to "ai", "啊" to "a"),
+    'b' to listOf("不" to "bu", "爸" to "ba", "把" to "ba", "边" to "bian", "别" to "bie", "比" to "bi", "板" to "ban", "包" to "bao", "白" to "bai", "变" to "bian"),
+    'c' to listOf("吃" to "chi", "出" to "chu", "车" to "che", "从" to "cong", "成" to "cheng", "常" to "chang", "菜" to "cai", "才" to "cai", "茶" to "cha", "城" to "cheng"),
+    'd' to listOf("的" to "de", "大" to "da", "到" to "dao", "都" to "dou", "多" to "duo", "点" to "dian", "得" to "de", "地" to "di", "对" to "dui", "道" to "dao"),
+    'e' to listOf("二" to "er", "儿" to "er", "而" to "er"),
+    'f' to listOf("饭" to "fan", "房" to "fang", "放" to "fang", "方" to "fang", "发" to "fa", "服" to "fu", "分" to "fen", "法" to "fa", "飞" to "fei", "非" to "fei"),
+    'g' to listOf("个" to "ge", "过" to "guo", "给" to "gei", "公" to "gong", "果" to "guo", "高" to "gao", "跟" to "gen", "工" to "gong", "更" to "geng", "哥" to "ge"),
+    'h' to listOf("很" to "hen", "好" to "hao", "会" to "hui", "后" to "hou", "还" to "hai", "和" to "he", "回" to "hui", "话" to "hua", "候" to "hou", "孩" to "hai"),
+    'j' to listOf("家" to "jia", "就" to "jiu", "今" to "jin", "见" to "jian", "叫" to "jiao", "机" to "ji", "间" to "jian", "觉" to "jue", "几" to "ji", "经" to "jing"),
+    'k' to listOf("看" to "kan", "可" to "ke", "开" to "kai", "快" to "kuai", "口" to "kou", "客" to "ke", "空" to "kong"),
+    'l' to listOf("了" to "le", "来" to "lai", "里" to "li", "老" to "lao", "两" to "liang", "路" to "lu", "亮" to "liang", "力" to "li", "楼" to "lou", "脸" to "lian"),
+    'm' to listOf("们" to "men", "没" to "mei", "面" to "mian", "么" to "me", "妈" to "ma", "门" to "men", "米" to "mi", "明" to "ming", "买" to "mai", "马" to "ma"),
+    'n' to listOf("你" to "ni", "那" to "na", "年" to "nian", "能" to "neng", "奶" to "nai", "拿" to "na", "呢" to "ne", "娘" to "niang", "女" to "nv", "哪" to "na"),
+    'p' to listOf("朋" to "peng", "跑" to "pao", "怕" to "pa", "片" to "pian"),
+    'q' to listOf("去" to "qu", "起" to "qi", "前" to "qian", "钱" to "qian", "轻" to "qing", "期" to "qi", "全" to "quan", "球" to "qiu"),
+    'r' to listOf("人" to "ren", "然" to "ran", "让" to "rang", "日" to "ri", "热" to "re", "肉" to "rou", "如" to "ru"),
+    's' to listOf("是" to "shi", "上" to "shang", "时" to "shi", "十" to "shi", "生" to "sheng", "什" to "shen", "事" to "shi", "手" to "shou", "三" to "san", "声" to "sheng"),
+    't' to listOf("他" to "ta", "天" to "tian", "她" to "ta", "太" to "tai", "听" to "ting", "头" to "tou", "同" to "tong"),
+    'w' to listOf("我" to "wo", "问" to "wen", "晚" to "wan", "为" to "wei", "五" to "wu", "外" to "wai", "完" to "wan", "玩" to "wan", "王" to "wang"),
+    'x' to listOf("小" to "xiao", "想" to "xiang", "下" to "xia", "笑" to "xiao", "心" to "xin", "学" to "xue", "现" to "xian", "新" to "xin", "先" to "xian", "写" to "xie"),
+    'y' to listOf("一" to "yi", "有" to "you", "也" to "ye", "要" to "yao", "以" to "yi", "又" to "you", "友" to "you", "样" to "yang", "月" to "yue", "医" to "yi"),
+    'z' to listOf("在" to "zai", "子" to "zi", "这" to "zhe", "着" to "zhe", "走" to "zou", "做" to "zuo", "最" to "zui", "只" to "zhi", "真" to "zhen", "早" to "zao"),
+        )
 
         /** Segments raw pinyin (apostrophes separate syllables) without needing a dictionary. */
         fun segmentPinyin(raw: String): List<Syllable> {
@@ -212,6 +269,13 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 syllable.endsWith("en") -> if (enabled(FuzzyPair.EN_ENG)) "en" to "eng" else null
                 syllable.endsWith("ing") -> if (enabled(FuzzyPair.IN_ING)) "ing" to "in" else null
                 syllable.endsWith("in") -> if (enabled(FuzzyPair.IN_ING)) "in" to "ing" else null
+                // un/ong is the one genuinely new nasal pair (v1.0.8): ian/iang and
+                // uan/uang already ride on an/ang because their finals end in an/ang,
+                // and üan has no real -ang syllable at all (juang/quang/xuang/yuang
+                // are not syllables). It is gated on AN_ANG, the de-facto
+                // front/back-nasal family gate, so it is coverage, not a 10th pair.
+                syllable.endsWith("ong") -> if (enabled(FuzzyPair.AN_ANG)) "ong" to "un" else null
+                syllable.endsWith("un") -> if (enabled(FuzzyPair.AN_ANG)) "un" to "ong" else null
                 else -> null
             }
             val result = ArrayList<String>()
@@ -274,6 +338,9 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 partial.endsWith("en") -> if (enabled(FuzzyPair.EN_ENG)) "en" to "eng" else null
                 partial.endsWith("ing") -> if (enabled(FuzzyPair.IN_ING)) "ing" to "in" else null
                 partial.endsWith("in") -> if (enabled(FuzzyPair.IN_ING)) "in" to "ing" else null
+                // un/ong, same as fuzzyAlternates: gated on AN_ANG, coverage not a 10th pair.
+                partial.endsWith("ong") -> if (enabled(FuzzyPair.AN_ANG)) "ong" to "un" else null
+                partial.endsWith("un") -> if (enabled(FuzzyPair.AN_ANG)) "un" to "ong" else null
                 else -> null
             }
             val result = ArrayList<String>()

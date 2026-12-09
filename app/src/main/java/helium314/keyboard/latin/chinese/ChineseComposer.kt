@@ -345,6 +345,55 @@ class ChineseComposer(val engine: ChineseEngine) {
                         }
                     }
                 }
+                // v1.0.8-8.1 initials input ("nh" -> 你好): the whole input is
+                // just the first letters of each syllable. Only when nothing
+                // else can explain the input — no exact match, no fuzzy
+                // variant, no prefix completion — so a valid input like "sa"
+                // or a prefix like "zh" never reaches this. A depth-first
+                // search over syllables grouped by initial letter, pruned
+                // with dict.hasPrefix: a partial key that no real word
+                // starts with is abandoned at that depth, so the search
+                // touches only keys that can still spell a real word (the
+                // "qiao ke" in "qkl" -> 巧克力 proves pruning must check
+                // prefix existence, not word existence — "qiao ke" is not a
+                // word, but 巧克力 is). Only real words enter, at the same
+                // 1/8 fuzzy score, ranked by frequency; words below
+                // INITIALS_MIN_FREQ never show (a gibberish string like
+                // "qqq" or "zxw" tops out at 34170 / 59525, well under the
+                // 100k line, so it stays empty). At most INITIALS_LIMIT
+                // words join the list. User words are not consulted here:
+                // a user word is keyed by full syllables, and typing its
+                // initials is a bonus lookup, not the main path.
+                if (options.fuzzyEnabled) {
+                    val letters = syl.joinToString("") { it.key }
+                    if (letters.length in INITIALS_MIN_LETTERS..INITIALS_MAX_LETTERS
+                        && exactCached(baseKey).isEmpty() && variants.isEmpty()
+                        && (fullPrefix == null || fullPrefix.isEmpty()) && scored.isEmpty()
+                    ) {
+                        val topFirst = engine.commonSingleChars(letters[0]).take(5).map { it.first[0] }.toSet()
+                        val initialsWords = ArrayList<ConversionDictionary.Entry>()
+                        fun initialsDfs(depth: Int, keySoFar: String) {
+                            if (depth == letters.length) {
+                                initialsWords.addAll(dict.exact(keySoFar, INITIALS_PER_KEY))
+                                return
+                            }
+                            for (s in engine.syllablesStartingWith(letters[depth])) {
+                                val key = if (keySoFar.isEmpty()) s else "$keySoFar $s"
+                                if (dict.hasPrefix(key)) initialsDfs(depth + 1, key)
+                            }
+                        }
+                        initialsDfs(0, "")
+                        initialsWords.filter { it.freq >= INITIALS_MIN_FREQ }
+                            .map { e ->
+                                val boost = if (e.word.isNotEmpty() && e.word[0] in topFirst)
+                                    INITIALS_FIRST_CHAR_BOOST else 1.0
+                                e to (e.freq.toLong() * boost / FUZZY_PENALTY).toLong()
+                            }
+                            .sortedByDescending { it.second }
+                            .take(INITIALS_LIMIT)
+                            .forEach { (e, score) -> put(e, score) }
+                    }
+                }
             }
             val taken = scored.values.sortedByDescending { it.score }.take(limit).toMutableList()
             if (count == syl.size && taken.size > FLOOR_TOP) {
@@ -369,6 +418,55 @@ class ChineseComposer(val engine: ChineseEngine) {
                 if (buried != null) {
                     taken.removeAt(buried.index)
                     taken.add(FLOOR_TOP - 1, buried.value)
+                }
+            }
+            // v1.0.8-8.3 a lone letter ("n" -> 你/呢, "w" -> 我/王, "s" -> 是/三):
+            // the normal pass leaves only prefix completions of that letter,
+            // in dictionary file order — 你 sits 7th and 呢 37th for "n".
+            // Positional insertion, after the floor and before the list is
+            // built: the tier-B characters (the engine's common-single-
+            // characters table, literatelanguages.com top-1000 characters,
+            // every entry verified in the dictionary) are removed from
+            // wherever the prefix pass put them and re-inserted in table
+            // order right after the exact-match entries (tier A; empty for
+            // consonants, e.g. 啊/阿 for "a"). A tier-B character that is
+            // itself an exact match stays in tier A — it is not moved.
+            // Tier D adds up to 4 two-character words starting with this
+            // letter's syllables (freq >= 500k, fetched with the
+            // trailing-space trick dict.prefix("$syllable ", 4), which
+            // returns exactly two-syllable words), placed after tier B,
+            // before the prefix completions. Both tiers only ever yield
+            // high-frequency words, never rare ones, and both are gated on
+            // fuzzyEnabled: with fuzzy off, a lone letter behaves exactly
+            // as before. The list is re-capped to `limit` after insertion.
+            if (options.fuzzyEnabled && count == syl.size && syl.size == 1 && syl[0].key.length == 1) {
+                val letter = syl[0].key[0]
+                val tierB = engine.commonSingleChars(letter)
+                if (tierB.isNotEmpty()) {
+                    val exactWords = exactCached(baseKey).map { it.word }.toSet()
+                    val tierBNew = tierB.filter { (word, _) -> word !in exactWords }
+                    val tierBNewSet = tierBNew.map { it.first }.toSet()
+                    taken.removeAll { it.entry.word in tierBNewSet }
+                    val tierBOrdered = tierBNew.mapNotNull { (word, syllable) ->
+                        exactCached(syllable).firstOrNull { it.word == word }
+                            ?.let { Scored(it, it.freq.toLong()) }
+                    }
+                    var insertAt = taken.indexOfFirst { it.entry.word !in exactWords }
+                    if (insertAt == -1) insertAt = taken.size
+                    taken.addAll(insertAt, tierBOrdered)
+                    val takenWords = taken.map { it.entry.word }.toSet()
+                    val tierD = ArrayList<ConversionDictionary.Entry>()
+                    for (s in engine.syllablesStartingWith(letter)) {
+                        for (e in dict.prefix("$s ", SINGLE_LETTER_WORD_LIMIT)) {
+                            if (e.freq >= SINGLE_LETTER_WORD_MIN_FREQ) tierD.add(e)
+                        }
+                    }
+                    val tierDTop = tierD.sortedByDescending { it.freq }
+                        .filter { it.word !in takenWords }
+                        .take(SINGLE_LETTER_WORD_LIMIT)
+                        .map { Scored(it, it.freq.toLong()) }
+                    taken.addAll(insertAt + tierBOrdered.size, tierDTop)
+                    while (taken.size > limit) taken.removeAt(taken.size - 1)
                 }
             }
             taken.forEach {
@@ -512,6 +610,29 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val FLOOR_TOP = 10
         /** Only a fuzzy exact match buried at or beyond this rank is rescued (2x the window). */
         private const val FLOOR_DEEP = 2 * FLOOR_TOP
+        /** Initials input (v1.0.8-8.1): fewest / most letters the whole input may have. */
+        private const val INITIALS_MIN_LETTERS = 2
+        private const val INITIALS_MAX_LETTERS = 4
+        /** Initials words below this raw word frequency never show (qqq tops out at 34170, zxw at 59525). */
+        private const val INITIALS_MIN_FREQ = 100_000
+        /** At most this many initials words join the candidate list. */
+        private const val INITIALS_LIMIT = 8
+        /** Words per enumerated initials key (most keys have 1-4 words). */
+        private const val INITIALS_PER_KEY = 4
+        /**
+         * Score multiplier for an initials word whose first character is among
+         * the top 5 common single characters for its first letter (the
+         * tier-B table's first 5). Word frequencies plateau near ~500k, so
+         * inside the plateau the first character's general frequency is a
+         * legitimate secondary signal: it lifts 你好 to 4th for "nh" (from
+         * 8th) while leaving 中国 7th and 什么/上面 2nd/3rd; the factor is
+         * stable across a 1.51-2.5x band.
+         */
+        private const val INITIALS_FIRST_CHAR_BOOST = 1.6
+        /** At most this many two-character words follow the tier-B characters of a lone letter (v1.0.8-8.3). */
+        private const val SINGLE_LETTER_WORD_LIMIT = 4
+        /** Two-character words below this raw frequency never join a lone letter's list. */
+        private const val SINGLE_LETTER_WORD_MIN_FREQ = 500_000
         private const val MAX_ROUNDS = 64
     }
 
