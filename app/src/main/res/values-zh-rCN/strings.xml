@@ -652,7 +652,9 @@
     <string name="system_languages_summary">像系统键盘一样选择本键盘的语言；这里与「语言与布局」的变更会保持同步。</string>
     <string name="system_languages_title">Android 语言设定</string>
     <string name="subtype_generic_pinyin">%s（拼音）</string>
+    <string name="emoji_kitchen_download_failed">无法下载这个组合。允许联网了吗？</string>
     <string name="chinese_more_candidates">更多候选词</string>
+    <string name="emoji_kitchen_copied">这个 App 不接受键盘传图片。已复制到剪贴板，粘贴或长按分享。</string>
     <string name="subtype_generic_zhuyin">%s（注音）</string>
     <string name="vibrate_on_keypress_summary">控制本 App 全部震动的总开关</string>
     <string name="accent_shifted_icon">上档键图示（变音）</string>
