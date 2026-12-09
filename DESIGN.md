@@ -1669,9 +1669,9 @@
 
 ## v1.0.20-4. 第三件：候選詞字放大
 
-現狀：中文候選列是 ChineseCandidateView，字號取 `R.dimen.config_suggestion_text_size`，現值 18dp；條高 `config_suggestions_strip_height` 40dp；展開網格列高 48dp；提示字為字號 ×0.7。拉丁 SuggestionStripView 用 suggestionWordStyle，不受此 dimen 影響。
+現狀：中文候選列是 ChineseCandidateView，字號取 `R.dimen.config_suggestion_text_size`，現值 18dp；條高 `config_suggestions_strip_height` 40dp；展開網格列高 48dp；提示字為字號 ×0.7。注意：`config_suggestion_text_size` 是中文候選列與拉丁候選條共用的（SuggestionWord style 的 `android:textSize` 就是它）——第一稿寫「拉丁不受影響」是錯的，已更正。
 
-修法：`config_suggestion_text_size` 18dp → 24dp（+33%，肉眼明顯更大）。條高維持 40dp（工具列高度不變，與第九件「工具列高度不要跑掉」一致）；24sp 單行字高約 29dp，40dp 條內不截斷；網格列 48dp 不變；提示字隨之為 16.8sp。
+修法：`config_suggestion_text_size` 保持 18dp 不動；新增專用 dimen `config_chinese_candidate_text_size` 24dp，ChineseCandidateView 改取新 dimen（+33%，肉眼明顯更大）。條高維持 40dp（工具列高度不變，與第九件「工具列高度不要跑掉」一致）；24sp 單行字高約 29dp，40dp 條內不截斷；網格列 48dp 不變；提示字隨之為 16.8sp。
 
 驗收：候選字肉眼明顯變大；單行／多行候選不截斷、不擠壓按鍵；展開網格正常；拉丁候選外觀不變。
 
