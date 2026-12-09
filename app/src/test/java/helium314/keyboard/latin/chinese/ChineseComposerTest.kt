@@ -1066,6 +1066,57 @@ class ChineseComposerTest {
         // below is removed, not rewritten — its premise is false.
     }
 
+    @Test fun correctionTierGhostFloorJintina() {
+        // v1.0.34-1: the correction-tier floor gates on the correction's
+        // bestFreq, not the word: "jinyina" (best reading 金伊娜, 153)
+        // and "jinina" (吉妮娜, 87) are below CORRECTION_TIER_MIN_FREQ
+        // and add nothing, while 今天 #1 and its hint are untouched.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("jintina")
+        val words = c.candidates.map { it.text }
+        assertEquals("今天", words.first(), "jintina: $words")
+        assertEquals("jintina → jintian", c.correctionHint)
+        assertTrue("金伊娜" !in words, "jintina: $words")
+        assertTrue("吉妮娜" !in words, "jintina: $words")
+    }
+
+    @Test fun correctionTierBlockOrderZhongvuo() {
+        // v1.0.34-2: the correction block is longest-first, so 中国
+        // (the second correction's full-key word) lands #2 instead of
+        // #10 behind the first correction's one-character partials.
+        // 众多 stays #1 (bestFreq coin flip, accepted); 种过／中过 stay
+        // in the list as true alternative readings of the same key.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("zhongvuo")
+        val top = c.candidates.take(10).map { it.text }
+        assertEquals("众多", top[0], "zhongvuo: $top")
+        assertEquals("中国", top[1], "zhongvuo: $top")
+        assertEquals("zhongvuo → zhongduo", c.correctionHint)
+        assertTrue("种过" in top, "zhongvuo: $top")
+        assertTrue("中过" in top, "zhongvuo: $top")
+    }
+
+    @Test fun correctionTierFloorKeepsMingtianjian() {
+        // v1.0.34-1: the floor must not kill a first correction's
+        // full-key word — 明天见's correction bestFreq is itself 4525,
+        // above the 1000 floor (the v1.0.33 10k floor killed it).
+        // Same wording as phraseAssemblyTailTypos, pinned here so the
+        // floor can never regress it.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("mingtianjiam")
+        assertEquals("明天见", c.candidates.first().text)
+        assertEquals("mingtianjiam → mingtianjian", c.correctionHint)
+    }
+
+    @Test fun correctionTierFloorKeepsRareReadings() {
+        // v1.0.34-1: the floor gates on the correction, not the word —
+        // rare readings of a trusted correction stay: 田契 (240) of
+        // tianqi and 果荚 (321) of guojia are both in the top 10.
+        // A word-frequency floor would kill them together with the ghosts.
+        assertTrue("田契" in top10("tianqj"), "tianqj: ${top10("tianqj")}")
+        assertTrue("果荚" in top10("vuojia"), "vuojia: ${top10("vuojia")}")
+    }
+
     @Test fun phraseAssemblyMidTypingNoPhrase() {
         // v1.0.32: a phrase must not appear while the input is still
         // being typed — "woaizhonggu" is 我爱 + an unfinished tail, not
