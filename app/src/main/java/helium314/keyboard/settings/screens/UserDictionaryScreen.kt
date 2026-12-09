@@ -207,10 +207,13 @@ fun UserDictionaryScreen(
                                         .background(MaterialTheme.colorScheme.errorContainer),
                                     contentAlignment = Alignment.CenterEnd
                                 ) {
+                                    // M3E (v1.0.3, S31): the delete icon uses
+                                    // onErrorContainer, not the default content color.
                                     Icon(
                                         painterResource(R.drawable.ic_bin),
                                         stringResource(R.string.delete),
-                                        Modifier.padding(end = 16.dp)
+                                        Modifier.padding(end = 16.dp),
+                                        tint = MaterialTheme.colorScheme.onErrorContainer
                                     )
                                 }
                             },

@@ -4,7 +4,6 @@
 package helium314.keyboard.settings.screens
 
 import android.content.Context
-import android.os.Build
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -81,8 +80,13 @@ fun AppearanceScreen(
         Settings.PREF_ACCENT_SHIFTED_ICON,
         Settings.PREF_CUSTOM_ICON_NAMES,
         Settings.PREF_THEME_KEY_BORDERS,
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-            Settings.PREF_THEME_MODE else null,
+        // M3E (v1.0.3, 3.6): the theme-mode row is shown on every API level.
+        // v1.0.2 gated it on SDK >= P for no technical reason (SegmentedButton
+        // and ThemeMode work on all APIs); the gate left API 24-27 users with
+        // no theme control at all after the old day/night switch was removed.
+        // On pre-Q devices "follow system" simply resolves to light, same as
+        // the old boolean default there, so nothing regresses.
+        Settings.PREF_THEME_MODE,
         Settings.PREF_THEME_COLORS,
         if (themeMode != ThemeMode.LIGHT) Settings.PREF_THEME_COLORS_NIGHT else null,
         Settings.PREF_NAVBAR_COLOR,
@@ -243,9 +247,11 @@ fun createAppearanceSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_THEME_MODE, R.string.theme_mode) { setting ->
         // M3E (v1.0.2, S10): SegmentedButton (light / dark / follow system)
         // instead of the day/night boolean switch; same ButtonGroup-style
-        // layout as the keyboard style row above. The capsule slides
-        // (~300ms, expressive motion), switching ticks, and the choice is
-        // persisted (with the old boolean kept in sync) so it survives restart.
+        // layout as the keyboard style row above. Selection animates with the
+        // M3 default (check icon + container colour change, no sliding pill;
+        // the v1.0.2 "capsule slides ~300ms" wording was wrong), switching
+        // ticks, and the choice is persisted (with the old boolean kept in
+        // sync) so it survives restart.
         val ctx = LocalContext.current
         val prefs = ctx.prefs()
         val b = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()

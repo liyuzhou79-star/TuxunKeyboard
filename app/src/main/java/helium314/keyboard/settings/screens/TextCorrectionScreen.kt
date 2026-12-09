@@ -324,9 +324,11 @@ fun createPinyinSettings(context: Context) = listOf(
     Setting(context, Settings.PREF_PINYIN_CORRECTION_STRENGTH,
         R.string.pinyin_correction_title, R.string.pinyin_correction_summary
     ) { setting ->
-        // M3E (v1.0.2, S10): SegmentedButton instead of the list dialog; the
-        // capsule slides (~300ms, expressive motion), switching ticks, and
-        // the same pref key / values are kept, so it survives restart.
+        // M3E (v1.0.2, S10): SegmentedButton instead of the list dialog;
+        // selection animates with the M3 default (check icon + container
+        // colour change, no sliding pill; the v1.0.2 "capsule slides ~300ms"
+        // wording was wrong), switching ticks, and the same pref key /
+        // values are kept, so it survives restart.
         val ctx = LocalContext.current
         val prefs = ctx.prefs()
         val b = (ctx.getActivity() as? SettingsActivity)?.prefChanged?.collectAsState()
