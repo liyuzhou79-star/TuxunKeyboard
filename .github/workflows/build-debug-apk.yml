@@ -23,7 +23,22 @@ jobs:
       # was in the setup action, not in our code. ubuntu-latest already ships
       # an Android SDK (cmdline-tools/latest preinstalled), so install only
       # what the build needs; Gradle auto-downloads the 37.1 platform if missing.
+      # v1.0.9-1 CI 提速：NDK 28.0.13004108 每輪 sdkmanager 現下載約 1GB，是構建前
+      # 最貴的一步（v1.0.8 綠輪 run 48237499732 實測 25 秒）。用 actions/cache 緩存
+      # NDK 目錄：命中就跳過 sdkmanager；命中失敗／緩存服務出錯就照舊現下載。
+      # restore、save 都帶 continue-on-error：緩存只是加速，絕不能拖垮構建。
+      # 只緩存 NDK：build-tools／platforms 37.1 已在 runner 鏡像裡，綠輪日誌證實
+      # Gradle 沒有現下載它們，緩存它們只是白白多一次存取。
+      - name: Restore NDK 28.0.13004108 cache
+        id: ndk-cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.0.13004108
+          key: android-ndk-28.0.13004108-${{ runner.os }}-v1
+
       - name: Install NDK 28.0.13004108 and accept licenses
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
         env:
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
@@ -31,6 +46,21 @@ jobs:
           yes | sdkmanager --licenses
           sdkmanager "ndk;28.0.13004108"
 
+      # 只有緩存未命中才保存：NDK 剛裝好，路徑一定存在；構建成敗不影響保存。
+      - name: Save NDK 28.0.13004108 cache
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.0.13004108
+          key: android-ndk-28.0.13004108-${{ runner.os }}-v1
+
+      # v1.0.9-1 核對：setup-gradle@v3 預設就開 Gradle 依賴緩存（cache-read-only
+      # 預設 false，workflow_dispatch 可寫），配置正確，不用再疊一套 actions/cache。
+      # v1.0.8 四輪全是冷緩存，是 GitHub 緩存服務當天故障（restore 報 400、save 全
+      # 報 503 "Our services aren't available right now"，見 run 48237499732 與
+      # 48226389140 日誌），不是 workflow 的問題；服務恢復後熱緩存應把 Gradle 步
+      # 內的依賴下載省掉，BUILD SUCCESSFUL 以 v1.0.9 run 實測為準。
       - uses: gradle/actions/setup-gradle@v3
 
       - name: Grant execute permission for gradlew
