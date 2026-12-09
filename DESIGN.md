@@ -2182,3 +2182,34 @@
 - 線程與生命週期重點審：識別回調是不是在鍵盤已經收下去／InputConnection 已經失效之後才回來；引擎載入是同步還是異步，載入完成時輸入法狀態變了沒有；有沒有在錯誤的線程上碰 UI。
 - 驗收標準：修完必須真的走通——餵音頻進去，出字、進輸入框、連續說 10 秒不崩。只看程式碼說「修好了」不算數；沒有端到端走通的證據，不許報修好。
 - 兜底：如果修完用戶真機還崩，請他把新的崩潰報告發來，按新報告的堆疊再定罪，不要憑上一份報告猜。
+
+## 鯨魚鍵盤 v1.0.29 設計卡
+
+- 來源：主代理拍板下一批（v1.0.28 隊列空了之後的舊 backlog 兩件小活）。語音 native 崩潰換模型／Vosk 備選要等用戶拍板，不許自己換；回彈、?123、朋友圈仍等他回話，不憑猜改。
+- 版本：v1.0.29（versionCode 10029）。v1.0.28 隊列空了、沒有升版，現行版本仍是 v1.0.27／10027，直接升到 10029。
+
+## v1.0.29-0. 總覽
+
+- 兩件都是真生產碼改動（倉庫檔案增刪），不是複核版。
+- 兩路並行：圖標清理（v1.0.29-icon）＋fastlane 元數據（v1.0.29-fastlane），各推分支再合併進 main。
+
+## v1.0.29-1. 舊 adaptive-icon 死 drawable 清理
+
+- 候選三檔（遠端 main e915367d 樹上確認）：
+  - `app/src/main/res/drawable-v24/ic_launcher_background.xml`（舊 adaptive-icon 背景）
+  - `app/src/main/res/drawable/ic_launcher_foreground.xml`（舊 adaptive-icon 前景）
+  - `app/src/main/res/drawable-nodpi/ic_launcher.png`（App 內顯示用的點陣圖，AGENTS.md 定過：painterResource 不能吃 mipmap 的 adaptive-icon XML，App 內顯示要走這張）
+- 驗收：
+  - [ ] 全倉驗證引用：刪之前先證實兩張 XML 全倉零引用（程式碼、XML、Manifest、測試全掃）；drawable-nodpi 那張有引用就留著，不許一起刪。
+  - [ ] 刪完啟動器圖標 byte-identical：mipmap-xxxhdpi/ic_launcher.png 的 sha 仍是 9e4b295f…（與 v1.0.0 一致），mipmap 各密度 PNG 一張不動。
+  - [ ] 刪完 CI 綠、包驗過：包名、10029／1.0.29、憑證不變；App 內用到圖標的頁面（關於頁等）不受影響。
+
+## v1.0.29-2. fastlane 商店元數據重寫
+
+- 現況：遠端倉庫裡根本沒有 fastlane/ 目錄（e915367d 遞迴樹 1895 條確認）；唯一一份在本地 v1.0.0 快照 `fastlane/metadata/android/`，31 個語系（ar、bg、bn、ca、cs-CZ、de-DE、en-GB、en-US、es-ES、et、fi-FI、fr-FR、gl-ES、hu-HU、id、is-IS、it-IT、iw-IL、lv、nl-NL、pa-PK、pl-PL、pt、pt-BR、ru-RU、sk、sv-SE、ta-IN、tr-TR、uk、zh-CN），每語系 title／short_description／full_description 三檔（實測：55 檔含 HeliBoard、共 80 處），另有舊版 changelogs（不動、不帶進倉庫）。
+- 改法：只換品牌名——HeliBoard／HeliBoard+／Heliboard → 各語系對應的 Whale Keyboard／鯨魚鍵盤（zh-CN 用鯨魚鍵盤，拉丁語系用 Whale Keyboard）；按各語系既有文案改，不新編功能描述，不動 changelogs，不帶圖片。
+- 驗收：
+  - [ ] 31 語系 × 3 檔＝93 檔全進倉庫，路徑 `fastlane/metadata/android/<locale>/{title,short_description,full_description}.txt`
+  - [ ] 推完後全倉 grep：93 檔裡一個 HeliBoard 都不剩
+  - [ ] 抽查 en-US、zh-CN 全文通順，名字、描述、簡短描述都已是鯨魚鍵盤／Whale Keyboard
+  - [ ] 元數據只進倉庫、不進 APK：包大小無異常增長（fastlane 不打包）
