@@ -79,6 +79,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         fun removeSuggestion(word: String?)
         fun removeExternalSuggestions()
         fun onSwipeDownOnToolbar()
+        // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): the strip's leftmost key opens the
+        // features panel (theme / emoji / one-handed / text editing / clipboard).
+        fun onShowFeaturesPanel()
     }
 
     private val moreSuggestionsContainer: View
@@ -248,6 +251,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         )
         isExternalSuggestionVisible = false
         updateKeys()
+        // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): Gboard-style strip — show the
+        // toolbar (feature bar) when there are no suggestions, the suggestion
+        // strip when there are. Only in EXPANDABLE mode: TOOLBAR_KEYS always
+        // shows the toolbar, SUGGESTION_STRIP / HIDDEN never touch it.
+        if (Settings.getValues().mToolbarMode == ToolbarMode.EXPANDABLE) {
+            setToolbarVisibility(suggestedWords.isEmpty())
+        }
         fadeSuggestionsIfChanged()
     }
 
@@ -357,7 +367,10 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         }
         AudioAndHapticFeedbackManager.getInstance().performHapticAndAudioFeedback(KeyCode.NOT_SPECIFIED, this, HapticEvent.KEY_PRESS)
         if (view === toolbarExpandKey) {
-            setToolbarVisibility(toolbarContainer.visibility != VISIBLE)
+            // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): the leftmost key opens the
+            // features panel now; the toolbar itself is shown / hidden by
+            // setSuggestions depending on whether there are suggestions.
+            listener.onShowFeaturesPanel()
         }
 
         // tag for word views is set in SuggestionStripLayoutHelper (setupWordViewsTextAndColor, layoutPunctuationSuggestions)
@@ -497,7 +510,9 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             suggestedWords.isObsoleteSuggestions, suggestedWords.inputStyle, suggestedWords.sequenceNumber
         )
         setSuggestions(newSuggestedWords, direction != 1)
-        suggestionsStrip.isVisible = true
+        // setSuggestions already shows the toolbar when nothing is left; only
+        // force the strip visible when there are suggestions remaining
+        if (this.suggestedWords.isNotEmpty()) suggestionsStrip.isVisible = true
 
         // Show the toolbar if no suggestions are left and the "Auto show toolbar" setting is enabled
         if (this.suggestedWords.isEmpty() && Settings.getValues().mAutoShowToolbar) {

@@ -277,6 +277,10 @@
     <string name="popup_keys_language_priority" tools:keep="@string/popup_keys_language_priority">语言（优先级）</string>
     <string name="show_popup_hints_summary">如果长按功能键打开弹出窗口则显示提示</string>
     <string name="emoji" tools:keep="@string/emoji">表情符号</string>
+    <!-- 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): features panel items -->
+    <string name="features_panel_theme">主题</string>
+    <string name="features_panel_text_editing">文本编辑</string>
+    <string name="features_panel_close">关闭</string>
     <string name="show_popup_hints">显示功能提示</string>
     <string name="prefs_long_press_symbol_for_numpad">长按数字键盘符号键</string>
     <string name="prefs_bottom_padding_scale">底部边距比例</string>

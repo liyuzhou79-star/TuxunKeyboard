@@ -272,9 +272,11 @@ class KeyboardParser(private val params: KeyboardParams, private val context: Co
 
     private fun addNumberRowOrPopupKeys(baseKeys: MutableList<MutableList<KeyData>>, numberRow: MutableList<KeyData>) {
         if (!params.mId.numberRowEnabled && params.mId.numberRowInSymbols && params.mId.element == KeyboardElement.SYMBOLS) {
-            // replace first symbols row with number row, but use the labels as popupKeys
+            // replace first symbols row with number row
+            // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-12): Gboard's symbols-page digits only
+            // offer fractions as long-press popups — do NOT copy the symbols row-1
+            // labels (% \ | = [] < > {}) into the digit popup keys.
             val numberRowCopy = numberRow.toMutableList()
-            numberRowCopy.forEachIndexed { index, keyData -> keyData.popup.symbol = baseKeys[0].getOrNull(index)?.label }
             baseKeys[0] = numberRowCopy
         } else if (!params.mId.numberRowEnabled && params.mId.element.isAlphabet && !hasBuiltInNumbers()) {
             if (baseKeys[0].any { it.popup.main != null || !it.popup.relevant.isNullOrEmpty() } // first row of baseKeys has any layout popup key

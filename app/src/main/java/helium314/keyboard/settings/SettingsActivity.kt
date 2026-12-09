@@ -141,7 +141,13 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                     else if (showWelcomeWizard) {
                         WelcomeWizard(close = { showWelcomeWizard = false }, finish = this::finish)
                     } else {
-                        SettingsNavHost(onClickBack = { this.finish() })
+                        // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): the features panel
+                        // can open a settings page directly, e.g. "appearance"
+                        // for the theme item (a SettingsDestination route).
+                        SettingsNavHost(
+                            onClickBack = { this.finish() },
+                            startDestination = intent?.getStringExtra("screen")
+                        )
                         if (crashReports.isNotEmpty()) {
                             val ctx = LocalContext.current
                             ConfirmationDialog(

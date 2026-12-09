@@ -438,6 +438,10 @@
     <string name="redo" tools:keep="@string/redo">Redo</string>
     <string name="close_history" tools:keep="@string/close_history">Close clipboard history</string>
     <string name="emoji" tools:keep="@string/emoji">Emoji</string>
+    <!-- 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): features panel items -->
+    <string name="features_panel_theme">Theme</string>
+    <string name="features_panel_text_editing">Text editing</string>
+    <string name="features_panel_close">Close</string>
     <string name="floating" tools:keep="@string/floating">Floating Keyboard</string>
     <!-- Title of the setting to set clipboard toolbar keys -->
     <string name="clipboard_toolbar_keys">Select clipboard toolbar keys</string>

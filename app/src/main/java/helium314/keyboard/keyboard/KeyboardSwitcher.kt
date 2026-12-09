@@ -29,17 +29,21 @@ import helium314.keyboard.keyboard.KeyboardTheme.Companion.getKeyboardTheme
 import helium314.keyboard.keyboard.clipboard.ClipboardHistoryView
 import helium314.keyboard.keyboard.emoji.EmojiPalettesView
 import helium314.keyboard.keyboard.internal.KeyboardState
+import helium314.keyboard.keyboard.internal.keyboard_parser.floris.KeyCode
 import helium314.keyboard.keyboard.internal.LayoutDirective
 import helium314.keyboard.keyboard.internal.ShiftMode
 import helium314.keyboard.keyboard.internal.keyboard_parser.loadEmojiDefaultVersionsAndPopupSpecs
 import helium314.keyboard.latin.CapsMode
+import helium314.keyboard.latin.FeaturesPanelView
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.RichInputMethodManager
 import helium314.keyboard.latin.RichInputMethodSubtype
+import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.InsetsOutlineProvider
 import helium314.keyboard.latin.databinding.InputViewBinding
 import helium314.keyboard.latin.settings.Settings
+import helium314.keyboard.latin.settings.SettingsDestination
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.setFloatingKeyboardEnabled
 import helium314.keyboard.latin.utils.CapsModeUtils
@@ -50,8 +54,10 @@ import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.RecapitalizeMode
 import helium314.keyboard.latin.utils.ResourceUtils
 import helium314.keyboard.latin.utils.SubtypeUtilsAdditional.createDefaultSubtype
+import helium314.keyboard.latin.utils.ToolbarKey
 import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.utils.dpToPx
+import helium314.keyboard.latin.utils.getCodeForToolbarKey
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.updateSoftInputWindowLayoutParameters
 
@@ -84,6 +90,41 @@ class KeyboardSwitcher private constructor() {
     }
     private var emojiPalettes: EmojiPalettesView? = null
 
+    // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): Gboard-style features panel, opened
+    // from the strip's leftmost key. Same lazy ViewStub pattern as emoji / clipboard.
+    private val InputViewBinding.featuresPanelView: FeaturesPanelView get() {
+        featuresPanel?.let { return it }
+        val view = mainKeyboardFrame.featuresPanel.inflate() as FeaturesPanelView
+        view.listener = object : FeaturesPanelView.Listener {
+            override fun onFeatureSelected(feature: FeaturesPanelView.Feature) {
+                // hide the panel first, then open the real feature
+                hideFeaturesPanel()
+                when (feature) {
+                    FeaturesPanelView.Feature.THEME -> latinIME.launchSettings(SettingsDestination.Appearance)
+                    FeaturesPanelView.Feature.EMOJI,
+                    FeaturesPanelView.Feature.CLIPBOARD,
+                    FeaturesPanelView.Feature.ONE_HANDED,
+                    FeaturesPanelView.Feature.TEXT_EDITING -> {
+                        val key = when (feature) {
+                            FeaturesPanelView.Feature.EMOJI -> ToolbarKey.EMOJI
+                            FeaturesPanelView.Feature.CLIPBOARD -> ToolbarKey.CLIPBOARD
+                            FeaturesPanelView.Feature.ONE_HANDED -> ToolbarKey.ONE_HANDED
+                            else -> ToolbarKey.DPAD
+                        }
+                        val code = getCodeForToolbarKey(key)
+                        if (code != KeyCode.UNSPECIFIED)
+                            latinIME.onCodeInput(code, Constants.SUGGESTION_STRIP_COORDINATE, Constants.SUGGESTION_STRIP_COORDINATE, false)
+                    }
+                }
+            }
+
+            override fun onCloseRequested() = hideFeaturesPanel()
+        }
+        featuresPanel = view
+        return view
+    }
+    private var featuresPanel: FeaturesPanelView? = null
+
     // created on init, i.e. only available when set as active input method
     private lateinit var latinIME: LatinIME
     private lateinit var richImm: RichInputMethodManager
@@ -103,15 +144,17 @@ class KeyboardSwitcher private constructor() {
     val clipboardStrip get() = inputView?.mainKeyboardFrame?.stripContainer?.clipboardStrip
     val isShowingEmojiPalettes get() = emojiPalettes?.isShown == true
     val isShowingClipboardHistory get() = clipboardHistory?.isShown == true
+    val isShowingFeaturesPanel get() = featuresPanel?.isShown == true
 
     /** fork: updates the Emoji Kitchen sticker row of the emoji panel to the text before the cursor */
     fun refreshEmojiStickers() {
         if (isShowingEmojiPalettes) emojiPalettes?.refreshStickers()
     }
-    val isShowingPopupKeysPanel get () = !isShowingEmojiPalettes && !isShowingClipboardHistory && mainKeyboardView?.isShowingPopupKeysPanel == true
+    val isShowingPopupKeysPanel get () = !isShowingEmojiPalettes && !isShowingClipboardHistory && !isShowingFeaturesPanel && mainKeyboardView?.isShowingPopupKeysPanel == true
     val visibleKeyboardView get() = when {
         isShowingEmojiPalettes -> inputView?.emojiPalettesView
         isShowingClipboardHistory -> inputView?.clipboardHistoryView
+        isShowingFeaturesPanel -> inputView?.featuresPanelView
         else -> mainKeyboardView
     }
     val keyboardCapsMode get() = keyboard?.mId?.element?.capsMode ?: CapsMode.OFF
@@ -119,6 +162,7 @@ class KeyboardSwitcher private constructor() {
     val keyboardSwitchState: KeyboardSwitchState get() = when {
         isShowingEmojiPalettes -> KeyboardSwitchState.EMOJI
         isShowingClipboardHistory -> KeyboardSwitchState.CLIPBOARD
+        isShowingFeaturesPanel -> KeyboardSwitchState.FEATURES
         (keyboardLayoutSet == null || inputView?.keyboardView?.isShown != true) && stripContainer?.isShown != true -> KeyboardSwitchState.HIDDEN
         isShowingKeyboardId(KeyboardElement.SYMBOLS_SHIFTED) -> KeyboardSwitchState.SYMBOLS_SHIFTED
         else -> KeyboardSwitchState.OTHER
@@ -146,6 +190,7 @@ class KeyboardSwitcher private constructor() {
         this.inputView = inputView
         emojiPalettes = null
         clipboardHistory = null
+        featuresPanel = null
         inputView.wrapperView.keyboardActionListener = latinIME.mKeyboardActionListener
         inputView.keyboardView.setHardwareAcceleratedDrawingEnabled(isHardwareAcceleratedDrawingEnabled)
         inputView.keyboardView.setKeyboardActionListener(latinIME.mKeyboardActionListener)
@@ -324,12 +369,19 @@ class KeyboardSwitcher private constructor() {
         inputView.suggestionStripView.isVisible = latinIME.hasSuggestionStripView()
         clipboardHistory?.isGone = true
         clipboardHistory?.stopClipboardHistory()
+        featuresPanel?.isGone = true
     }
 
     fun onToggleKeyboard(toggleState: KeyboardSwitchState) {
         val currentState = keyboardSwitchState
         Log.w(TAG, "onToggleKeyboard() : Current = $currentState : Toggle = $toggleState")
         if (currentState == toggleState) {
+            if (toggleState == KeyboardSwitchState.FEATURES) {
+                // tapping the panel key again just closes the panel, it does
+                // not hide the whole keyboard
+                hideFeaturesPanel()
+                return
+            }
             if (!Settings.getInstance().readShowToolbarOnly()) {
                 latinIME.stopShowingInputView()
                 latinIME.hideWindow()
@@ -341,6 +393,8 @@ class KeyboardSwitcher private constructor() {
                 setEmojiKeyboard()
             } else if (toggleState == KeyboardSwitchState.CLIPBOARD) {
                 setClipboardKeyboard()
+            } else if (toggleState == KeyboardSwitchState.FEATURES) {
+                showFeaturesPanel()
             } else {
                 emojiPalettes?.stopEmojiPalettes()
                 emojiPalettes?.isGone = true
@@ -356,6 +410,27 @@ class KeyboardSwitcher private constructor() {
                     state.setLayout(LayoutDirective.Utility.SYMBOLS_SHIFTED)
             }
         }
+    }
+
+    // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): the features panel replaces the
+    // keyboard (like the emoji / clipboard panels), the strip above stays.
+    // Unlike emoji / clipboard, reloadMainKeyboard does NOT restore it.
+    fun showFeaturesPanel() {
+        val inputView = inputView ?: return
+        inputView.wrapperView.isGone = false
+        inputView.keyboardFrame.isGone = false
+        inputView.keyboardView.isGone = true
+        emojiPalettes?.stopEmojiPalettes()
+        emojiPalettes?.isGone = true
+        clipboardHistory?.stopClipboardHistory()
+        clipboardHistory?.isGone = true
+        inputView.featuresPanelView.isGone = false
+    }
+
+    fun hideFeaturesPanel() {
+        featuresPanel?.isGone = true
+        inputView?.keyboardFrame?.isGone = false
+        inputView?.keyboardView?.isGone = false
     }
 
     fun setOneHandedModeEnabled(enabled: Boolean, force: Boolean) {
@@ -576,6 +651,7 @@ class KeyboardSwitcher private constructor() {
             inputView.clipboardStripScrollView.isGone = true
             inputView.emojiTabStrip.isGone = false
             clipboardHistory?.isGone = true
+            featuresPanel?.isGone = true
             inputView.emojiPalettesView.startEmojiPalettes(
                 inputView.keyboardView.keyVisualAttribute,
                 latinIME.currentInputEditorInfo, latinIME.mKeyboardActionListener
@@ -597,6 +673,7 @@ class KeyboardSwitcher private constructor() {
             inputView.clipboardStripScrollView.post { inputView.clipboardStripScrollView.fullScroll(HorizontalScrollView.FOCUS_RIGHT) }
             inputView.clipboardStripScrollView.isGone = false
             emojiPalettes?.isGone = true
+            featuresPanel?.isGone = true
             inputView.clipboardHistoryView.startClipboardHistory(
                 latinIME.clipboardHistoryManager, inputView.keyboardView.keyVisualAttribute,
                 latinIME.currentInputEditorInfo, latinIME.mKeyboardActionListener
@@ -691,6 +768,7 @@ class KeyboardSwitcher private constructor() {
         SYMBOLS_SHIFTED(KeyboardElement.SYMBOLS_SHIFTED),
         EMOJI(KeyboardElement.EMOJI_RECENTS),
         CLIPBOARD(KeyboardElement.CLIPBOARD),
+        FEATURES(null),
         OTHER(null)
     }
 

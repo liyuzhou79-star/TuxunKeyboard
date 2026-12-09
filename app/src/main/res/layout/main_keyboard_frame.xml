@@ -37,6 +37,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout="@layout/clipboard_history_view" />
+        <ViewStub
+            android:id="@+id/features_panel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout="@layout/features_panel_view" />
 
         <ImageButton
             android:id="@+id/btn_stop_one_handed_mode"
