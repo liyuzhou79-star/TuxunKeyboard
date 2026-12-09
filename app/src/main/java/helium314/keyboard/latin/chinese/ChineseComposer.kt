@@ -460,7 +460,17 @@ class ChineseComposer(val engine: ChineseEngine) {
                 val buried = taken.withIndex()
                     .filter { (i, s) -> i >= FLOOR_DEEP && s.entry.word in fuzzyExact }
                     .minByOrNull { (_, s) -> s.score }
-                if (buried != null) {
+                // v1.0.10-2.1: the most-buried match is rescued only if it
+                // is a real word, not a dictionary ghost. Before this gate
+                // the floor rescued the lowest-score match unconditionally,
+                // which put ghosts in the top 10 (zhun -> 噂 freq 3,
+                // rank 29, pushing 尊 freq 260962 out; ran -> 瀼 freq 22;
+                // san -> 磉 freq 12; 10/50 battery inputs, Probe110c).
+                // When the most-buried match scores below the line there
+                // is no rescue at all — the natural order stands —
+                // instead of promoting the next candidate up (that would
+                // rescue 樽 freq 2441 for zhun and still push 尊 out).
+                if (buried != null && buried.value.score >= FLOOR_MIN_SCORE) {
                     taken.removeAt(buried.index)
                     taken.add(FLOOR_TOP - 1, buried.value)
                 }
@@ -655,6 +665,17 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val FLOOR_TOP = 10
         /** Only a fuzzy exact match buried at or beyond this rank is rescued (2x the window). */
         private const val FLOOR_DEEP = 2 * FLOOR_TOP
+        /**
+         * Minimum score a rescued floor word must have (v1.0.10-2.1): a
+         * fuzzy exact match scores freq/8, so 100 means freq >= 800.
+         * Measured on Probe110c (50-input battery, real composer top-12s,
+         * this dictionary): the rescued rank-10 words cluster at score
+         * 0-18 (10 inputs, all ghosts) and at 211+ (18 inputs, all real
+         * words); 100 sits mid-gap (~5x above the ghost max, ~2x below
+         * the legit min). If the dictionary is re-versioned, re-run
+         * Probe110c before trusting the number.
+         */
+        private const val FLOOR_MIN_SCORE = 100L
         /** Initials input (v1.0.8-8.1): fewest / most letters the whole input may have. */
         private const val INITIALS_MIN_LETTERS = 2
         private const val INITIALS_MAX_LETTERS = 4
