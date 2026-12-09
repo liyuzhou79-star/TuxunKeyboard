@@ -134,6 +134,24 @@ class ConversionDictionary(buffer: ByteBuffer) {
         return heap.sortedWith(compareByDescending<Pair<Int, Int>> { it.first }.thenBy { it.second }).map { readEntry(it.second) }
     }
 
+    /**
+     * Whether any entry key starts with [prefix], regardless of how many more
+     * syllables follow it. Only answers existence, so it stops at the first
+     * entry at the lower bound — the cheap probe that lets the initials search
+     * ([ChineseComposer]) prune a syllable branch that cannot spell any real
+     * word, instead of enumerating every combination to the end. An entry
+     * counts when its key starts with the prefix bytes: either the prefix
+     * covers the whole key except possibly the tail of its last syllable
+     * ([PREFIX_MATCH]), or the key continues with more syllables
+     * ([PREFIX_OTHER_LENGTH]).
+     */
+    fun hasPrefix(prefix: String): Boolean {
+        val q = prefix.toByteArray(Charsets.UTF_8)
+        val i = lowerBound(q)
+        if (i >= size) return false
+        return prefixState(i, q) != PREFIX_OUT
+    }
+
     private fun readFreq(i: Int): Int {
         var p = entryStart(i)
         var tabs = 0
