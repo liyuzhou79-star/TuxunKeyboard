@@ -85,14 +85,18 @@ public class KeyboardView extends View {
     // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-4 K02): M3E press scale for keys.
     private static final float PRESSED_KEY_SCALE = 0.97f;
 
-    // 鯨魚鍵盤 v1.0.4 (DESIGN.md v1.0.4-2.1): release spring-back — one 140ms
+    // 鯨魚鍵盤 v1.0.5 (DESIGN.md v1.0.5-2.1): release spring-back — one 150ms
     // Overshoot interpolation after release (0.97 -> 1.0 with a whisper past 1.0,
-    // tension 3.0, peak ≈ 1.008), driven by postOnAnimation. System interpolator,
+    // tension 3.5, peak ≈ 1.009), driven by postOnAnimation. System interpolator,
     // no custom spring curve; the per-key start time lives on the Key itself
-    // (see Key.mReleaseAnimationStartTime).
-    private static final long RELEASE_ANIMATION_DURATION_MS = 140;
+    // (see Key.mReleaseAnimationStartTime). Peak is computed, not estimated:
+    // f(t) = (t-1)^2 * ((tension+1)(t-1)+tension) + 1, max at
+    // t = 1 - 2*tension / (3*(tension+1)) = 1 - 7/13.5 ≈ 0.4815, f_max ≈ 1.31367;
+    // key scale = 1 + 0.03*(f-1) = 1.00941 ≈ 1.009 (was 1.0075 ≈ 1.008 at
+    // tension 3.0 in v1.0.4; the design card's "≈ 1.010" rounds this up).
+    private static final long RELEASE_ANIMATION_DURATION_MS = 150;
     private static final OvershootInterpolator RELEASE_OVERSHOOT_INTERPOLATOR =
-            new OvershootInterpolator(3.0f);
+            new OvershootInterpolator(3.5f);
 
     // Main keyboard
     // TODO: Consider having a dummy keyboard object to make this @NonNull
@@ -391,7 +395,7 @@ public class KeyboardView extends View {
 
     // Release spring-back scale (鯨魚鍵盤 v1.0.3, DESIGN.md v1.0.3-2.2): a pressed key
     // stays at 0.97; a released key grows back to 1.0 with a small overshoot over
-    // 140ms (v1.0.4, was 120ms); anything else draws at 1.0. The pressed branch wins, so a re-press
+    // 150ms (v1.0.5, was 140ms in v1.0.4); anything else draws at 1.0. The pressed branch wins, so a re-press
     // mid-animation can never leave a key stuck scaled; the timestamp lives on the
     // Key, so a keyboard rebuild drops the state with the old Key objects.
     private float getKeyDrawScale(@NonNull final Key key) {

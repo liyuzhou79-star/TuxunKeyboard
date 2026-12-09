@@ -389,7 +389,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     @Override
     public void onKeyReleased(@NonNull final Key key, final boolean withAnimation) {
         key.onReleased();
-        startKeyReleaseAnimation(key); // 鯨魚鍵盤 v1.0.4 (DESIGN.md v1.0.4-2.1): 140ms Overshoot spring-back (was 120ms in v1.0.3)
+        startKeyReleaseAnimation(key); // 鯨魚鍵盤 v1.0.5 (DESIGN.md v1.0.5-2.1): 150ms Overshoot spring-back, tension 3.5, peak ≈ 1.009 (was 140ms / 3.0 / ≈ 1.008 in v1.0.4)
         invalidateKey(key);
         if (key.hasPreview()) {
             if (withAnimation) {
