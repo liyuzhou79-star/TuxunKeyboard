@@ -2358,3 +2358,27 @@
 - zhg→中国（等他拍板，shg 出手工撞明令）。
 - 语音；回弹／?123／朋友圈；书写 UI 三项（等他放行，若中途放行了也不併進本版，滾進 v1.0.34）。
 - 直邻进 STANDARD（v1.0.20 的决定不翻案）；不新设纠正档位、不改任何频度门与惩罚系数。
+
+### v1.0.33-4. 实现跟进（实测后补，设计卡初版三处按实测修正）
+
+- 斜邻下标双边界（实现 bug，探针当场抓到）：初版只卡了 i-1 ≥ 0，home 行 l（i=8）往下找 bottom 行（长 7）时 i-1=7 越界，Probe133 在 lijj 上崩（StringIndexOutOfBoundsException，neighbors:512）。修法：i-1 也要 < nrow.length。已修，Probe133 全表跑通。卡片定义「存在的才算」本身是对的，是实现漏了上界。
+- kafti 是错的探针（初版卡片写错的用例）：kafei→kafti 的错是 t 替 e，相隔两键，不是斜邻（t 的斜邻是 f／h）；t→e 不在任何邻键表里，基线和修后都是 MISS，不算斜邻的案子。改成 katei（f 错打成 t，t→f 是下左斜邻）→ 咖啡 #1。
+- zhongvuo→中国不是斜邻机制的案子（初版验收第二条写错了），但本版修好了它：诊断探针实测 correctRaw("zhongvuo", STANDARD) 表里有 zhongguo，exact("zhong guo") 首词中国 500000；但纠正层只取频度第一的纠正，众多 500365 以 365 之差压过中国，zhongguo 轮不到处理。修法是本版做的纠正层多优胜者（见下）：后几条纠正的整 key 词也进榜，中国现在 #10（原 MISS；提示仍是 zhongvuo → zhongduo，因众多仍是第一纠正）。#10 偏弱——纠正层插在整长候选之后——但已进榜，不再是 MISS；再往前提是下一版的议题。
+- 斜邻进两档的回归与修法（iteration 2→3，七处回归全修，全是斜邻进表后的连锁反应）：
+  - 全大写抑制纠正层（HELLO 修法）：HELLO 会走 l→i 斜邻替成 heilo 提交为黑。修法在 composer 入口：raw 全大写时不进纠正层（NIHAO 仍转你好，因整串读法不走纠正层；大小写混杂保留纠正）。小写 hello→黑仍是未钉住的边角（须英文词表，另议）。
+  - 纠正层多优胜者（meiyuo／zhongvuo 修法）：循环不再第一条加词后 break；后几条纠正只加整 key 词（meiyuo：meiguo→美国 #1、meiyou→没有 #2；zhongvuo：中国 #10）。提示只设一次；待定提示的确认规则见下。第一条有效纠正仍是唯一能拼装短语的那条（woaizhonggup／xiexienim／zaijiam 不变）。
+  - 尾巴关口前缀稳定（woaih 提示修法的一半）：尾部替换只许修尾巴——替换前输入的尾两片（前一音节＋孤尾字母）必须并成替换串的最后一音节，之前全对。woaih→woaiu 把 ai 拆成 a＋iu，不算尾修。
+  - 尾巴关口二片拒绝（nih／nag 修法，iteration 3 定罪）：斜邻把尾巴关口撑大了——h→u 使 nih 读成 niu、g→n 使 nag 读成 nan，关口一开纠正层就跑，八个单字词块把你好／那个挤出榜（基线关口是关的：h 的邻键 g／j、g 的邻键 f／h 都拼不成）。定罪：二片输入［音节，孤尾字母］的合并会把整个输入重读成一个音节，前面无可保的前缀；真正的尾修须在合并对之前留一个完整音节。所以二片输入永不算尾部打错（关口只在输入不可切或 ≥3 片时开；zaijiam／xiexienim 是 3／4 片，不受影响；buhaoyisj 是整串不可切，走旧测试）。修后 nih（fuzzy off）你好 #4、nag 那个 #1，与基线一致，纠正层根本不跑。
+  - 逐音节分数上限＋比率限制（xingqiji 修法，iteration 3）：逐音节纠正无档进主榜，斜邻纠正会顶掉原串读法（xingqiji→星期一 99145/16=6196 压过星期几 5415）。修法：逐音节纠正分数不得超过原串最佳读法（同模糊尾音上限的平滑公式）。但无比率的上限太狠：它把 501039 频的喜欢压到 1090 频的戏团之下（xituan #2）、500592 频的很好压到 2845 频的很饱之下（henbao #5）。所以上限只在纠正频度 ≤32 倍上限时生效（xingqiji 99145 是 5415 的 18 倍，吃上限；xituan 460 倍、henbao 176 倍，直接胜出）。修后 xingqiji 星期几 #1（星期一 #2）、xituan／henbao 回 #1。
+  - 待定确认规则（woaih 提示修法，CONFIRM_MIN_FREQ=100_000）：待定提升只由整 key 加词（任意频度，如谢谢您 42360）或真正常见的部分词（频度 ≥100_000，如 shijiee→shijier 的实际 500916）确认；不确认的加词丢掉、待定保留、提示不发（woaih→woaiu 的我啊 67120 不确认，woaih 仍无提示；shijiee 仍有提示）。
+  - insertAt R5（xiexienim 排位修法；nih 同形守卫）：待定提升把短词移到 0 后，旧「第一个短项」规则会把纠正块插到 0、压过整长前缀词；只在被提升的词比纠正块最长词还短时改插到最后一个整长候选之后。被提升的词与块等长时（xiexienim 谢谢你 3 字 vs 谢谢您 3 字）走旧规则，谢谢您 #1。nih 的同形（你被提升、八个单字牛词成块）实测已由尾巴关口修好、纠正层根本不跑，此分支现为守卫：若纠正层对某输入跑起来且提升了比块短的词，它仍把块放在整长候选之后。
+  - 试过又撤回的两处（记下来别重踩）：① 逐音节纠正禁斜邻——katei 的咖啡只能走逐音节（tei→fei，t→f 斜邻；整串纠正层不跑，因 katei 整串可读），禁了就丢咖啡，改回全开，用上限管排位。② 纠正层 10k 频度底——多优胜者会把频 153 的金伊娜（jintina→jinyina）带到 #2；加底拦住了它，但也拦住了合法短语明天见（频度 <10k），整版回归红在 phraseAssemblyTailTypos，已撤回。金伊娜 #2 留作下一版议题（须按音节数／频度另定底，不能一刀切）。
+- 验收实测（Probe133-v4，终版）：
+  - [x] A 组 15 条全部进前 10：12 条 #1（buhaoyisj／woainj／tianqj／zijj／lijj／xihkan／vuojia／mingtixn／mingtiaj／dianbua／katei／xituan／henbao）；yisj→意思 #3、ganhei→干杯 #3——排在前面的艺术家／一时间、暗黑／干涸是基线就有的原串读法（基线 top5 相同），不是斜邻对头纠正；斜邻对头（一宿／天去／自居／李菊／多家／西元／很闹）一律在后或不出。
+  - [x] 主目标 buhaoyisj→不好意思 #1＋提示 buhaoyisj → buhaoyisi。
+  - [x] 基线错提示变对两处：mingtixn 提示 mingtixn → mingtian（明天 #1）、dianbua 提示 dianbua → dianhua（电话 #1、点吧已不在前 5）。zhongvuo 提示仍是 zhongvuo → zhongduo（众多仍是第一纠正；中国已进榜 #10）。
+  - [x] xituan／henbao／katei #1 但无提示：词是逐音节纠正先进榜的，整串纠正的提示待定未被后一条纠正确认，按 v1.0.32 待定提升规则就不发提示；词对了就不算 fail。
+  - [x] 红线：qqq／zxw／shg 仍 dictWords=[]；fan→方 #9、zhun→准 #1、nhao→你好 #1、nihap→你好 #1 不动；shijiee→世界 #1＋提示、实际不在列；shijiew／woaizhongguo／shijie 仍无提示；woaizhonggup→我爱中国 #1＋提示。
+  - [x] 回归（实测）：核心单测 123/123（119 基线＋4 新题：correctionDiagonalBuhaoyisj／Xihkan／Vuojia／Katei；另改写两题钉：correctionStrongNihakToNihai 的 STANDARD 段——斜邻 k→o 使你好 #1＋提示，论证是你好比你还更可能是 nihak 的本意，STRONG 段不动；phraseAssemblyTailTypos 删已失效的 buhaoyisj「无候选」块）。Probe131 全表 want 全 #1，只剩 2–5 名洗牌（斜邻纠正的新词，如 jintina 的金伊娜 #2——见上条撤回的底）。Probe132 全表：buhaoyisj MISS→#1、xingqiji 回 #1（星期一 #2）、woele #2→#1，其余 want 全 #1（zaochen 仍 #2，与基线同）。Probe110c 与基线逐字一致。
+- 后续设计议题（不做，留给下一版）：① 纠正层幽灵词底——多优胜者把低频整 key 词也带进榜（jintina→金伊娜 153 频 #2）；须按词的音节数／频度另定底，10k 一刀切会杀明天见。② zhongvuo 中国 #10 再往前提（纠正层插位）。③ hebeishui→喝杯水（逐块只取顶词，须字级消歧／语言模型）。④ 小写 hello→黑（须英文词表或别的信号）。
+
