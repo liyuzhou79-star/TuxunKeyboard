@@ -67,7 +67,7 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build with Gradle
-        run: ./gradlew assembleDebug --stacktrace
+        run: ./gradlew assembleDebug
 
       # v1.0.8-7: the debug APK must be signed by the pinned test keystore
       # (app/test-signing.jks). Two independent checks, both must pass:
