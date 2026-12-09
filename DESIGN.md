@@ -2006,7 +2006,7 @@
 
 ### 測試（CI 要跑的）
 
-- ButtonGroupCrashTest（Robolectric＋Compose）：真外觀風格設定內容，360dp 手機寬（未修必崩：剩餘空間＜minWidth）＋95dp 極窄寬（未修：0 顆放得下、4 個標籤全消失），斷言不崩且 4 個風格標籤都在；另有純 JVM 的 Constraints.copy 復現（minWidth 900／maxWidth 95 拋錯）＋coerce 不拋錯。
+- ButtonGroupCrashTest（純 JVM，不再走 Compose test rule）：v1.0.25-8 改寫——Robolectric 下 createComposeRule 起不來（ActivityScenario 解析不到 ComponentActivity；src/test/AndroidManifest.xml 與 testImplementation ui-test-manifest 兩輪都已在 CI 證實無效，詳見測試檔頭）。改拿真的 material3 1.5.0 ButtonGroupMeasurePolicy（private class，用反射取），用假 Measurable／Placeable 在崩潰約束（minWidth＝maxWidth＝900）下量 4 顆膠囊（1072px）＋overflow indicator，斷言未修復時拋錯、coerceMinWidthToMaxWidth（minWidth→0）與 NarrowSafeRow 約束（minWidth 0／maxWidth Infinity）下不拋、量出寬分別是 888／1108。另有純 JVM 的 Constraints.copy 復現（minWidth 900／maxWidth 95 拋錯）＋coerce 不拋錯。注意：這層只釘量測，組成後的設定頁標籤能不能在畫面上點到，只能等真機驗（見驗收清單）。
 - VoiceKeyFlowTest（Robolectric，沿用 InputTest 支架）：種好內置模型檔（精確大小）＋授好權限＋假音訊／假辨識，點麥克風鍵 → 斷言錄音列出現、走到辨識回調、文字「你好」進輸入框、再點一次還能錄（狀態回 IDLE）；另釘拒絕權限（不崩、回 IDLE、可再點）與 manifest taskAffinity="com.tuxun.keyboard.voice"。
 - 真機驗收（等他回話，不許代他驗）：點麥克風鍵 → 鍵盤保持彈著 → 錄音列出現 → 說話 → 文字進輸入框；進外觀頁不閃退；去設定→語音模型頁點「允許」授權後再點麥克風鍵不再彈對話框。
 
