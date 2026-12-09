@@ -28,7 +28,7 @@
         android:imeSubtypeLocale="zh_CN"
         android:languageTag="zh-CN"
         android:imeSubtypeMode="keyboard"
-        android:imeSubtypeExtraValue="KeyboardLayoutSet=MAIN:qwerty,CombiningRules=zh_pinyin,EmojiCapable"
+        android:imeSubtypeExtraValue="KeyboardLayoutSet=MAIN:qwerty|SYMBOLS:symbols_zh,CombiningRules=zh_pinyin,EmojiCapable"
         android:isAsciiCapable="true"
     />
     <!-- fork: Chinese conversion subtypes, handled by helium314.keyboard.latin.chinese.ChineseInputHandler -->
@@ -38,7 +38,7 @@
         android:imeSubtypeLocale="zh_TW"
         android:languageTag="zh-TW"
         android:imeSubtypeMode="keyboard"
-        android:imeSubtypeExtraValue="KeyboardLayoutSet=MAIN:bopomofo,CombiningRules=zh_zhuyin,NoShiftKey,EmojiCapable"
+        android:imeSubtypeExtraValue="KeyboardLayoutSet=MAIN:bopomofo|SYMBOLS:symbols_zh,CombiningRules=zh_zhuyin,NoShiftKey,EmojiCapable"
         android:isAsciiCapable="false"
     />
     <subtype android:icon="@drawable/ic_ime_switcher"

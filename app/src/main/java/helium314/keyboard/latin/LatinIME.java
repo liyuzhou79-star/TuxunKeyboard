@@ -1153,6 +1153,13 @@ public class LatinIME extends InputMethodService implements
         requestHideSelf(0);
     }
 
+    // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): the strip's leftmost key opens the
+    // features panel; the panel itself lives in KeyboardSwitcher.
+    @Override
+    public void onShowFeaturesPanel() {
+        mKeyboardSwitcher.onToggleKeyboard(KeyboardSwitcher.KeyboardSwitchState.FEATURES);
+    }
+
     @Override
     public void onDisplayCompletions(final CompletionInfo[] applicationSpecifiedCompletions) {
         if (DebugFlags.DEBUG_ENABLED) {
@@ -1679,11 +1686,19 @@ public class LatinIME extends InputMethodService implements
     }
 
     public void launchSettings() {
+        launchSettings(null);
+    }
+
+    // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): the features panel opens the
+    // appearance page directly; screen is a SettingsDestination route, e.g.
+    // "appearance". Null opens the settings root, as before.
+    public void launchSettings(final String screen) {
         mInputLogic.commitTyped(mSettings.getCurrent(), LastComposedWord.NOT_A_SEPARATOR);
         requestHideSelf(0);
         closeMainKeyboard();
         Intent intent = new Intent();
         intent.setClass(LatinIME.this, SettingsActivity2.class);
+        if (screen != null) intent.putExtra("screen", screen);
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);

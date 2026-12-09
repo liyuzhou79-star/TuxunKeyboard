@@ -165,6 +165,10 @@
     <string name="user_dict_word_exists">這個詞已經在詞典裡了。</string>
     <string name="up" tools:keep="@string/up">上</string>
     <string name="emoji" tools:keep="@string/emoji">表情符號</string>
+    <!-- 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): features panel items -->
+    <string name="features_panel_theme">主題</string>
+    <string name="features_panel_text_editing">文本編輯</string>
+    <string name="features_panel_close">關閉</string>
     <string name="theme_colors">顏色</string>
     <string name="layout_phone" tools:keep="@string/layout_phone">電話</string>
     <string name="action_none">無</string>
