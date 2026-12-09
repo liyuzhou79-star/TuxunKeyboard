@@ -115,7 +115,7 @@ class ChineseComposer(val engine: ChineseEngine) {
      * it converts only when some real phrase continues the typed key ("nih" ->
      * 你好); otherwise the input is a mistype ("nihap") and correction may fire.
      */
-    private fun exactlyConvertible(syl: List<Syllable>, dict: ConversionDictionary, exact: (String) -> List<ConversionDictionary.Entry>): Boolean {
+    private fun exactlyConvertible(syl: List<Syllable>, dict: ConversionDictionary, exact: (String) -> List<ConversionDictionary.Entry>, fullPrefix: List<ConversionDictionary.Entry>? = null): Boolean {
         val complete = if (syl.last().complete) syl.size else syl.size - 1
         val ok = BooleanArray(complete + 1) { it == complete }
         for (i in complete - 1 downTo 0) {
@@ -128,7 +128,13 @@ class ChineseComposer(val engine: ChineseEngine) {
         if (!ok[0]) return false
         if (complete < syl.size) {
             val fullKey = syl.joinToString(" ") { it.key }
-            val continued = dict.prefix(fullKey, 1).isNotEmpty()
+            // v1.0.3 opt: the caller passes the main loop's already-computed
+            // prefix completions for this same full key when it has them, so
+            // this existence check does not rescan the whole matching range.
+            // A non-empty top-40 list and a top-1 lookup agree on emptiness,
+            // so the check is identical; corrected syllables pass nothing and
+            // keep the direct lookup.
+            val continued = (fullPrefix ?: dict.prefix(fullKey, 1)).isNotEmpty()
                 || userWords?.prefix(fullKey, 1)?.isNotEmpty() == true
             if (!continued) return false
         }
@@ -166,6 +172,9 @@ class ChineseComposer(val engine: ChineseEngine) {
         val fuzzyCache = HashMap<String, List<String>>()
         fun fuzzyCached(keys: List<String>): List<String> =
             fuzzyCache.getOrPut(keys.joinToString(" ")) { engine.fuzzyVariants(keys, options) }
+        // v1.0.3 opt: the main loop's prefix completions for the full key,
+        // reused by exactlyConvertible's continuation check below (see there).
+        var fullPrefix: List<ConversionDictionary.Entry>? = null
         val seen = HashSet<String>()
         val result = ArrayList<Candidate>()
         val lastIncomplete = !syl.last().complete
@@ -200,7 +209,9 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // user words whose pinyin starts with what was typed, still pinned first
                 userWords?.let { for ((i, e) in it.prefix(baseKey, FULL_LIMIT).withIndex()) put(e, Long.MAX_VALUE - i) }
                 if (lastIncomplete) {
-                    for (e in dict.prefix(baseKey, PREFIX_LIMIT)) put(e, e.freq.toLong() / PREFIX_PENALTY)
+                    val completions = dict.prefix(baseKey, PREFIX_LIMIT)
+                    fullPrefix = completions
+                    for (e in completions) put(e, e.freq.toLong() / PREFIX_PENALTY)
                     // fuzzy variants of the unfinished last syllable, as prefixes:
                     // "sa" also completes to 上/商 (via fuzzy "sha" -> shang), not just 沙
                     for (variant in variants)
@@ -219,7 +230,7 @@ class ChineseComposer(val engine: ChineseEngine) {
         // 我爱中国) converts fine through shorter exact matches and must not be
         // "corrected". Correct input is untouched for the same reason.
         var hint: String? = null
-        if (options.correction != CorrectionStrength.OFF && !exactlyConvertible(syl, dict, ::exactCached)) {
+        if (options.correction != CorrectionStrength.OFF && !exactlyConvertible(syl, dict, ::exactCached, fullPrefix)) {
             val correctedResults = ArrayList<Candidate>()
             fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int) {
                 for (e in entries) if (seen.add(e.word)) correctedResults.add(Candidate(e.word, count))

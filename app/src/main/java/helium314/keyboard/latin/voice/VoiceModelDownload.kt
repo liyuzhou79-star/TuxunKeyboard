@@ -44,12 +44,24 @@ object VoiceModelDownload {
     fun prepare(context: Context): Boolean {
         cancelRequested.set(false)
         _progress.value = 0f
-        val ready = SherpaVoiceEngine.prepareModelFromAssets(
-            context,
-            onProgress = { _progress.value = it },
-            isCancelled = { cancelRequested.get() },
-        )
-        _progress.value = null
-        return ready
+        // v1.0.3 opt (stability): the progress must always clear again, and
+        // this must never throw. Without the finally, an unexpected failure
+        // inside the copy would leave isRunning true forever (the settings
+        // row would show progress forever and the voice row would refuse to
+        // start), and in OfflineVoiceInput the preparing thread would die
+        // before posting back, leaving the voice key stuck in PREPARING until
+        // the IME restarts. prepareModelFromAssets already catches its own
+        // copy errors, so this only guards the unexpected path.
+        return try {
+            SherpaVoiceEngine.prepareModelFromAssets(
+                context,
+                onProgress = { _progress.value = it },
+                isCancelled = { cancelRequested.get() },
+            )
+        } catch (_: Exception) {
+            false
+        } finally {
+            _progress.value = null
+        }
     }
 }

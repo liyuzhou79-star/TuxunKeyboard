@@ -39,7 +39,15 @@ object ThemeMode {
         if (!prefs.contains(Settings.PREF_THEME_MODE)) {
             return if (prefs.getBoolean(Settings.PREF_THEME_DAY_NIGHT, Defaults.PREF_THEME_DAY_NIGHT)) SYSTEM else LIGHT
         }
-        return prefs.getString(Settings.PREF_THEME_MODE, Defaults.PREF_THEME_MODE) ?: Defaults.PREF_THEME_MODE
+        // v1.0.3 opt (stability): coerce an unknown stored value back to the
+        // default instead of passing it on. isDark already treats unknown
+        // values as "follow system", but AppearanceScreen looks the mode up
+        // with options.first { it.first == current }, which throws on an
+        // unknown value and would crash the whole screen on open. Only a
+        // corrupt preference (or a value written by another version) can get
+        // here; known values pass through unchanged.
+        val stored = prefs.getString(Settings.PREF_THEME_MODE, Defaults.PREF_THEME_MODE)
+        return if (stored == LIGHT || stored == DARK || stored == SYSTEM) stored else Defaults.PREF_THEME_MODE
     }
 
     fun isDark(prefs: SharedPreferences, systemDark: Boolean): Boolean = when (current(prefs)) {

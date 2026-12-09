@@ -20,3 +20,9 @@
 # silence those warnings — CI run 48119919962 failed on exactly this.
 -dontwarn androidx.window.extensions.**
 -dontwarn androidx.window.sidecar.**
+
+# 鯨魚鍵盤 v1.0.3 opt: DynamicResourceKeep only exists to reference strings
+# that are otherwise only reached through Resources.getIdentifier() (see the
+# file itself). Keep the class so R8's resource shrinking sees the references
+# and does not strip those strings from the APK.
+-keep class helium314.keyboard.latin.utils.DynamicResourceKeep { *; }

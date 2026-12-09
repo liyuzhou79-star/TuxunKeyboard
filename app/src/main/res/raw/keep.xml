@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  鯨魚鍵盤 v1.0.3 opt: shrinkResources is on for the debug build, and the
+  resources below are only reached through Resources.getIdentifier() with
+  names built at runtime, so the shrinker cannot see the reference. Without
+  this file it would silently delete them and the UI would show raw names
+  (e.g. "clipboard") instead of the translated text.
+
+  Location matters: this file used to live in res/values/keep.xml, but the
+  v1.0.2 APK shipped without 74 of these strings anyway — AGP 9.1.1 runs R8
+  optimized resource shrinking, which does not read keep rules from
+  res/values/ (the Android docs put the keep file in res/raw/, e.g.
+  res/raw/keep_my_package.xml). The same list is also enforced in code by
+  latin/utils/DynamicResourceKeep.kt, which references every name as
+  R.string so a mistake fails the build loudly instead of silently dropping
+  a string; keep the two in sync.
+
+  Families and where the names come from:
+  - label_* : key labels, TextKeyData.getStringResIdByName("label_" + name)
+    and "!string/label_*" in keyboard layout files.
+  - layout_* : LayoutPickerDialog / LayoutEditDialog ("layout_" + name).
+  - theme_name_* : ColorThemePickerDialog ("theme_name_" + name).
+  - style_name_* : AppearanceScreen ("style_name_" + name).
+  - popup_keys_* : ReorderSwitchPreference ("popup_keys_" + name).
+  - toolbar_mode_* : ToolbarScreen ("toolbar_mode_" + mode, v1.0.3 opt —
+    this family was missing from the v1.0.2 keep list entirely).
+  - bare toolbar-key names: ToolbarKey enum values, lowercased
+    (ToolbarUtils / ToolbarKeysCustomizer / ReorderSwitchPreference call
+    getStringResourceOrName("") with e.g. "clipboard", "redo", "emoji").
+    Most of them have no R.string reference anywhere in code, so they would
+    all be stripped without this list. Every name here was verified to exist
+    in values/strings.xml.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@string/label_*,@string/layout_*,@string/theme_name_*,@string/style_name_*,@string/popup_keys_*,@string/toolbar_mode_*,@string/voice,@string/clipboard,@string/numpad,@string/dpad,@string/undo,@string/redo,@string/settings,@string/select_all,@string/select_word,@string/copy,@string/cut,@string/paste,@string/one_handed,@string/floating,@string/split,@string/incognito,@string/autocorrect,@string/clear_clipboard,@string/close_history,@string/emoji,@string/left,@string/right,@string/up,@string/down,@string/word_left,@string/word_right,@string/page_up,@string/page_down,@string/full_left,@string/full_right,@string/page_start,@string/page_end,@string/background_gathering" />
