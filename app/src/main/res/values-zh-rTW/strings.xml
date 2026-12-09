@@ -616,6 +616,8 @@
     <string name="voice_model_delete">刪除</string>
     <string name="voice_model_delete_title">刪除這個模型？</string>
     <string name="voice_model_delete_message">下載的模型檔案會被刪除，之後可以重新下載。</string>
+    <string name="voice_model_download_title">下載這個模型？</string>
+    <string name="voice_model_download_message">下載會立即開始，完成後會自動切換使用。</string>
     <string name="voice_model_deleted">模型已刪除</string>
     <string name="voice_model_switched">語音模型已切換</string>
     <string name="voice_model_about_privacy">辨識全程在本機進行，錄音不上傳。聯網權限只在你點下載時使用，只用來下載模型檔案。</string>

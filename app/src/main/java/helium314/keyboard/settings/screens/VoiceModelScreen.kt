@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.utils.CloseIcon
 import helium314.keyboard.latin.voice.OfflineVoiceInput
@@ -76,6 +77,9 @@ fun VoiceModelScreen(
     }
     val activeId = remember(downloadStates, modelsVersion) { VoiceModels.getActiveId(ctx) }
     var deleteTarget by remember { mutableStateOf<VoiceModels.Descriptor?>(null) }
+    // M3E (v1.0.9, S19): the model a download was requested for; set by the
+    // row / Download button, cleared by either dialog button.
+    var downloadTarget by remember { mutableStateOf<VoiceModels.Descriptor?>(null) }
     val switchedMsg = stringResource(R.string.voice_model_switched)
     val deletedMsg = stringResource(R.string.voice_model_deleted)
 
@@ -187,7 +191,10 @@ fun VoiceModelScreen(
                                         description = description,
                                         onClick = {
                                             if (isInstalled) selectModel(descriptor)
-                                            else if (!isDownloading) startDownload(descriptor)
+                                            // M3E (v1.0.9, S19): a download starts only
+                                            // after the confirmation dialog, never
+                                            // directly from the row tap.
+                                            else if (!isDownloading) downloadTarget = descriptor
                                         },
                                         icon = R.drawable.sym_keyboard_voice_rounded,
                                     ) {
@@ -219,7 +226,10 @@ fun VoiceModelScreen(
                                             }
                                             else -> {
                                                 Button(
-                                                    onClick = { startDownload(descriptor) },
+                                                    // M3E (v1.0.9, S19): opens the download
+                                                    // confirmation dialog; the download itself
+                                                    // starts only from its confirm button.
+                                                    onClick = { downloadTarget = descriptor },
                                                     shapes = ButtonDefaults.shapes(),
                                                 ) {
                                                     Text(
@@ -287,6 +297,31 @@ fun VoiceModelScreen(
             title = { Text(stringResource(R.string.voice_model_delete_title)) },
             content = { Text(stringResource(R.string.voice_model_delete_message)) },
             confirmButtonText = stringResource(R.string.voice_model_delete),
+        )
+    }
+    // M3E (v1.0.9, S19): the fourth S19 confirmation dialog — confirm before
+    // downloading a model. A download is ~226 MB / ~26 MB and used to start
+    // on one tap with no confirmation. Per S19 this is the one dialog that
+    // cannot be dismissed by tapping outside or pressing back; only the
+    // Cancel / Download buttons close it. The size comes from the row
+    // summary shown in the dialog, so no second number is computed here.
+    val dTarget = downloadTarget
+    if (dTarget != null) {
+        ConfirmationDialog(
+            onDismissRequest = { downloadTarget = null },
+            onConfirmed = {
+                downloadTarget = null
+                startDownload(dTarget)
+            },
+            properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
+            title = { Text(stringResource(R.string.voice_model_download_title)) },
+            content = {
+                Text(
+                    stringResource(summaryRes(dTarget)) + "\n\n"
+                        + stringResource(R.string.voice_model_download_message)
+                )
+            },
+            confirmButtonText = stringResource(R.string.voice_model_download),
         )
     }
 }
