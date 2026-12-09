@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ChineseComposerTest {
@@ -315,19 +316,25 @@ class ChineseComposerTest {
         assertTrue(c.candidates.any { it.text == "拿" })
     }
 
-    @Test fun fuzzyTailSihDoubleSwapShiFen() {
-        // v1.0.5-4.1, rewritten v1.0.7-1.1 (was fuzzyTailSihGivesSiFaTop10):
-        // the double swap adds "shi f" words, so 十分 (rank 7) now takes the
-        // top-10 slot 司法 held — 司法 is still in the list (rank 14), just
-        // displaced by a higher-frequency double-swap word. The exact prefix
-        // still keeps 似乎 first and 四海 in the top 10.
+    @Test fun fuzzyTailSihDoubleSwapFreqGate() {
+        // v1.0.5-4.1, rewritten v1.0.7-1.1 (was fuzzyTailSihGivesSiFaTop10),
+        // rewritten v1.0.8-1.1 (was fuzzyTailSihDoubleSwapShiFen): the
+        // double swap used to add "shi f" words at full 1/16 score, so
+        // 十分 (rank 7) and 是否 (rank 6) took top-10 slots and 司法 fell
+        // to rank 14. Probe108 showed all four "shi f" intruders sit at
+        // freq 311600–501736, so the v1.0.8 frequency gate (freq < 250000)
+        // keeps them out of the double-swap loop entirely — they are not
+        // reachable through any less-swapped key either. 司法 is back at
+        // rank 10, 似乎 stays first and 四海 stays in the top 10.
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("sih")
         assertEquals("似乎", c.candidates.first().text)
         assertTrue(c.candidates.take(10).any { it.text == "四海" }, c.candidates.take(10).toString())
-        assertTrue(c.candidates.take(10).any { it.text == "十分" }, c.candidates.take(10).toString())
-        assertTrue(c.candidates.any { it.text == "司法" }, c.candidates.toString())
-        assertFalse(c.candidates.take(10).any { it.text == "司法" }, c.candidates.take(10).toString())
+        assertEquals(10, c.candidates.indexOfFirst { it.text == "司法" } + 1, c.candidates.take(15).toString())
+        assertFalse(c.candidates.any { it.text == "十分" }, c.candidates.toString())
+        assertFalse(c.candidates.any { it.text == "是否" }, c.candidates.toString())
+        assertFalse(c.candidates.any { it.text == "示范" }, c.candidates.toString())
+        assertFalse(c.candidates.any { it.text == "释放" }, c.candidates.toString())
         assertTrue(c.candidates.any { it.text == "四方" })
         assertNull(c.correctionHint)
     }
@@ -708,12 +715,19 @@ class ChineseComposerTest {
         // double swap adds "li r" words, so 例如 (rank 4) takes a top-10
         // slot and 你俩 drops to rank 12 — still in the list, just displaced
         // by a higher-frequency double-swap word.
+        // v1.0.8-1.1: the frequency gate (freq < 250000) keeps 例如 /
+        // 利润 / 理念 (all ~500k) out of the double-swap loop, so 你俩 is
+        // back at rank 9. 理论 / 力量 / 利率 stay in the top 10 — they
+        // were never double-swap-only, they come through the whole-key
+        // variant prefix "li l", which the gate does not touch.
         val nil2 = ChineseComposer(engine)
         nil2.typeAll("nil")
         assertEquals("你来", nil2.candidates.first().text)
-        assertTrue(nil2.candidates.take(10).any { it.text == "例如" }, nil2.candidates.take(10).toString())
-        assertTrue(nil2.candidates.any { it.text == "你俩" }, nil2.candidates.toString())
-        assertFalse(nil2.candidates.take(10).any { it.text == "你俩" }, nil2.candidates.take(10).toString())
+        assertFalse(nil2.candidates.any { it.text == "例如" }, nil2.candidates.toString())
+        assertFalse(nil2.candidates.any { it.text == "利润" }, nil2.candidates.toString())
+        assertFalse(nil2.candidates.any { it.text == "理念" }, nil2.candidates.toString())
+        assertEquals(9, nil2.candidates.indexOfFirst { it.text == "你俩" } + 1, nil2.candidates.take(15).toString())
+        assertTrue(nil2.candidates.take(10).any { it.text == "理论" }, nil2.candidates.take(10).toString())
         assertNull(nil2.correctionHint)
     }
 
@@ -736,9 +750,14 @@ class ChineseComposerTest {
         // v1.0.7-1.1: the double swap adds "li c" words, so 立场 (rank 2)
         // takes a top-10 slot and 你从 drops to rank 11 — still in the list,
         // just displaced by a higher-frequency double-swap word.
+        // v1.0.8-1.1: the frequency gate (freq < 250000) keeps 理财
+        // (260015) out of the double-swap loop, so 你从 is back at rank 10.
+        // 立场 stays at rank 2 — it was never double-swap-only, it also
+        // comes through the whole-key variant prefix "li ch" at the same
+        // 1/16 score, which the gate does not touch.
         assertTrue(nich.candidates.take(10).any { it.text == "立场" }, nich.candidates.take(10).toString())
-        assertTrue(nich.candidates.any { it.text == "你从" }, nich.candidates.toString())
-        assertFalse(nich.candidates.take(10).any { it.text == "你从" }, nich.candidates.take(10).toString())
+        assertFalse(nich.candidates.any { it.text == "理财" }, nich.candidates.toString())
+        assertEquals(10, nich.candidates.indexOfFirst { it.text == "你从" } + 1, nich.candidates.take(15).toString())
         assertNull(nich.correctionHint)
     }
 
@@ -871,6 +890,12 @@ class ChineseComposerTest {
         // first and 世界 in the list.
         // v1.0.7-1.3: the hint is asserted directly, with no candidates
         // read before it — the getter computes it on demand.
+        // v1.0.8-1.2: the deferred-decision rule was re-evaluated and NOT
+        // landed — Probe108c proved its strict reading ("hint only if the
+        // hinted correction itself adds new words") fails this very test
+        // (strong "shijie" adds 0 words, yet must hint), and its loose
+        // reading (promotion counts as adoption) is exactly the pending
+        // promotion below. Behaviour unchanged.
         val engine = PinyinEngine(pinyinDict)
         val std = ChineseComposer(engine)
         std.typeAll("shijiee")
@@ -907,5 +932,62 @@ class ChineseComposerTest {
         // "niha" still offers 你好 (first is 你还, the higher-frequency
         // "ni hai" completion — the backspace check only pins the hint)
         assertTrue(back.candidates.any { it.text == "你好" })
+    }
+
+    @Test fun doubleSwapFreqGateKeepsShaFa() {
+        // v1.0.8-1.1: the frequency gate must not throw out the rescue the
+        // double-swap rule exists for — 沙发 (freq 235615 < 250000) stays
+        // at rank 2 for "sah", and the low-frequency double-swap word
+        // 杀疯 (6666) stays in the top 10 too. Only the >= 250000
+        // intruders (Probe108: 理财 260015 … 是否 501736) are gated out.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("sah")
+        assertEquals(2, c.candidates.indexOfFirst { it.text == "沙发" } + 1, c.candidates.take(10).toString())
+        assertTrue(c.candidates.take(10).any { it.text == "杀疯" }, c.candidates.take(10).toString())
+        assertEquals("撒谎", c.candidates.first().text)
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun correctionHintReentrantReadSafe() {
+        // v1.0.8-1.3: a user-word source that reads the composer back while
+        // computeCandidates() is running must not recurse without bound.
+        // The source reads the hint on EVERY call: without the guard each
+        // re-entrant read triggers a fresh full computation, which calls
+        // the source again — unbounded recursion ending in a stack
+        // overflow. With the guard the re-entrant read gets an empty list,
+        // the outer computation finishes normally, and the final hint is
+        // still the correct "nihap → nihao". The call count pins that no
+        // extra full computation happened (one pass calls exact a few
+        // dozen times at most).
+        val engine = PinyinEngine(pinyinDict)
+        val c = ChineseComposer(engine)
+        var exactCalls = 0
+        c.userWords = object : UserWordSource {
+            override fun exact(key: String, limit: Int): List<ConversionDictionary.Entry> {
+                exactCalls++
+                c.correctionHint
+                return emptyList()
+            }
+
+            override fun prefix(prefix: String, limit: Int): List<ConversionDictionary.Entry> = emptyList()
+        }
+        c.typeAll("nihap")
+        assertEquals("你好", c.candidates.first().text)
+        assertEquals("nihap → nihao", c.correctionHint)
+        assertTrue(exactCalls < 1000, "exactCalls=$exactCalls")
+    }
+
+    @Test fun correctionHintDoubleReadUsesCache() {
+        // v1.0.8-1.3: reading the hint twice must not compute twice — the
+        // first read fills the candidates cache, the second read reuses
+        // the same list object. (invalidate() between reads is the only
+        // thing that recomputes, and it is covered by
+        // correctionHintComputedOnDemand.)
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nihap")
+        val first = c.candidates
+        assertEquals("nihap → nihao", c.correctionHint)
+        assertEquals("nihap → nihao", c.correctionHint)
+        assertSame(first, c.candidates)
     }
 }

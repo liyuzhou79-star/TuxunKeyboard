@@ -49,7 +49,29 @@ class ChineseComposer(val engine: ChineseEngine) {
     val composingText: String get() = engine.display(syllables)
 
     val candidates: List<Candidate>
-        get() = cachedCandidates ?: computeCandidates().also { cachedCandidates = it }
+        get() {
+            cachedCandidates?.let { return it }
+            // v1.0.8-1.3: computeCandidates itself never reads candidates or
+            // correctionHint, so there is no re-entrancy path in current
+            // code — but it does call out to userWords, an external
+            // callback, and an implementation that reads the composer back
+            // would recurse without bound (each re-entry recomputing from
+            // scratch). A re-entrant read therefore gets an empty list
+            // instead of a new computation; the outer computation still
+            // finishes and caches normally. Normal reads are unaffected:
+            // the flag is only set during the computation itself, and
+            // try/finally resets it even if the computation throws.
+            if (computingCandidates) return emptyList()
+            computingCandidates = true
+            try {
+                return computeCandidates().also { cachedCandidates = it }
+            } finally {
+                computingCandidates = false
+            }
+        }
+
+    /** True while [computeCandidates] is running (v1.0.8-1.3 guard above). */
+    private var computingCandidates = false
 
     /** Appends [codePoint] if it belongs to the composition. Returns false if the caller should handle it. */
     fun type(codePoint: Int): Boolean {
@@ -298,8 +320,27 @@ class ChineseComposer(val engine: ChineseEngine) {
                                 if (tailKey in queriedTailKeys) continue
                                 queriedTailKeys.add(tailKey)
                                 doubleSwaps++
-                                for (e in dict.prefix(tailKey, VARIANT_PREFIX_LIMIT))
-                                    put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
+                                for (e in dict.prefix(tailKey, VARIANT_PREFIX_LIMIT)) {
+                                    // v1.0.8-1.1: a double swap is two fuzzy
+                                    // steps at once, so a very common word
+                                    // matching a doubly-swapped key is usually
+                                    // a coincidence of the huge dictionary,
+                                    // not the user's word — Probe108 showed
+                                    // all eight intruders that pushed 你从 /
+                                    // 司法 / 你俩 out of the top 10 sit at
+                                    // freq 260015–501736, while the rescue
+                                    // this rule exists for, 沙发, is 235615.
+                                    // Admit only words below half the
+                                    // dictionary's frequency ceiling (~500k:
+                                    // 中国 500000, 是否 501736). Words
+                                    // already reachable through a
+                                    // less-swapped key (e.g. 立场 via the
+                                    // whole-key variant prefix "li ch") are
+                                    // unaffected: the gate applies only here,
+                                    // in the double-swap loop.
+                                    if (e.freq < DOUBLE_SWAP_MAX_FREQ)
+                                        put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
+                                }
                             }
                         }
                     }
@@ -463,6 +504,8 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val VARIANT_PREFIX_LIMIT = 8
         /** Cap on new double-swap tail keys per pass (v1.0.7-1.1). */
         private const val DOUBLE_SWAP_LIMIT = 16
+        /** Max dictionary frequency a double-swap candidate may have (v1.0.8-1.1). */
+        private const val DOUBLE_SWAP_MAX_FREQ = 250_000
         private const val PREFIX_PENALTY = 2L
         private const val FUZZY_PREFIX_PENALTY = 16L
         /** Top-10 window for the v1.0.3-4.1 fuzzy-exact floor (0-based index 9). */
