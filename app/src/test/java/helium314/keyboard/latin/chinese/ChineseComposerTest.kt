@@ -378,6 +378,10 @@ class ChineseComposerTest {
         for (input in listOf("nih", "nizh", "sih", "shih", "zha", "nizho")) {
             val c = ChineseComposer(engine)
             c.typeAll(input)
+            // NOTE (v1.0.6): correctionHint is only populated when candidates
+            // are computed — asserting it before reading candidates would
+            // pass vacuously on the stale null. Read candidates first.
+            assertTrue(c.candidates.isNotEmpty(), input)
             assertNull(c.correctionHint, input)
         }
     }
@@ -394,8 +398,11 @@ class ChineseComposerTest {
         // a valid long input assembled from shorter exact matches must not be "corrected"
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("woaizhongguo")
-        assertNull(c.correctionHint)
         assertTrue(c.commitBest().startsWith("我"))
+        // NOTE (v1.0.6): correctionHint is only populated when candidates
+        // are computed — read it after commitBest (which computes them),
+        // not before, or this passes vacuously on the stale null.
+        assertNull(c.correctionHint)
     }
 
     @Test fun correctionLeavesShijieAlone() {
@@ -542,5 +549,311 @@ class ChineseComposerTest {
         assertEquals("lve", PinyinEngine.parsePinyinKey("lue"))
         assertNull(PinyinEngine.parsePinyinKey("zzzz"))
         assertNull(PinyinEngine.parsePinyinKey(""))
+    }
+
+    @Test fun fuzzyTailHToFCommonWords() {
+        // v1.0.6-4.1: more one-letter "h" tails get fuzzy "f" — the common
+        // words surface at the top and the exact-prefix first place does
+        // not move (撒谎/麻烦/各方/地方 were already first via "sa h" etc.).
+        val engine = PinyinEngine(pinyinDict)
+        fun check(input: String, first: String, top10: String) {
+            val c = ChineseComposer(engine)
+            c.typeAll(input)
+            assertEquals(first, c.candidates.first().text, input)
+            assertTrue(c.candidates.take(10).any { it.text == top10 }, "$input: ${c.candidates.take(10)}")
+            assertNull(c.correctionHint, input)
+        }
+        check("sah", "撒谎", "沙皇")
+        check("mah", "麻烦", "马虎")
+        check("geh", "各方", "各方")
+        check("dih", "地方", "地方")
+        // keh: 客服 is rank 3, first is 客户 (exact "ke h" completion)
+        val keh = ChineseComposer(engine)
+        keh.typeAll("keh")
+        assertEquals("客户", keh.candidates.first().text)
+        assertTrue(keh.candidates.take(10).any { it.text == "客服" }, keh.candidates.take(10).toString())
+        assertNull(keh.correctionHint)
+    }
+
+    @Test fun fuzzyTailSahShaFaGap() {
+        // v1.0.6-4.1 known gap (pinned, not fixed: no new rules this
+        // version): 沙发 needs BOTH swaps at once — first syllable sa->sha
+        // (whole-key variant "sha h" gives 沙皇) plus tail h->f (tail key
+        // "sa f" gives 撒发-class words) — but the engine never combines
+        // a whole-key variant of an earlier syllable with a fuzzy tail, so
+        // 沙发 never surfaces from "sah" while 沙皇 (rank 5) does.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("sah")
+        assertTrue(c.candidates.take(10).any { it.text == "沙皇" }, c.candidates.take(10).toString())
+        assertFalse(c.candidates.any { it.text == "沙发" })
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun fuzzyTailSahOffLosesShaHuang() {
+        // fuzzy off: 沙皇 drops out (it only came via fuzzy "sha h"),
+        // 撒谎 stays first via the exact prefix "sa h".
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyEnabled = false)
+        c.typeAll("sah")
+        assertEquals("撒谎", c.candidates.first().text)
+        assertFalse(c.candidates.any { it.text == "沙皇" })
+    }
+
+    @Test fun fuzzyTailHToFMidWords() {
+        // v1.0.6-4.1: mid-frequency "h" tails — the fuzzy word lands in
+        // the top 10 (nah/zah/xih/lih/mih/jih/qih/pih/wuh).
+        val engine = PinyinEngine(pinyinDict)
+        fun check(input: String, top10: String) {
+            val c = ChineseComposer(engine)
+            c.typeAll(input)
+            assertTrue(c.candidates.take(10).any { it.text == top10 }, "$input: ${c.candidates.take(10)}")
+            assertNull(c.correctionHint, input)
+        }
+        check("nah", "那份")
+        check("nah", "那好")
+        check("zah", "杂费")
+        check("xih", "西方")
+        check("lih", "立法")
+        check("mih", "米饭")
+        check("jih", "积分")
+        check("qih", "气氛")
+        check("pih", "批发")
+        check("wuh", "无法")
+        // xih: 喜欢 stays first via the exact prefix "xi h"; wuh: 武汉 first.
+        val xih = ChineseComposer(engine)
+        xih.typeAll("xih")
+        assertEquals("喜欢", xih.candidates.first().text)
+        assertTrue(xih.candidates.any { it.text == "媳妇" })
+        val wuh = ChineseComposer(engine)
+        wuh.typeAll("wuh")
+        assertEquals("武汉", wuh.candidates.first().text)
+        assertTrue(wuh.candidates.any { it.text == "五分" })
+    }
+
+    @Test fun fuzzyTailHToFBuriedWords() {
+        // v1.0.6-4.1: the fuzzy word is real but buried under the exact
+        // "X h" completions, so it only enters the list, not the top 10 —
+        // same 8-slot cap as v1.0.4/v1.0.5, unchanged.
+        val engine = PinyinEngine(pinyinDict)
+        fun check(input: String, word: String) {
+            val c = ChineseComposer(engine)
+            c.typeAll(input)
+            assertTrue(c.candidates.any { it.text == word }, "$input: $word missing")
+            assertFalse(c.candidates.take(10).any { it.text == word }, "$input: $word must stay buried")
+            assertNull(c.correctionHint, input)
+        }
+        check("dah", "大方")
+        check("dah", "打发")
+        check("tah", "他发")
+        check("heh", "何方")
+        check("heh", "和风")
+        check("bih", "比方")
+        check("tih", "提法")
+        check("zih", "自发")
+        check("zih", "资费")
+        check("cih", "词法")
+        check("cih", "此番")
+        // tih: 体罚 does reach the top 10 (rank 8); jih: 几分 stays in list.
+        val tih = ChineseComposer(engine)
+        tih.typeAll("tih")
+        assertTrue(tih.candidates.take(10).any { it.text == "体罚" }, tih.candidates.take(10).toString())
+        val jih = ChineseComposer(engine)
+        jih.typeAll("jih")
+        assertTrue(jih.candidates.any { it.text == "几分" })
+        assertTrue(jih.candidates.take(10).any { it.text == "机会" }, jih.candidates.take(10).toString())
+        // qih: 起伏 stays in the list (rank 30).
+        val qih = ChineseComposer(engine)
+        qih.typeAll("qih")
+        assertTrue(qih.candidates.any { it.text == "起伏" })
+    }
+
+    @Test fun fuzzyTailReverseSingleLetters() {
+        // v1.0.6-4.1: the reverse direction of the v1.0.4/v1.0.5 single-letter
+        // tails — f->h, s->sh, z->zh, c->ch, l->n/r, r->l — each completes
+        // through the tail key the exact prefix cannot reach.
+        val engine = PinyinEngine(pinyinDict)
+        fun check(input: String, first: String, top10: String) {
+            val c = ChineseComposer(engine)
+            c.typeAll(input)
+            assertEquals(first, c.candidates.first().text, input)
+            assertTrue(c.candidates.take(10).any { it.text == top10 }, "$input: ${c.candidates.take(10)}")
+            assertNull(c.correctionHint, input)
+        }
+        // nif: "ni h" via tail f->h — the mirror of nih ("ni f" via h->f).
+        check("nif", "你会", "你好")
+        // nis: "ni sh" via tail s->sh; 你死 stays top 10 via exact "ni s".
+        check("nis", "你是", "你死")
+        // niz: "ni zh" via tail z->zh — the mirror of nizh ("ni z" via zh->z).
+        check("niz", "你在", "你这")
+        // nil: exact "ni l" keeps 你来 first; fuzzy "ni n" adds 你能.
+        check("nil", "你来", "你俩")
+        val nil = ChineseComposer(engine)
+        nil.typeAll("nil")
+        assertTrue(nil.candidates.any { it.text == "你能" })
+        // nir: "ni l" via tail r->l.
+        val nir = ChineseComposer(engine)
+        nir.typeAll("nir")
+        assertTrue(nir.candidates.take(10).any { it.text == "你来" }, nir.candidates.take(10).toString())
+        assertTrue(nir.candidates.any { it.text == "你俩" })
+        assertTrue(nir.candidates.any { it.text == "你了" })
+        assertNull(nir.correctionHint)
+    }
+
+    @Test fun fuzzyTailNicNichGiveNiCheng() {
+        // v1.0.6-4.1: tail c->ch ("ni ch") surfaces 昵称 first; nich
+        // (tail ch->c) reaches the same words through "ni c" plus the
+        // exact "ni ch" completions.
+        val engine = PinyinEngine(pinyinDict)
+        val nic = ChineseComposer(engine)
+        nic.typeAll("nic")
+        assertEquals("昵称", nic.candidates.first().text)
+        assertTrue(nic.candidates.take(10).any { it.text == "你才" }, nic.candidates.take(10).toString())
+        assertTrue(nic.candidates.take(10).any { it.text == "你吃" }, nic.candidates.take(10).toString())
+        assertNull(nic.correctionHint)
+        val nich = ChineseComposer(engine)
+        nich.typeAll("nich")
+        assertEquals("昵称", nich.candidates.first().text)
+        assertTrue(nich.candidates.take(10).any { it.text == "你吃" }, nich.candidates.take(10).toString())
+        assertTrue(nich.candidates.take(10).any { it.text == "你才" }, nich.candidates.take(10).toString())
+        assertTrue(nich.candidates.take(10).any { it.text == "你从" }, nich.candidates.take(10).toString())
+        assertNull(nich.correctionHint)
+    }
+
+    @Test fun fuzzyTailNishGivesNiSuoTop10() {
+        // v1.0.6-4.1: tail "sh" -> fuzzy "s" gives 你所 via "ni s" in the
+        // top 10; 你三/你四 stay out — the fuzzy-prefix lookup is capped
+        // at 8, so lower-frequency "ni s" words do not make the cut (the
+        // exact "ni s" prefix at limit 40 would have included them).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nish")
+        assertEquals("你是", c.candidates.first().text)
+        assertTrue(c.candidates.take(10).any { it.text == "你所" }, c.candidates.take(10).toString())
+        assertFalse(c.candidates.any { it.text == "你三" })
+        assertFalse(c.candidates.any { it.text == "你四" })
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun fuzzyTailNifOffLosesNiHao() {
+        // reverse tail follows the fuzzy switch: with fuzzy off, "nif"
+        // loses 你好/你还 (only reachable via "ni h") and keeps 你发
+        // via the exact prefix "ni f".
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyEnabled = false)
+        c.typeAll("nif")
+        assertFalse(c.candidates.any { it.text == "你好" })
+        assertFalse(c.candidates.any { it.text == "你还" })
+        assertTrue(c.candidates.any { it.text == "你发" })
+    }
+
+    @Test fun fuzzyTailNilOffLosesNiNeng() {
+        // same switch check for the l->n tail: 你能 (via "ni n") drops
+        // out with fuzzy off, while 你来 stays first via exact "ni l".
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyEnabled = false)
+        c.typeAll("nil")
+        assertEquals("你来", c.candidates.first().text)
+        assertFalse(c.candidates.any { it.text == "你能" })
+    }
+
+    @Test fun fuzzyTailNihaohWoaihNeverCorrect() {
+        // v1.0.6-4.1: a one-letter tail after complete syllables is still
+        // unfinished input — no correction hint, and the completed part
+        // still converts (你好 rank 2, 我爱 first).
+        val engine = PinyinEngine(pinyinDict)
+        val n = ChineseComposer(engine)
+        n.typeAll("nihaoh")
+        assertTrue(n.candidates.take(10).any { it.text == "你好" }, n.candidates.take(10).toString())
+        assertNull(n.correctionHint)
+        val w = ChineseComposer(engine)
+        w.typeAll("woaih")
+        assertEquals("我爱", w.candidates.first().text)
+        assertNull(w.correctionHint)
+    }
+
+    @Test fun fuzzyTailUnfinished61NeverCorrects() {
+        // v1.0.6-4.3: every new unfinished tail from this version must
+        // never produce a correction hint — exactlyConvertible is
+        // untouched by the tail variants.
+        val engine = PinyinEngine(pinyinDict)
+        for (input in listOf("sah", "mah", "dah", "nah", "tah", "zah", "geh", "keh",
+            "heh", "xih", "lih", "dih", "mih", "jih", "qih", "bih", "pih", "tih",
+            "zih", "cih", "wuh", "nif", "nis", "nish", "niz", "nic", "nich", "nil",
+            "nir", "nihaoh", "woaih")) {
+            val c = ChineseComposer(engine)
+            c.typeAll(input)
+            // correctionHint is only populated when candidates are computed
+            // (see correctionShijieeToShijier) — read candidates first, or
+            // this would pass vacuously on the stale null.
+            assertTrue(c.candidates.isNotEmpty(), input)
+            assertNull(c.correctionHint, input)
+        }
+    }
+
+    @Test fun correctionLeavesNihaiAlone() {
+        // v1.0.6-4.3: "nihai" is exactly convertible as ni hai -> 你还,
+        // so no correction fires even though ni hao is one neighbour away.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nihai")
+        assertEquals("你还", c.candidates.first().text)
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun correctionLeavesShijiewAlone() {
+        // v1.0.6-4.3: "shijiew" is still being typed — "shi jie w" is a
+        // prefix of 世界卫生 — so no correction fires, standard or strong.
+        val engine = PinyinEngine(pinyinDict)
+        for (strength in listOf(CorrectionStrength.STANDARD, CorrectionStrength.STRONG)) {
+            val c = ChineseComposer(engine)
+            c.options = PinyinOptions.DEFAULT.copy(correction = strength)
+            c.typeAll("shijiew")
+            assertEquals("世界", c.candidates.first().text, strength.toString())
+            assertNull(c.correctionHint, strength.toString())
+        }
+    }
+
+    @Test fun correctionWoaizhonggupAddsNothing() {
+        // v1.0.6-4.3: "woaizhonggup" does correct to woaizhongguo (p->o),
+        // but every word that correction would add is already shown
+        // (我爱 first), so no hint is produced and nothing is inserted.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("woaizhonggup")
+        assertEquals("我爱", c.candidates.first().text)
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun correctionStrongNihakToNihai() {
+        // v1.0.6-4.3: standard has no valid same-row neighbour fix for
+        // "nihak", so it stays silent; strong reaches "nihai" through
+        // the above/below neighbour k->i and corrects to 你还.
+        val engine = PinyinEngine(pinyinDict)
+        val std = ChineseComposer(engine)
+        std.typeAll("nihak")
+        assertTrue(std.candidates.isNotEmpty())
+        assertNull(std.correctionHint)
+        val strong = ChineseComposer(engine)
+        strong.options = PinyinOptions.DEFAULT.copy(correction = CorrectionStrength.STRONG)
+        strong.typeAll("nihak")
+        assertEquals("你还", strong.candidates.first().text)
+        assertEquals("nihak → nihai", strong.correctionHint)
+    }
+
+    @Test fun correctionShijieeToShijier() {
+        // v1.0.6-4.3: "shijiee" corrects to "shijier" (shi ji er -> 实际)
+        // in BOTH tiers — the strong tier also generates the deletion
+        // "shijie", which ranks first by frequency (世界) but adds no new
+        // word (世界 is already shown), so the loop falls through to the
+        // substitution. 世界 stays in the list either way.
+        val engine = PinyinEngine(pinyinDict)
+        for (strength in listOf(CorrectionStrength.STANDARD, CorrectionStrength.STRONG)) {
+            val c = ChineseComposer(engine)
+            c.options = PinyinOptions.DEFAULT.copy(correction = strength)
+            c.typeAll("shijiee")
+            // NOTE: correctionHint is only populated as a side effect of
+            // reading candidates — read candidates first (as every other
+            // correction test does), or the hint still holds its stale null.
+            assertEquals("实际", c.candidates.first().text, strength.toString())
+            assertEquals("shijiee → shijier", c.correctionHint, strength.toString())
+            assertTrue(c.candidates.any { it.text == "世界" }, strength.toString())
+        }
     }
 }
