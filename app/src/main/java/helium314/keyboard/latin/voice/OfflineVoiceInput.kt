@@ -294,6 +294,10 @@ object OfflineVoiceInput {
         // 鯨魚鍵盤 v1.0.20-3: 錄音列長在輸入法窗口裡（SuggestionStripView），鍵盤保持彈著。
         ime.showVoiceRecording()
         onVoiceRecordingStarted?.invoke()
+        // 鯨魚鍵盤 v1.0.27-5: 階段日誌——進程若死在 native 辨識裡，logcat 最後一行
+        // 能指出死在哪一段（錄音／建引擎／辨識／提交），不再是黑盒。只記階段和
+        // 字數，不記辨識出的文字內容。
+        Log.i(TAG, "voice recording started (model=${descriptor.id})")
         thread(name = "voice-recording") {
             runRecording(ime.applicationContext, descriptor)
         }
@@ -399,6 +403,7 @@ object OfflineVoiceInput {
             }
             audioRecord.release()
         }
+        Log.i(TAG, "voice recording stopped (model=${descriptor.id}, samples=$totalSamples)")
         if (totalSamples == 0) {
             finishWithNoResult()
             return
@@ -436,6 +441,9 @@ object OfflineVoiceInput {
         if (override != null) {
             text = override.invoke(allSamples)
         } else {
+            // 鯨魚鍵盤 v1.0.27-5: 階段日誌（見 startRecording）：建引擎是 native 載入
+            // 82MB 模型那一步，死在這裡 logcat 最後一行就是它。
+            Log.i(TAG, "voice creating engine (model=${descriptor.id}, dir=${VoiceModels.dir(appContext, descriptor)})")
             val engine = try {
                 if (offlineEngine == null || offlineModelId != descriptor.id) {
                     offlineEngine?.release()
@@ -466,6 +474,7 @@ object OfflineVoiceInput {
             }
             engineInUse = false
         }
+        Log.i(TAG, "voice recognized (model=${descriptor.id}, chars=${text.length})")
         finishWithText(text)
     }
 
@@ -580,11 +589,13 @@ object OfflineVoiceInput {
             if (text.isNotEmpty()) {
                 if (ic != null) {
                     ic.commitText(text, 1)
+                    Log.i(TAG, "voice text committed (chars=${text.length})")
                     Haptics.success()
                 } else {
                     // 鯨魚鍵盤 v1.0.20-3: IME 退下去了，文字不丟——存起來，LatinIME 下次
                     // onStartInput 時自動提交；同時 Toast 明示，不靜默吞。
                     pendingText = text
+                    Log.i(TAG, "voice text pending (chars=${text.length}, no input connection)")
                     ime?.let {
                         Toast.makeText(
                             it.applicationContext,
@@ -596,6 +607,7 @@ object OfflineVoiceInput {
                 }
             } else {
                 ic?.finishComposingText()
+                Log.i(TAG, "voice no text recognized")
                 ime?.let { toast(it, R.string.voice_not_heard) }
                 Haptics.error()
             }
