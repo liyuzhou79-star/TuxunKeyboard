@@ -477,14 +477,18 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             return result
         }
 
-        /** QWERTY neighbours of [c]: same-row neighbours, plus the key above/below when [strong]. */
+        /**
+         * QWERTY neighbours of [c]: same-row neighbours, plus the key
+         * above/below when [strong], plus diagonal neighbours (adjacent
+         * row, index +/-1) at both tiers (v1.0.33: "buhaoyisj" can only
+         * correct by substituting j->i, a diagonal; deletion and
+         * transposition cannot reach "buhaoyisi").
+         */
         private fun neighbors(c: Char, strong: Boolean): List<Char> {
-            val row = when (c) {
-                in "qwertyuiop" -> "qwertyuiop"
-                in "asdfghjkl" -> "asdfghjkl"
-                in "zxcvbnm" -> "zxcvbnm"
-                else -> return emptyList()
-            }
+            val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+            val r = rows.indexOfFirst { c in it }
+            if (r < 0) return emptyList()
+            val row = rows[r]
             val i = row.indexOf(c)
             val out = ArrayList<Char>()
             if (i > 0) out.add(row[i - 1])
@@ -497,13 +501,28 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 above[c]?.let { out.add(it) }
                 below[c]?.let { out.add(it) }
             }
+            // diagonal neighbours: the keys in the row above / below at
+            // index i-1 and i+1 (e.g. i sits up-right of j, u sits
+            // up-left of k). Both tiers: the reported miss "buhaoyisj"
+            // must correct at the default STANDARD tier.
+            for (dr in listOf(-1, 1)) {
+                val nr = r + dr
+                if (nr !in rows.indices) continue
+                val nrow = rows[nr]
+                // both bounds: the neighbour row may be shorter (bottom
+                // row has 7 keys; home-row 'l' at i=8 has no down-left
+                // neighbour — i-1=7 is past its end).
+                if (i - 1 >= 0 && i - 1 < nrow.length) out.add(nrow[i - 1])
+                if (i + 1 < nrow.length) out.add(nrow[i + 1])
+            }
             return out
         }
 
         /**
          * Corrected forms of raw pinyin [raw] (apostrophes kept), best first.
-         * Standard: one letter replaced by a same-row QWERTY neighbour,
-         * transposition of adjacent letters, or deletion of one letter
+         * Standard: one letter replaced by a same-row QWERTY neighbour or
+         * a diagonal neighbour (v1.0.33), transposition of adjacent
+         * letters, or deletion of one letter
          * (v1.0.31: the two most common touch-keyboard typos moved out of
          * the strong tier — at the default tier "niaho" never corrected
          * at all, and "shijiee" corrected to the wrong word).
@@ -593,18 +612,46 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
 
         /**
          * Whether replacing the last letter of [raw] (apostrophes stripped)
-         * with a same-row QWERTY neighbour (rows above/below too when
-         * [strong]) still spells full pinyin (v1.0.32): the tail letter is
-         * a mistyped whole syllable ("zaijiam" m->n = "zaijian"), not an
-         * extra letter ("dah" -> "da") or the start of the next syllable.
+         * with a same-row QWERTY neighbour or a diagonal neighbour
+         * (v1.0.33; rows above/below too when [strong]) still spells full
+         * pinyin (v1.0.32): the tail letter is a mistyped whole syllable
+         * ("zaijiam" m->n = "zaijian"), not an extra letter ("dah" -> "da")
+         * or the start of the next syllable.
+         * v1.0.33-5: the substitution must only repair the tail — the
+         * segmentation before the tail must not change. A diagonal made
+         * "woaih" -> "woaiu" segment fully, but it re-splits "ai" into
+         * "a"+"iu", so it is not a tail repair: the input's last two
+         * pieces (previous syllable + lone tail letter) collapse into
+         * the substituted string's last syllable, and everything before
+         * must match. When the input itself does not segment at all
+         * ("buhaoyisj" is one unparseable piece) there is no prefix to
+         * protect, and the old fully-segmentable test applies.
+         * A two-piece input [syllable, lone letter] never counts: a
+         * merge ("nih" -> "niu", "nag" -> "nan", both diagonal) re-reads
+         * the whole input as one syllable, and even a clean replacement
+         * ("nag" -> "nae") would open the correction tier for an input
+         * that is already a valid prefix — the tier's block (eight
+         * one-character words) then buries the real reading (你好 / 那个).
+         * A real tail repair needs an intact syllable before the repaired
+         * pair, so three or more pieces are required. (The tier still runs
+         * for a two-piece input that is not convertible at all — the gate
+         * only decides the "also a valid prefix" case.)
          */
         fun tailSubstitutionSegments(raw: String, strong: Boolean): Boolean {
             val clean = raw.replace("'", "")
             if (clean.isEmpty()) return false
             val tail = clean.last()
             if (tail !in 'a'..'z') return false
+            val inSeg = segmentPinyin(clean)
+            if (inSeg.size == 2) return false
             for (nb in neighbors(tail, strong = strong)) {
-                if (canSegmentFully(clean.dropLast(1) + nb)) return true
+                val sub = clean.dropLast(1) + nb
+                if (!canSegmentFully(sub)) continue
+                if (inSeg.size >= 3) {
+                    val subSeg = segmentPinyin(sub)
+                    if (inSeg.dropLast(2).map { it.key } != subSeg.dropLast(1).map { it.key }) continue
+                }
+                return true
             }
             return false
         }
@@ -649,13 +696,21 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
 
         /**
          * One-edit variants of a single [syllable] that are real syllables:
-         * substitute one letter (QWERTY neighbours, rows above/below when
-         * STRONG), transpose adjacent letters, delete one letter, insert
-         * one letter. The insertion is the new one: [correctChunk] has no
-         * insertion, so a missing letter ("zhonguo" -> "zhongguo") could
-         * never be corrected. At most 16 variants, substitutions first.
-         * Unlike [correctChunk] this does not require the whole input to
-         * segment — it corrects one syllable at a time (v1.0.20).
+         * substitute one letter (QWERTY neighbours — same-row and diagonal
+         * at both tiers, rows above/below when STRONG), transpose adjacent
+         * letters, delete one letter, insert one letter. The insertion is
+         * the new one: [correctChunk] has no insertion, so a missing letter
+         * ("zhonguo" -> "zhongguo") could never be corrected. At most 16
+         * variants, substitutions first. Unlike [correctChunk] this does
+         * not require the whole input to segment — it corrects one syllable
+         * at a time (v1.0.20). v1.0.33-5: diagonals stay in here — the
+         * per-syllable path is the only way "katei" reaches 咖啡
+         * ("tei" -> "fei", t->f diagonal; the whole-string tier never
+         * runs for it, the input being exactly convertible). A diagonal
+         * correction displacing an exact word ("xingqiji" -> 星期一 ahead
+         * of 星期几) is fixed in the composer by capping per-syllable
+         * scores below the best exact reading, not by dropping
+         * diagonals here.
          */
         fun correctSyllable(syllable: String, strength: CorrectionStrength): List<String> {
             if (strength == CorrectionStrength.OFF) return emptyList()

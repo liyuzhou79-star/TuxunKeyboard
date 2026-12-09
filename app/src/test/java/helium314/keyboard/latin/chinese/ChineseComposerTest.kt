@@ -990,6 +990,46 @@ class ChineseComposerTest {
         assertEquals("woaizhonggup → woaizhongguo", c.correctionHint)
     }
 
+    @Test fun correctionDiagonalBuhaoyisj() {
+        // v1.0.33: diagonal neighbours — "buhaoyisj" can only correct by
+        // substituting j->i (i sits up-right of j); deletion gives
+        // "buhaoyis" and transposition nothing, so without diagonals the
+        // input has no correction at all (v1.0.32 known limit, MISS).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("buhaoyisj")
+        assertEquals("不好意思", c.candidates.first().text)
+        assertEquals("buhaoyisj → buhaoyisi", c.correctionHint)
+    }
+
+    @Test fun correctionDiagonalXihkan() {
+        // v1.0.33: k->u is an up-left diagonal (u sits above-left of k);
+        // "xihkan" corrects to 喜欢 first, with the hint.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("xihkan")
+        assertEquals("喜欢", c.candidates.first().text)
+        assertEquals("xihkan → xihuan", c.correctionHint)
+    }
+
+    @Test fun correctionDiagonalVuojia() {
+        // v1.0.33: v->g is an up-right diagonal; "vuojia" corrects to
+        // 国家 first, ahead of the rival v->d correction 多家.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("vuojia")
+        assertEquals("国家", c.candidates.first().text)
+        assertEquals("vuojia → guojia", c.correctionHint)
+    }
+
+    @Test fun correctionDiagonalKatei() {
+        // v1.0.33: t->f is a down-left diagonal; "katei" corrects to
+        // 咖啡 first. (No hint assertion: the word arrives via the
+        // per-syllable path first, so the whole-string correction's hint
+        // stays pending and unconfirmed — same rule as v1.0.32's
+        // pending promotion. The probe records the observed NONE.)
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("katei")
+        assertEquals("咖啡", c.candidates.first().text)
+    }
+
     @Test fun phraseAssemblyCorrectInputs() {
         // v1.0.32: phrases that are not one dictionary word assemble
         // from their component words and land first — Probe132 A-group,
@@ -1020,15 +1060,10 @@ class ChineseComposerTest {
             assertEquals(phrase, c.candidates.first().text, "$input: ${c.candidates.take(5).map { it.text }}")
             assertEquals(hint, c.correctionHint, input)
         }
-        // "buhaoyisj" is the documented miss: "buhaoyisi" is a j->i
-        // substitution, and j->i is a diagonal neighbour, not in the
-        // neighbour map — no one-edit correction exists, so the input
-        // stays raw with no hint. (A diagonal-neighbour extension is a
-        // separate design, not a one-line fix.)
-        val c = ChineseComposer(PinyinEngine(pinyinDict))
-        c.typeAll("buhaoyisj")
-        assertTrue("不好意思" !in c.candidates.take(12).map { it.text })
-        assertNull(c.correctionHint)
+        // v1.0.33: the documented miss is fixed by the diagonal design
+        // (j->i): "buhaoyisj" now reaches 不好意思 #1 with the hint.
+        // Covered by correctionDiagonalBuhaoyisj; the obsolete block
+        // below is removed, not rewritten — its premise is false.
     }
 
     @Test fun phraseAssemblyMidTypingNoPhrase() {
@@ -1064,16 +1099,24 @@ class ChineseComposerTest {
         // v1.0.6-4.3: standard has no valid same-row neighbour fix for
         // "nihak", so it stays silent; strong reaches "nihai" through
         // the above/below neighbour k->i and corrects to 你还.
+        // v1.0.33-5, rewritten with justification: the diagonal k->o now
+        // gives STANDARD a fix too ("nihao" -> 你好) — and 你好 is the
+        // likelier intent for "nihak" (a greeting beats a greeting-plus-
+        // 还), so the new standard behaviour is better, not a regression.
+        // STRONG is unchanged: k->i still outranks k->o there (你还
+        // 363690 > 你好 332885), and the multi-winner tier now also
+        // surfaces 你好 behind it.
         val engine = PinyinEngine(pinyinDict)
         val std = ChineseComposer(engine)
         std.typeAll("nihak")
-        assertTrue(std.candidates.isNotEmpty())
-        assertNull(std.correctionHint)
+        assertEquals("你好", std.candidates.first().text)
+        assertEquals("nihak → nihao", std.correctionHint)
         val strong = ChineseComposer(engine)
         strong.options = PinyinOptions.DEFAULT.copy(correction = CorrectionStrength.STRONG)
         strong.typeAll("nihak")
         assertEquals("你还", strong.candidates.first().text)
         assertEquals("nihak → nihai", strong.correctionHint)
+        assertTrue("你好" in strong.candidates.take(10).map { it.text })
     }
 
     @Test fun correctionShijieeToShijier() {
