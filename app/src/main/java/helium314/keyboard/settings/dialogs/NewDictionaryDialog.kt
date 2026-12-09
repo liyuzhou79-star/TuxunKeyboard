@@ -79,6 +79,9 @@ fun NewDictionaryDialog(
     // this callback (error string res) instead of an info dialog, so the
     // calling screen can show a Snackbar with a retry action.
     onError: ((Int) -> Unit)? = null,
+    // v1.0.4 opt: called after the file was installed (confirm path only),
+    // so the calling screen can rescan the dictionary directories once.
+    onImported: (() -> Unit)? = null,
 ) {
     // M3E (v1.0.2, S15): checking / converting the dictionary can be slow
     // for large files, so it runs off the main thread with a progress dialog
@@ -138,6 +141,7 @@ fun NewDictionaryDialog(
                 }
                 val newDictBroadcast = Intent(DictionaryPackConstants.NEW_DICTIONARY_INTENT_ACTION)
                 ctx.sendBroadcast(newDictBroadcast)
+                onImported?.invoke()
             },
             confirmButtonText = stringResource(if (dictFile.exists()) R.string.replace_dictionary else android.R.string.ok),
             title = { Text(stringResource(R.string.add_new_dictionary_title)) },
