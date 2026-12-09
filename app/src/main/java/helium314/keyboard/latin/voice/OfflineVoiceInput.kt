@@ -8,6 +8,7 @@ import android.media.MediaRecorder
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
+import androidx.annotation.VisibleForTesting
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.permissions.PermissionsUtil
@@ -87,6 +88,37 @@ object OfflineVoiceInput {
     // 時自動提交進輸入框（見 consumePendingText）。
     @Volatile
     private var pendingText: String? = null
+
+    // 鯨魚鍵盤 v1.0.25-6: 測試縫（只供單測用，平時全是 null，生產行為一行不改）。
+    // 沒有真麥克風／真 ONNX 引擎的 CI 環境測不了錄音硬體，但能測整條接線：
+    // 麥克風鍵 → 狀態機 → 錄音 → 辨識回調 → 提交進輸入框。假音訊代替
+    // AudioRecord，假辨識代替 Paraformer 引擎，兩個回調讓測試能等到流程
+    // 的關鍵點（錄音列出現、辨識完成）。真機上這三個全是 null，走原路。
+    @VisibleForTesting
+    internal var audioSamplesOverride: FloatArray? = null
+    @VisibleForTesting
+    internal var recognizeOverride: ((FloatArray) -> String)? = null
+    @VisibleForTesting
+    internal var onVoiceRecordingStarted: (() -> Unit)? = null
+    @VisibleForTesting
+    internal var onRecognitionCompleted: ((String) -> Unit)? = null
+
+    /** Test-only reset: state machine back to IDLE, hooks cleared. Call it before each test. */
+    @VisibleForTesting
+    internal fun resetForTest() {
+        state = State.IDLE
+        permissionPending = false
+        stopRequested.set(false)
+        engineInUse = false
+        releasePending = false
+        imeDestroyed = false
+        pendingText = null
+        imeRef = null
+        audioSamplesOverride = null
+        recognizeOverride = null
+        onVoiceRecordingStarted = null
+        onRecognitionCompleted = null
+    }
 
     /** Called from LatinIME when the voice key is pressed. Toggles recording. */
     fun onVoiceKeyPressed(latinIME: LatinIME) {
@@ -261,12 +293,19 @@ object OfflineVoiceInput {
         toast(ime, R.string.voice_listening)
         // 鯨魚鍵盤 v1.0.20-3: 錄音列長在輸入法窗口裡（SuggestionStripView），鍵盤保持彈著。
         ime.showVoiceRecording()
+        onVoiceRecordingStarted?.invoke()
         thread(name = "voice-recording") {
             runRecording(ime.applicationContext, descriptor)
         }
     }
 
     private fun runRecording(appContext: android.content.Context, descriptor: VoiceModels.Descriptor) {
+        // 鯨魚鍵盤 v1.0.25-6: 測試縫——有假音訊時跳過麥克風，直接解碼它。
+        val overrideSamples = audioSamplesOverride
+        if (overrideSamples != null && descriptor.kind == VoiceModels.Kind.OFFLINE) {
+            decodeOfflineSamples(appContext, descriptor, overrideSamples)
+            return
+        }
         val minBufferSize = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             android.media.AudioFormat.CHANNEL_IN_MONO,
@@ -371,6 +410,19 @@ object OfflineVoiceInput {
             chunk.copyInto(allSamples, offset)
             offset += chunk.size
         }
+        decodeOfflineSamples(appContext, descriptor, allSamples)
+    }
+
+    /**
+     * Decode one complete utterance (offline model only). Split out of
+     * [runRecordingOffline] so the test hook in [runRecording] can feed
+     * canned samples straight here without a microphone.
+     */
+    private fun decodeOfflineSamples(
+        appContext: android.content.Context,
+        descriptor: VoiceModels.Descriptor,
+        allSamples: FloatArray,
+    ) {
         mainHandler.post {
             state = State.RECOGNIZING
             imeRef?.get()?.let {
@@ -378,35 +430,42 @@ object OfflineVoiceInput {
                 it.showVoiceRecognizing()
             }
         }
-        val engine = try {
-            if (offlineEngine == null || offlineModelId != descriptor.id) {
-                offlineEngine?.release()
-                offlineEngine = ParaformerVoiceEngine.create(appContext, VoiceModels.dir(appContext, descriptor))
-                offlineModelId = descriptor.id
+        // 鯨魚鍵盤 v1.0.25-6: 測試縫——有假辨識時跳過建引擎，直接拿它的結果。
+        val text: String
+        val override = recognizeOverride
+        if (override != null) {
+            text = override.invoke(allSamples)
+        } else {
+            val engine = try {
+                if (offlineEngine == null || offlineModelId != descriptor.id) {
+                    offlineEngine?.release()
+                    offlineEngine = ParaformerVoiceEngine.create(appContext, VoiceModels.dir(appContext, descriptor))
+                    offlineModelId = descriptor.id
+                }
+                offlineEngine
+            } catch (t: Throwable) {
+                // v1.0.9 crash fix: engine creation can fail with an Error
+                // (see ParaformerVoiceEngine.create) — log the state (which
+                // model, whether a previous engine was cached).
+                Log.e(TAG, "offline engine create failed (model=${descriptor.id}, hadCached=${offlineEngine != null})", t)
+                null
             }
-            offlineEngine
-        } catch (t: Throwable) {
-            // v1.0.9 crash fix: engine creation can fail with an Error
-            // (see ParaformerVoiceEngine.create) — log the state (which
-            // model, whether a previous engine was cached).
-            Log.e(TAG, "offline engine create failed (model=${descriptor.id}, hadCached=${offlineEngine != null})", t)
-            null
+            if (engine == null) {
+                finishWithError(R.string.voice_recognition_failed)
+                return
+            }
+            engineInUse = true
+            text = try {
+                engine.recognize(allSamples)
+            } catch (t: Throwable) {
+                // v1.0.9 crash fix: recognize() already catches Throwable
+                // itself; this is belt-and-braces so an Error can never stick
+                // the voice key in RECOGNIZING.
+                Log.e(TAG, "offline recognize call failed (model=${descriptor.id}, samples=${allSamples.size})", t)
+                ""
+            }
+            engineInUse = false
         }
-        if (engine == null) {
-            finishWithError(R.string.voice_recognition_failed)
-            return
-        }
-        engineInUse = true
-        val text = try {
-            engine.recognize(allSamples)
-        } catch (t: Throwable) {
-            // v1.0.9 crash fix: recognize() already catches Throwable
-            // itself; this is belt-and-braces so an Error can never stick
-            // the voice key in RECOGNIZING.
-            Log.e(TAG, "offline recognize call failed (model=${descriptor.id}, samples=$totalSamples)", t)
-            ""
-        }
-        engineInUse = false
         finishWithText(text)
     }
 
@@ -540,6 +599,8 @@ object OfflineVoiceInput {
                 ime?.let { toast(it, R.string.voice_not_heard) }
                 Haptics.error()
             }
+            // 鯨魚鍵盤 v1.0.25-6: 測試縫——辨識走完（無論有字沒字）通知測試。
+            onRecognitionCompleted?.invoke(text)
         }
     }
 

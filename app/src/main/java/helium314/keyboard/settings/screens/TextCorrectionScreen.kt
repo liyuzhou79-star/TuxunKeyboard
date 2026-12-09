@@ -41,8 +41,10 @@ import helium314.keyboard.latin.utils.ToolbarMode
 import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.prefs
 import helium314.keyboard.latin.utils.NextScreenIcon
+import helium314.keyboard.settings.NarrowSafeRow
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.settings.Setting
+import helium314.keyboard.settings.coerceMinWidth
 import helium314.keyboard.settings.SettingsActivity
 import helium314.keyboard.settings.SettingsDestination
 import helium314.keyboard.settings.SettingsWithoutKey
@@ -350,21 +352,28 @@ fun createPinyinSettings(context: Context) = listOf(
                 ),
                 onClick = { },
             )
-            SingleChoiceSegmentedButtonRow(
+            // v1.0.25-6: NarrowSafeRow (same guard as the Appearance groups) —
+            // the row stays reachable by scrolling instead of clipping an
+            // option away at narrow widths.
+            NarrowSafeRow(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                options.forEachIndexed { index, (strength, labelRes) ->
-                    SegmentedButton(
-                        selected = strength == current,
-                        onClick = {
-                            if (strength != current) {
-                                Haptics.tick()
-                                prefs.edit { putString(setting.key, strength.key) }
-                            }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index, options.size),
-                        label = { Text(stringResource(labelRes)) },
-                    )
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.coerceMinWidth(),
+                ) {
+                    options.forEachIndexed { index, (strength, labelRes) ->
+                        SegmentedButton(
+                            selected = strength == current,
+                            onClick = {
+                                if (strength != current) {
+                                    Haptics.tick()
+                                    prefs.edit { putString(setting.key, strength.key) }
+                                }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index, options.size),
+                            label = { Text(stringResource(labelRes)) },
+                        )
+                    }
                 }
             }
         }

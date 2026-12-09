@@ -3,6 +3,9 @@
 
 package helium314.keyboard.settings.screens
 
+import android.Manifest
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,6 +44,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import helium314.keyboard.latin.R
+import helium314.keyboard.latin.permissions.PermissionsUtil
 import helium314.keyboard.latin.utils.CloseIcon
 import helium314.keyboard.latin.voice.OfflineVoiceInput
 import helium314.keyboard.latin.voice.VoiceModelDownloader
@@ -82,6 +86,17 @@ fun VoiceModelScreen(
     var downloadTarget by remember { mutableStateOf<VoiceModels.Descriptor?>(null) }
     val switchedMsg = stringResource(R.string.voice_model_switched)
     val deletedMsg = stringResource(R.string.voice_model_deleted)
+    // 鯨魚鍵盤 v1.0.25-6: 麥克風權限預授——在這裡授好一次，麥克風鍵就不再
+    // 經過 VoicePermissionActivity／系統對話框，鍵盤不會退下、錄音列直接
+    // 在輸入法窗口裡出現。沒授權時點麥克風鍵仍走對話框（輸入法本來就不能
+    // 自己彈權限框），那是唯一一次；授好後就不再有。
+    var micGranted by remember {
+        mutableStateOf(PermissionsUtil.checkAllPermissionsGranted(ctx, Manifest.permission.RECORD_AUDIO))
+    }
+    val micPermissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            micGranted = granted
+        }
 
     fun nameRes(descriptor: VoiceModels.Descriptor) = when (descriptor.id) {
         VoiceModels.BUILTIN_ID -> R.string.voice_model_builtin_name
@@ -129,6 +144,38 @@ fun VoiceModelScreen(
                     contentPadding = PaddingValues(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 32.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
+                    item {
+                        SettingsGroup(
+                            title = stringResource(R.string.voice_mic_permission_title),
+                            rows = listOf(
+                                {
+                                    Preference(
+                                        name = stringResource(R.string.voice_mic_permission_title),
+                                        description = stringResource(
+                                            if (micGranted) R.string.voice_mic_permission_granted
+                                            else R.string.voice_mic_permission_not_granted
+                                        ),
+                                        onClick = {
+                                            if (!micGranted)
+                                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        },
+                                        icon = R.drawable.sym_keyboard_voice_rounded,
+                                    ) {
+                                        if (!micGranted) {
+                                            Button(
+                                                onClick = {
+                                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                },
+                                                shapes = ButtonDefaults.shapes(),
+                                            ) {
+                                                Text(stringResource(R.string.voice_mic_permission_grant))
+                                            }
+                                        }
+                                    }
+                                },
+                            ),
+                        )
+                    }
                     item {
                         SettingsGroup(
                             title = stringResource(R.string.voice_model_group_builtin),
