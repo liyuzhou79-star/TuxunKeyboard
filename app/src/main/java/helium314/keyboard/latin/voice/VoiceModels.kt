@@ -149,6 +149,13 @@ object VoiceModels {
 
     fun isInstalled(context: Context, descriptor: Descriptor): Boolean {
         val dir = dir(context, descriptor)
+        // Built-in model: size-checked, not just existence — a truncated
+        // assets-copy from a killed v1.0.8 prepare must report as not
+        // installed so the next voice tap re-copies it (see
+        // ParaformerVoiceEngine.isModelInstalled). Downloaded models keep
+        // the existence check: their files are sha256-verified on download
+        // and partial files stay ".part", so existence implies verified.
+        if (descriptor.id == BUILTIN_ID) return ParaformerVoiceEngine.isModelInstalled(dir)
         return descriptor.files.all { File(dir, it).isFile }
     }
 

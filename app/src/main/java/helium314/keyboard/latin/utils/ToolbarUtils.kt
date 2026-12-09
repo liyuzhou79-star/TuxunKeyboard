@@ -279,7 +279,12 @@ fun onLongClickToolbarKey(view: View, onCodeInput: (Int, Boolean) -> Unit) {
 }
 
 private fun repeatToolbarKey(view: View, onClick: (view: View) -> Unit) {
-    view.handler.postDelayed({
+    // v1.0.9 crash fix: the view can be detached (input view recreated,
+    // keyboard dismissed) while a repeat is pending, and View.handler is
+    // null for a detached view — posting on it would NPE on the main
+    // thread. Stop the repeat instead; the next press starts a new one.
+    val handler = view.handler ?: return
+    handler.postDelayed({
         if (view.isPressed) {
             onClick(view)
             repeatToolbarKey(view, onClick)

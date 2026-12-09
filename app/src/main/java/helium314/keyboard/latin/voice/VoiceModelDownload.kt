@@ -2,6 +2,7 @@
 package helium314.keyboard.latin.voice
 
 import android.content.Context
+import helium314.keyboard.latin.utils.Log
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -23,6 +24,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  * from a background thread; it is blocking.
  */
 object VoiceModelDownload {
+    private const val TAG = "VoiceModelDownload"
     private val _progress = MutableStateFlow<Float?>(null)
     val progress: StateFlow<Float?> = _progress.asStateFlow()
 
@@ -54,13 +56,17 @@ object VoiceModelDownload {
         // before posting back, leaving the voice key stuck in PREPARING until
         // the IME restarts. prepareModelFromAssets already catches its own
         // copy errors, so this only guards the unexpected path.
+        // v1.0.9 crash fix: catch Throwable, not just Exception — an Error
+        // (e.g. OutOfMemoryError) must clear the progress and report
+        // not-ready the same way, never escape.
         return try {
             ParaformerVoiceEngine.prepareModelFromAssets(
                 context,
                 onProgress = { _progress.value = it },
                 isCancelled = { cancelRequested.get() },
             )
-        } catch (_: Exception) {
+        } catch (t: Throwable) {
+            Log.e(TAG, "voice model prepare failed", t)
             false
         } finally {
             _progress.value = null
