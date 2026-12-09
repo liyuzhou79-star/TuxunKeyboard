@@ -343,6 +343,15 @@ class ChineseComposerTest {
         }
     }
 
+    @Test fun fanKeepsFangInTop10() {
+        // v1.0.26-3: v1.0.20 核准打 fan 方在前 10（#9）；與杭同款釘子，
+        // 守住不退化，不動引擎、不調閾值。
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("fan")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("方" in top10, top10.toString())
+    }
+
     @Test fun fuzzyPrefixZhaGivesZhao() {
         // unfinished last syllable: "zha" is still short of "zhao", but 找/照
         // must already surface near the top (v1.0.2-4.1), not behind 40 exact matches

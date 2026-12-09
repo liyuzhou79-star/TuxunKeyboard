@@ -112,6 +112,7 @@
     <string name="settings_category_experimental">實驗功能</string>
     <string name="settings_category_miscellaneous">雜項</string>
     <string name="button_restore">還原</string>
+    <string name="load_gesture_library_summary">提供本地庫以啟用滑行輸入</string>
     <string name="layout_symbols" tools:keep="@string/layout_symbols">符號</string>
     <string name="layout_numpad" tools:keep="@string/layout_numpad">數字鍵盤</string>
     <string name="load">載入</string>
@@ -214,8 +215,10 @@
     <string name="system_languages_title">Android 語言設定</string>
     <string name="settings_screen_secondary_layouts">次要佈局</string>
     <string name="custom_subtype">自定義子類型</string>
+    <string name="subtype_baishakhi_bn_IN">%s (Baishakhi)</string>
     <string name="text_tap_languages">點按語言以打開設置</string>
     <string name="subtype_generic_pinyin">%s（拼音）</string>
+    <string name="chinese_more_candidates">更多候選詞</string>
     <string name="subtype_generic_zhuyin">%s（注音）</string>
     <string name="show_popup_keys_title">彈出顯示更多帶有變音符號的字母</string>
     <string name="button_load_custom">加載檔案</string>
@@ -245,6 +248,7 @@
     <string name="layout_clip_bottom_row_with_action">帶操作鍵的剪貼簿底行</string>
     <string name="layout_emoji_bottom_row_with_action">帶操作鍵的表情符號底行</string>
     <string name="layout_functional_keys_khipro">功能鍵（Khipro）</string>
+    <string name="emoji_search_title">搜尋表情符號</string>
     <string name="layout_functional_keys_symbols">功能鍵（符號）</string>
     <string name="layout_functional_keys_symbols_shifted">功能鍵（更多符號）</string>
     <string name="layout_functional_keys_tablet">功能鍵（大螢幕）</string>
@@ -252,10 +256,14 @@
     <string name="layout_symbols_arabic">符號（阿拉伯語）</string>
     <string name="switch_language">切換語言</string>
     <string name="abbreviation_unit_mb">%s MB</string>
+    <string name="subtype_generic_4row">%s（4 行）</string>
     <string name="abbreviation_unit_minutes">%s 分鐘</string>
     <string name="clipboard_history_files">將圖片和其他檔案添加到剪貼簿歷史記錄</string>
     <string name="clipboard_history_max_file_size">剪貼簿大小限制</string>
+    <string name="item_description">描述：%s</string>
+    <string name="item_type">類型：%s</string>
     <string name="clipboard_history_pinned_first">在頂部顯示已固定項目</string>
+    <string name="subtype_mhr">東馬里語</string>
     <string name="clipboard_history_retention_time">歷史保留時間</string>
     <string name="enable_clipboard_history">啟用剪貼簿歷史</string>
     <string name="enable_clipboard_history_summary">如果禁用，剪貼簿鍵將粘貼剪貼簿內容（如果有的話）</string>
@@ -266,12 +274,16 @@
     <string name="number_row_in_symbols">在符號視圖中顯示數字行</string>
     <string name="number_row_summary">始終顯示數字行</string>
     <string name="remove_redundant_popups">移除多餘彈出</string>
+    <string name="subtype_mns">曼西語</string>
+    <string name="subtype_generic_student">%s (Student)</string>
     <string name="remove_redundant_popups_summary">移除基礎佈局上已存在的彈出鍵</string>
     <string name="save_subtype_per_app">為每個應用程式記住語言設置</string>
+    <string name="subtype_khipro_bn">%s (Khipro)</string>
     <string name="settings_category_additional_keys">額外鍵</string>
     <string name="settings_category_clipboard_history">剪貼簿歷史</string>
     <string name="settings_no_limit">無限制</string>
     <string name="show_dpad_key">方向鍵</string>
+    <string name="recent_emojis_cleared">已清除最近使用的表情符號</string>
     <string name="show_emoji_descriptions">長按時顯示錶情符號描述</string>
     <string name="show_emoji_key">表情符號鍵</string>
     <string name="show_hints">顯示按鍵提示</string>
@@ -281,6 +293,7 @@
     <string name="show_tld_popup_keys">顯示頂級域彈出鍵</string>
     <string name="show_tld_popup_keys_summary">輸入 URL 和電子郵件地址時，用頂級域替換句點鍵彈出</string>
     <string name="vibrate_in_dnd_mode">在勿擾模式時振動</string>
+    <string name="subtype_generic_phonetic">%s（注音）</string>
     <string name="vibrate_on_keypress_summary">控制本 App 全部震動的總開關</string>
     <string name="accent_shifted_icon">上檔鍵圖示（變音）</string>
     <string name="custom_emoji_font">從檔案設置自定義表情符號字體</string>
@@ -296,6 +309,7 @@
     <string name="prefs_emoji_font_scale">表情符號視圖字體比例</string>
     <string name="prefs_emoji_key_fit">根據字體大小縮放表情符號鍵大小</string>
     <string name="prefs_emoji_skin_tone">預設表情符號膚色</string>
+    <string name="subtype_with_layout_generic">%1$s（%2$s）</string>
     <string name="prefs_emoji_skin_tone_neutral">中性</string>
     <string name="prefs_font_scale">鍵盤字體比例</string>
     <string name="prefs_hint_font_scale">按鍵提示字體比例</string>
@@ -340,6 +354,7 @@
     <string name="autospace_after_gesture_typing">滑行輸入字詞後自動插入空格</string>
     <string name="autospace_after_punctuation">標點後面自動插入空格</string>
     <string name="autospace_after_punctuation_summary">輸入新字詞時自動在標點後插入空格</string>
+    <string name="spell_checker_service_name">拼寫檢查</string>
     <string name="autospace_after_suggestion">選擇建議後自動插入空格</string>
     <string name="autospace_before_gesture_typing">滑行輸入字詞前自動插入空格</string>
     <string name="backspace_reverts_autocorrect">退格鍵恢復自動更正</string>
@@ -373,6 +388,7 @@
     <string name="gesture_floating_preview_static">漂浮預覽</string>
     <string name="gesture_floating_preview_static_summary">在滑行輸入過程中顯示建議字詞</string>
     <string name="gesture_trail_fadeout_duration">滑行輸入軌跡壽命</string>
+    <string name="subtype_generic_sebeolsik_final">%s (Sebeolsik Final)</string>
     <string name="after_clip">選擇剪貼簿歷史條目</string>
     <string name="after_emoji">在表情符號視圖中選擇表情符號</string>
     <string name="after_numpad_and_space">在數字鍵盤輸入內容後按回車鍵或空格鍵</string>
@@ -386,7 +402,9 @@
     <string name="incognito">強制隱身模式</string>
     <string name="prefs_enable_hardware_keyboard">支援實體鍵盤</string>
     <string name="prefs_force_incognito_mode_summary">禁用新字詞學習</string>
+    <string name="more_keys_strip_description">更多按鍵</string>
     <string name="prefs_key_emoji_max_sdk">覆蓋表情符號版本</string>
+    <string name="subtype_dru">達爾格瓦語 (Urakhi)</string>
     <string name="prefs_language_swipe_distance">切換語言滑動距離</string>
     <string name="prefs_long_press_keyboard_to_change_lang">使用空格鍵更改輸入法</string>
     <string name="prefs_long_press_keyboard_to_change_lang_summary">長按空格鍵將提示輸入法選擇菜單</string>
@@ -401,6 +419,8 @@
     <string name="switch_keyboard_after">切換到主鍵盤後…</string>
     <string name="timestamp_description">您可以使用自定義佈局添加時間戳鍵，使用“timestamp”鍵或鍵碼 -10043</string>
     <string name="timestamp_format_title">時間戳鍵的格式</string>
+    <string name="subtype_dag">達巴尼語</string>
+    <string name="subtype_st">索托語</string>
     <string name="touchpad_edge_scroll">觸控板邊緣滾動</string>
     <string name="touchpad_edge_scroll_description">滑動到鍵盤邊緣時自動滾動</string>
     <string name="touchpad_sensitivity">觸控板靈敏度</string>
@@ -415,6 +435,7 @@
     <string name="user_dict_word_already_present">此字詞已存在於 %s 用戶字典中。請再輸入一個。</string>
     <string name="about_community_links">社區連結</string>
     <string name="about_community_links_description">主題、佈局編輯器、討論…</string>
+    <string name="subtype_tok">Toki Pona</string>
     <string name="about_github_link">在 GitHub 查看</string>
     <string name="about_wiki_link">前往 Wiki</string>
     <string name="about_wiki_link_description">任何 GitHub 用戶都可以改進 Wiki！</string>
@@ -439,6 +460,8 @@
     <string name="select_color_accent">強調</string>
     <string name="select_color_background">鍵盤背景</string>
     <string name="select_color_functional_key_background">功能鍵背景</string>
+    <string name="subtype_xdq">凱塔格語</string>
+    <string name="subtype_probhat_bn_BD">%s (Probhat)</string>
     <string name="select_color_gesture">滑行輸入法</string>
     <string name="select_color_key">按鍵文本</string>
     <string name="select_color_key_background">按鍵背景</string>
@@ -511,8 +534,12 @@
     <string name="dictionary_load_error">加載字典檔案時出錯</string>
     <string name="gesture_data_active">主動收集</string>
     <string name="gesture_data_delete_dialog_all">刪除全部 %s 個字詞</string>
+    <string name="gesture_data_delete_dialog_confirm">您確定嗎？這將刪除 %s 個字詞。請確保您已提交共享數據！</string>
     <string name="gesture_data_words_selected">%s 個字詞</string>
     <string name="gesture_data_delete_dialog_submitted">刪除 %s 個已提交的字詞</string>
+    <string name="ask_later">稍後詢問</string>
+    <string name="gesture_data_many_not_shared_words">您有超過 %s 個字詞等待提交</string>
+    <string name="gesture_data_take_me_there">前往查看</string>
     <string name="checksum_mismatch_message">未知庫檔案。您確定是從可信來源獲得並且是“%s”的？</string>
     <string name="load_gesture_library">加載滑行輸入庫</string>
     <string name="load_gesture_library_button_delete">刪除庫</string>
@@ -533,9 +560,13 @@
     <string name="gesture_data_show_background">顯示後台數據</string>
     <string name="gesture_data_single_instance_per_word">每個單字只顯示一筆</string>
     <string name="android_spell_checker_settings">拼寫檢查設置</string>
+    <string name="subtype_akkhor_bn_BD">%s (Akkhor)</string>
     <string name="gesture_data_copy_mail">複製電子郵件地址</string>
     <string name="gesture_data_email_body">重要提示：\n\n 您好！\n 溫馨提醒，您的數據將根據 CC BY-SA 4.0 許可協議公開分享，為保護您的隱私，您不會被列為作者。\n\n 感謝您與我們共享數據使用權，我們會妥善利用這些數據！\n\n 請注意，更改此提示的措辭不會改變我們對您數據的處理方式。本提示並非可修改的合同，僅為友好提醒！\n 如果您想隨提交的數據一併給我們留言，請在下方橫線處填寫。\n ---------------------------------------------</string>
+    <string name="gesture_data_promotion_message">您好！\n 既然您已經安裝了滑行輸入庫，您或許會對 HeliBoard 的完全開源滑行輸入庫項目感興趣。您可以貢獻滑行輸入數據來提供幫助。如需了解詳情，請訪問滑行輸入數據收集界面。</string>
+    <string name="gesture_data_reminder_message">您好！\n 您之前使用過滑行輸入數據收集功能，但已經很久沒有添加數據了。要再次貢獻數據嗎？</string>
     <string name="gesture_data_get_data">分享滑行輸入數據檔案</string>
+    <string name="gesture_data_delete_data">清除滑行輸入數據</string>
     <string name="gesture_data_mail_use">請注意，此電子郵件地址僅用於數據提交，可能不會及時或定期回覆。</string>
     <string name="gesture_data_saving">正在保存… %s%%</string>
     <string name="gesture_data_send_mail">通過電子郵件發送數據</string>
@@ -637,7 +668,10 @@
     <string name="one_handed">單手模式</string>
     <string name="floating">浮動鍵盤</string>
     <string name="clear_clipboard">清除剪貼簿</string>
+    <string name="prefs_narrow_key_gaps">縮小按鍵間距</string>
     <string name="close_history">關閉剪貼簿歷史</string>
+    <string name="subtype_generic_extended">%s（擴展）</string>
+    <string name="subtype_generic_sebeolsik_390">%s (Sebeolsik 390)</string>
     <string name="word_left">字詞向左</string>
     <string name="word_right">字詞向右</string>
     <string name="page_up">向上翻頁</string>
@@ -655,6 +689,7 @@
     <string name="label_stop_onehanded_mode_key">結束單手模式</string>
     <string name="label_switch_onehanded_key">切換單手模式方向</string>
     <string name="label_toolbar_key">顯示／隱藏工具列</string>
+    <string name="label_language_switch_key">語言切換</string>
     <string name="label_zwj_key">零寬連字</string>
     <string name="label_zwnj_key">零寬不斷字</string>
     <string name="style_name_Flat">扁平</string>

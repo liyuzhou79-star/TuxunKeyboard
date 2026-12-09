@@ -312,6 +312,10 @@
     <string name="voice_recording_status">正在录音 %1$s · 点麦克风停止</string>
     <string name="voice_pending_text">已识别“%1$s”，回到输入框后自动填入</string>
     <string name="voice_no_permission">请允许麦克风权限，才能用语音输入</string>
+    <string name="voice_mic_permission_title">麦克风权限</string>
+    <string name="voice_mic_permission_granted">已授权，点麦克风键可直接开始录音，不用离开键盘。</string>
+    <string name="voice_mic_permission_not_granted">尚未授权，在这里允许一次，之后点麦克风键可直接录音，不用离开键盘。</string>
+    <string name="voice_mic_permission_grant">允许</string>
     <string name="voice_not_heard">没听清，再试一次</string>
     <string name="voice_recognition_failed">语音识别失败，再试一次</string>
     <string name="voice_models_title">语音模型</string>
@@ -648,6 +652,7 @@
     <string name="system_languages_summary">像系统键盘一样选择本键盘的语言；这里与「语言与布局」的变更会保持同步。</string>
     <string name="system_languages_title">Android 语言设定</string>
     <string name="subtype_generic_pinyin">%s（拼音）</string>
+    <string name="chinese_more_candidates">更多候选词</string>
     <string name="subtype_generic_zhuyin">%s（注音）</string>
     <string name="vibrate_on_keypress_summary">控制本 App 全部震动的总开关</string>
     <string name="accent_shifted_icon">上档键图示（变音）</string>
