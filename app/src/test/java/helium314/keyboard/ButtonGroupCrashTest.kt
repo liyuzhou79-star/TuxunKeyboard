@@ -4,15 +4,15 @@ package helium314.keyboard
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.geometry.IntOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.layout.AlignmentLine
-import androidx.compose.ui.layout.LayoutDirection
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.MultiContentMeasurePolicy
 import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.LayoutDirection
 import helium314.keyboard.settings.coerceMinWidthToMaxWidth
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,7 +59,9 @@ import kotlin.test.assertTrue
  * material3 1.5.0 policy: `ButtonGroupMeasurePolicy` is a `private class`
  * (and its overflow state a private interface), so the only way to hold
  * the real thing is reflection; `MultiContentMeasurePolicy.measure`
- * itself is public. Fake `Measurable`s carry the real widths (4 capsules
+ * itself is public (it is a `MeasureScope` member, so it is called
+ * inside `FakeMeasureScope().run {}` — the scope is the receiver,
+ * never an argument). Fake `Measurable`s carry the real widths (4 capsules
  * x 268 px = 1072 px, overflow indicator 48 px) and a fake `MeasureScope`
  * at density 1; `ButtonGroupDefaults.HorizontalArrangement` (spacedBy
  * 12.dp) and `ExpandedRatio` are the real defaults, so the arithmetic
@@ -96,9 +98,9 @@ class ButtonGroupCrashTest {
         // below the incoming minWidth 900, so the copy throws.
         val (items, overflow) = styleGroupMeasurables()
         val error = assertFailsWith<IllegalArgumentException> {
-            realButtonGroupMeasurePolicy().measure(
-                FakeMeasureScope(), listOf(items, overflow), crashConstraints
-            )
+            FakeMeasureScope().run {
+                realButtonGroupMeasurePolicy().measure(listOf(items, overflow), crashConstraints)
+            }
         }
         val message = error.message ?: ""
         assertTrue(message.contains("maxWidth(60)"), "unexpected message: $message")
@@ -112,9 +114,9 @@ class ButtonGroupCrashTest {
         val safe = coerceMinWidthToMaxWidth(crashConstraints)
         assertEquals(0, safe.minWidth)
         val (items, overflow) = styleGroupMeasurables()
-        val result = realButtonGroupMeasurePolicy().measure(
-            FakeMeasureScope(), listOf(items, overflow), safe
-        )
+        val result = FakeMeasureScope().run {
+            realButtonGroupMeasurePolicy().measure(listOf(items, overflow), safe)
+        }
         assertEquals(888, result.width)
     }
 
@@ -124,10 +126,12 @@ class ButtonGroupCrashTest {
         // policy takes the "everything fits" branch and the overflow copy
         // never runs at all. All 4 capsules are laid out: 1072 + 12 x 3 = 1108 px.
         val (items, overflow) = styleGroupMeasurables()
-        val result = realButtonGroupMeasurePolicy().measure(
-            FakeMeasureScope(), listOf(items, overflow),
-            Constraints(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = 0, maxHeight = 100),
-        )
+        val result = FakeMeasureScope().run {
+            realButtonGroupMeasurePolicy().measure(
+                listOf(items, overflow),
+                Constraints(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = 0, maxHeight = 100),
+            )
+        }
         assertEquals(1108, result.width)
     }
 }
