@@ -315,6 +315,73 @@ class ChineseComposerTest {
         assertTrue(c.candidates.any { it.text == "拿" })
     }
 
+    @Test fun fuzzyTailSihGivesSiFaTop10() {
+        // v1.0.5-4.1: tail "h" of "sih" gets fuzzy "f", so 司法 via "si f"
+        // reaches the top 10; the exact prefix keeps 似乎 first and 四海 top 4.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("sih")
+        assertEquals("似乎", c.candidates.first().text)
+        assertTrue(c.candidates.take(10).any { it.text == "四海" }, c.candidates.take(10).toString())
+        assertTrue(c.candidates.take(10).any { it.text == "司法" }, c.candidates.take(10).toString())
+        assertTrue(c.candidates.any { it.text == "四方" })
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun fuzzyTailSihOffLosesSiFa() {
+        // same tail, fuzzy off: 似乎/四海 stay, 司法 drops out of the list.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyEnabled = false)
+        c.typeAll("sih")
+        assertEquals("似乎", c.candidates.first().text)
+        assertTrue(c.candidates.take(10).any { it.text == "四海" })
+        assertFalse(c.candidates.any { it.text == "司法" })
+    }
+
+    @Test fun fuzzyTailShihGivesShiFenInList() {
+        // v1.0.5-4.1: tail "h" of "shih" -> fuzzy "f": 十分/是非/释放 via
+        // "shi f" enter the list (below the top 10, so the exact-prefix
+        // top 10 does not move); 时候 stays first.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("shih")
+        assertEquals("时候", c.candidates.first().text)
+        assertTrue(c.candidates.any { it.text == "十分" })
+        assertTrue(c.candidates.any { it.text == "是非" })
+        assertTrue(c.candidates.any { it.text == "释放" })
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun fuzzyTailChihGivesChiFanFirst() {
+        // v1.0.5-4.1: tail "h" of "chih" -> fuzzy "f": 吃饭 via "chi f"
+        // takes first place, 吃货 stays in the top 10.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("chih")
+        assertEquals("吃饭", c.candidates.first().text)
+        assertTrue(c.candidates.take(10).any { it.text == "吃货" }, c.candidates.take(10).toString())
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun fuzzyTailRenhGivesRenFaInList() {
+        // v1.0.5-4.1: tail "h" of "renh" -> fuzzy "f": 人和/人发 via
+        // "ren f" enter the list.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("renh")
+        assertTrue(c.candidates.any { it.text == "人和" })
+        assertTrue(c.candidates.any { it.text == "人发" })
+        assertNull(c.correctionHint)
+    }
+
+    @Test fun fuzzyTailUnfinishedNeverCorrects() {
+        // v1.0.5-4.3: an unfinished last syllable is not a complete-syllable
+        // input, so the fuzzy tail must never produce a correction hint —
+        // exactlyConvertible is untouched by the tail variants.
+        val engine = PinyinEngine(pinyinDict)
+        for (input in listOf("nih", "nizh", "sih", "shih", "zha", "nizho")) {
+            val c = ChineseComposer(engine)
+            c.typeAll(input)
+            assertNull(c.correctionHint, input)
+        }
+    }
+
     @Test fun correctionStandardNiahoNoCorrection() {
         // transposition needs the strong tier: standard must not correct "niaho"
         val c = ChineseComposer(PinyinEngine(pinyinDict))
