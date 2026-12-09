@@ -320,7 +320,7 @@ val downloadParaformerModel = tasks.register("downloadParaformerModel") {
             }
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
-        val tarball = paraformerModelTarball.asFile
+        val tarball = paraformerModelTarball.get().asFile
         if (!tarball.isFile || sha256(tarball) != paraformerModelSha256) {
             tarball.parentFile?.mkdirs()
             try {
@@ -348,13 +348,15 @@ val downloadParaformerModel = tasks.register("downloadParaformerModel") {
         extractDir.deleteRecursively()
         extractDir.mkdirs()
         try {
-            project.exec {
-                commandLine(
-                    "tar", "xjf", tarball.absolutePath, "-C", extractDir.absolutePath,
-                    "sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx",
-                    "sherpa-onnx-paraformer-zh-small-2024-03-09/tokens.txt",
-                )
-            }
+            // Gradle 9 removed Project.exec; use ProcessBuilder (pure JDK, no
+            // Gradle API) so this task compiles on the Gradle 9.7.1 wrapper.
+            val proc = ProcessBuilder(
+                "tar", "xjf", tarball.absolutePath, "-C", extractDir.absolutePath,
+                "sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx",
+                "sherpa-onnx-paraformer-zh-small-2024-03-09/tokens.txt",
+            ).redirectErrorStream(true).start()
+            val exitCode = proc.waitFor()
+            if (exitCode != 0) throw RuntimeException("tar exited $exitCode")
         } catch (e: Exception) {
             throw org.gradle.api.GradleException(
                 "Cannot extract the Paraformer voice model (is `tar` installed?): ${e.message}. Extract " +
