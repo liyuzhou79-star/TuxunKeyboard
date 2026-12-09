@@ -258,6 +258,63 @@ class ChineseComposerTest {
         assertTrue(c.candidates.take(3).any { it.text == "你好" }, c.candidates.take(5).toString())
     }
 
+    @Test fun fuzzyTailNihGivesNiFang() {
+        // v1.0.4-4.1: the one-letter tail "h" of "nih" never got a fuzzy form
+        // (fuzzyAlternates drops length-1 tails), so 你放/你发 via fuzzy "f"
+        // were missing even though 你好 itself was already rank 4 via the
+        // exact prefix. The tail now completes at the 1/16 fuzzy-prefix
+        // penalty, and the exact-prefix top 5 does not move.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nih")
+        assertTrue(c.candidates.take(5).any { it.text == "你好" }, c.candidates.take(5).toString())
+        assertTrue(c.candidates.any { it.text == "你放" })
+        assertTrue(c.candidates.any { it.text == "你发" })
+    }
+
+    @Test fun fuzzyTailNizhGivesNiZai() {
+        // v1.0.4-4.1: tail "zh" is a syllable prefix, not a syllable, so its
+        // fuzzy form "z" was dropped too; 你在 via "ni z" was missing.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nizh")
+        assertTrue(c.candidates.take(10).any { it.text == "你在" }, c.candidates.take(10).toString())
+        assertTrue(c.candidates.take(10).any { it.text == "你这" }, c.candidates.take(10).toString())
+    }
+
+    @Test fun fuzzyTailNizhoGivesNiZou() {
+        // v1.0.4-4.1: tail "zho" -> fuzzy "zo" completes to 你走/你总;
+        // the exact prefix "ni zho" alone only reached 你中/泥中.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nizho")
+        assertTrue(c.candidates.take(5).any { it.text == "你走" }, c.candidates.take(5).toString())
+        assertTrue(c.candidates.take(10).any { it.text == "你总" }, c.candidates.take(10).toString())
+    }
+
+    @Test fun fuzzyTailOffNihHasNoNiFang() {
+        // tail fuzzy completions follow the fuzzy switch like every other
+        // fuzzy path: with fuzzy off, "nih" keeps its exact-prefix 你好
+        // and loses the fuzzy-tail 你放/你发.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.options = PinyinOptions.DEFAULT.copy(fuzzyEnabled = false)
+        c.typeAll("nih")
+        assertTrue(c.candidates.take(5).any { it.text == "你好" }, c.candidates.take(5).toString())
+        assertFalse(c.candidates.any { it.text == "你放" })
+        assertFalse(c.candidates.any { it.text == "你发" })
+    }
+
+    @Test fun fuzzyTailLaGivesRanRangFloorKeepsNa() {
+        // v1.0.4-4.2 re-run of the v1.0.3 floor probes: "la" gains 然/让
+        // via the new tail variant "ra" (l ~ r), while the v1.0.3 floor
+        // still holds 纳 at rank 10 and 哪/拿 stay in the list (ranks 11/12).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("la")
+        val top10 = c.candidates.take(10).map { it.text }
+        assertTrue("然" in top10, top10.toString())
+        assertTrue("让" in top10, top10.toString())
+        assertTrue("纳" in top10, top10.toString())
+        assertTrue(c.candidates.any { it.text == "哪" })
+        assertTrue(c.candidates.any { it.text == "拿" })
+    }
+
     @Test fun correctionStandardNiahoNoCorrection() {
         // transposition needs the strong tier: standard must not correct "niaho"
         val c = ChineseComposer(PinyinEngine(pinyinDict))
