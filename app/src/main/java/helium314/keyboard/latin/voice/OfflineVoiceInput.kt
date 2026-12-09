@@ -15,42 +15,58 @@ import helium314.keyboard.latin.utils.Haptics
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.math.sqrt
 
 /**
  * Entry point for the voice key: built-in offline voice input.
  *
- * Replaces the old system shortcut IME route (Google voice input, which needs
- * Google servers). State machine: tap the mic to start listening, tap again
- * to stop; partial results show as composing text live, the final result is
- * committed into the text field. Silence for a few seconds, or the endpoint
- * detector, stops recording automatically.
+ * The active model comes from [VoiceModels] (default: the built-in Paraformer
+ * small model). Two recognition paths:
  *
- * Where the model stands (v1.0.1): the recognition engine (Sherpa-ONNX 2.0.1)
- * is wired and the whole pipeline is implemented, but NO model is shipped in
- * this version — the model package published by k2-fsa carries no license
- * file at all (the tarball holds only model.int8.onnx / bbpe.model /
- * tokens.txt / test_wavs), so its redistribution terms are unconfirmed and
- * bundling it would be shipping an asset we have no right to redistribute.
- * Until that is cleared (first-run download + attribution, or switching to
- * Vosk whose model is explicitly Apache-2.0), tapping the mic shows
- * "离线语音输入即将推出" and nothing else. The settings page says the same.
- * No audio is ever recorded in that state, and no INTERNET permission exists
- * for this app — recognition, once a model is present, runs fully on-device.
+ * - OFFLINE (built-in Paraformer small, non-streaming): tap the mic to start
+ *   recording, tap again to stop (or 3 s of silence, or the 60 s cap); the
+ *   whole utterance is then decoded at once and the text committed. There
+ *   are no partial results while recording — Paraformer small only decodes
+ *   complete audio. Silence is measured from the audio level (RMS), not
+ *   from partial-text changes.
+ * - ONLINE (downloadable streaming models: streaming Paraformer bilingual,
+ *   streaming Zipformer small CTC): the v1.0.1 loop — partial results show
+ *   as composing text live, the final result is committed, the endpoint
+ *   detector can stop recording early.
+ *
+ * State machine: tap the mic to start listening, tap again to stop; while
+ * the offline model is decoding (RECOGNIZING) a tap does nothing. Silence
+ * for a few seconds, or the endpoint detector (streaming only), stops
+ * recording automatically.
+ *
+ * Where the model stands (v1.0.8): the built-in Paraformer small model IS
+ * bundled now (CI downloads the official tarball, checks sha256 and extracts
+ * it into assets/voice-model). Recognition runs fully on-device; no audio is
+ * ever recorded except while the user is holding a recording, and no audio
+ * is ever uploaded. The download center (VoiceModel screen) is the only
+ * place that uses the network, only when the user taps download.
  */
 object OfflineVoiceInput {
     private const val SAMPLE_RATE = 16000
     private const val SILENCE_TIMEOUT_MS = 3000L
     private const val MAX_RECORD_MS = 60_000L
+    // RMS (0..1 of full scale) above this counts as speech for the offline
+    // silence timeout. Normal speech at the phone mic is far above it;
+    // a quiet room sits well below it.
+    private const val SPEECH_RMS_THRESHOLD = 0.01f
 
-    private enum class State { IDLE, PREPARING, RECORDING }
+    private enum class State { IDLE, PREPARING, RECORDING, RECOGNIZING }
 
     @Volatile
     private var state = State.IDLE
     @Volatile
     private var permissionPending = false
     private val stopRequested = AtomicBoolean(false)
-    private var engine: SherpaVoiceEngine? = null
-    // True while the recording thread is using the cached engine; a release
+    private var onlineEngine: SherpaVoiceEngine? = null
+    private var onlineModelId: String? = null
+    private var offlineEngine: ParaformerVoiceEngine? = null
+    private var offlineModelId: String? = null
+    // True while the recording thread is using a cached engine; a release
     // requested in that window is deferred until the thread finishes.
     @Volatile
     private var engineInUse = false
@@ -72,8 +88,8 @@ object OfflineVoiceInput {
             State.RECORDING -> {
                 stopRequested.set(true)
             }
-            State.PREPARING -> {
-                // model copy already running; the "preparing" toast is showing
+            State.PREPARING, State.RECOGNIZING -> {
+                // model copy already running / decoding in flight; a tap does nothing
             }
             State.IDLE -> {
                 imeRef = WeakReference(latinIME)
@@ -101,29 +117,38 @@ object OfflineVoiceInput {
     }
 
     /**
-     * v1.0.2 opt: release the cached recognizer (native ONNX session + model)
-     * when the IME is destroyed, instead of holding it for the life of the
-     * process. If a recording is using the engine right now the release is
-     * deferred — the recording thread releases it when it finishes (see
-     * releaseEngineIfPending). The next voice tap simply creates a new engine.
-     * No-op today when no model is installed (the engine is never created).
+     * v1.0.2 opt: release the cached recognizers (native ONNX sessions +
+     * models) when the IME is destroyed, instead of holding them for the
+     * life of the process. If a recording is using an engine right now the
+     * release is deferred — the recording thread releases it when it
+     * finishes (see releaseEngineIfPending). The next voice tap simply
+     * creates a new engine. A model switch in the VoiceModel screen also
+     * calls this so a stale engine is never reused for another model.
      */
     fun releaseEngine() {
-        if (state == State.RECORDING || engineInUse) {
+        if (state == State.RECORDING || state == State.RECOGNIZING || engineInUse) {
             releasePending = true
             return
         }
         releasePending = false
-        engine?.release()
-        engine = null
+        onlineEngine?.release()
+        onlineEngine = null
+        onlineModelId = null
+        offlineEngine?.release()
+        offlineEngine = null
+        offlineModelId = null
     }
 
-    /** Releases the cached engine if a release was requested while it was busy. Runs on the main thread. */
+    /** Releases the cached engines if a release was requested while one was busy. Runs on the main thread. */
     private fun releaseEngineIfPending() {
         if (!releasePending) return
         releasePending = false
-        engine?.release()
-        engine = null
+        onlineEngine?.release()
+        onlineEngine = null
+        onlineModelId = null
+        offlineEngine?.release()
+        offlineEngine = null
+        offlineModelId = null
     }
 
     /** Result of the runtime microphone permission request. */
@@ -143,7 +168,7 @@ object OfflineVoiceInput {
     private fun start() {
         imeDestroyed = false // a voice tap implies a live IME (see onImeDestroyed)
         val ime = imeRef?.get() ?: return
-        if (!SherpaVoiceEngine.isModelInstalled(ime)) {
+        if (VoiceModels.getUsable(ime) == null) {
             state = State.PREPARING
             toast(ime, R.string.voice_preparing)
             thread(name = "voice-model-prepare") {
@@ -187,25 +212,20 @@ object OfflineVoiceInput {
     private fun startRecording(ime: LatinIME) {
         if (imeDestroyed) return // the IME is gone; never start on it
         if (state == State.RECORDING) return
+        val descriptor = VoiceModels.getUsable(ime.applicationContext)
+        if (descriptor == null) {
+            toast(ime, R.string.voice_offline_coming_toast)
+            return
+        }
         state = State.RECORDING
         stopRequested.set(false)
         toast(ime, R.string.voice_listening)
         thread(name = "voice-recording") {
-            runRecording(ime.applicationContext)
+            runRecording(ime.applicationContext, descriptor)
         }
     }
 
-    private fun runRecording(appContext: android.content.Context) {
-        val ime = imeRef?.get()
-        val engine = try {
-            this.engine ?: SherpaVoiceEngine.create(appContext)?.also { this.engine = it }
-        } catch (_: Exception) {
-            null
-        }
-        if (engine == null) {
-            finishWithError(R.string.voice_recognition_failed)
-            return
-        }
+    private fun runRecording(appContext: android.content.Context, descriptor: VoiceModels.Descriptor) {
         val minBufferSize = AudioRecord.getMinBufferSize(
             SAMPLE_RATE,
             android.media.AudioFormat.CHANNEL_IN_MONO,
@@ -228,6 +248,120 @@ object OfflineVoiceInput {
         }
         if (audioRecord == null || audioRecord.state != AudioRecord.STATE_INITIALIZED) {
             audioRecord?.release()
+            finishWithError(R.string.voice_recognition_failed)
+            return
+        }
+        when (descriptor.kind) {
+            VoiceModels.Kind.OFFLINE -> runRecordingOffline(appContext, descriptor, audioRecord)
+            VoiceModels.Kind.ONLINE -> runRecordingOnline(appContext, descriptor, audioRecord)
+        }
+    }
+
+    /**
+     * Offline path (built-in Paraformer small): record the whole utterance
+     * first — this model has no partial results — then decode it at once.
+     * Silence is measured from the audio level. The user stops by tapping
+     * the mic again; 3 s of silence or the 60 s cap stop automatically.
+     */
+    private fun runRecordingOffline(
+        appContext: android.content.Context,
+        descriptor: VoiceModels.Descriptor,
+        audioRecord: AudioRecord,
+    ) {
+        val ime = imeRef?.get()
+        val engine = try {
+            if (offlineEngine == null || offlineModelId != descriptor.id) {
+                offlineEngine?.release()
+                offlineEngine = ParaformerVoiceEngine.create(appContext, VoiceModels.dir(appContext, descriptor))
+                offlineModelId = descriptor.id
+            }
+            offlineEngine
+        } catch (_: Exception) {
+            null
+        }
+        if (engine == null) {
+            audioRecord.release()
+            finishWithError(R.string.voice_recognition_failed)
+            return
+        }
+        engineInUse = true
+        val chunks = ArrayList<FloatArray>()
+        var totalSamples = 0
+        var lastSpeechTime = System.currentTimeMillis()
+        val startTime = lastSpeechTime
+        try {
+            audioRecord.startRecording()
+            val shorts = ShortArray(SAMPLE_RATE / 10) // 100 ms per read
+            while (!stopRequested.get()) {
+                val read = audioRecord.read(shorts, 0, shorts.size)
+                if (read < 0) break
+                if (read == 0) continue
+                val samples = FloatArray(read) { shorts[it] / 32768f }
+                chunks.add(samples)
+                totalSamples += read
+                var sumSq = 0.0
+                for (s in samples) sumSq += s * s
+                if (sqrt(sumSq / read) > SPEECH_RMS_THRESHOLD) {
+                    lastSpeechTime = System.currentTimeMillis()
+                }
+                val now = System.currentTimeMillis()
+                if (now - startTime > MAX_RECORD_MS) break
+                if (now - lastSpeechTime > SILENCE_TIMEOUT_MS) break
+            }
+        } catch (_: Exception) {
+            // fall through to finishing; a failure here just means whatever
+            // was heard so far is all we decode
+        } finally {
+            try {
+                audioRecord.stop()
+            } catch (_: Exception) {
+            }
+            audioRecord.release()
+        }
+        if (totalSamples == 0) {
+            engineInUse = false
+            finishWithNoResult()
+            return
+        }
+        // Concatenate the chunks into one utterance and decode it whole.
+        val allSamples = FloatArray(totalSamples)
+        var offset = 0
+        for (chunk in chunks) {
+            chunk.copyInto(allSamples, offset)
+            offset += chunk.size
+        }
+        mainHandler.post {
+            state = State.RECOGNIZING
+            ime?.let { toast(it, R.string.voice_recognizing) }
+        }
+        val text = try {
+            engine.recognize(allSamples)
+        } catch (_: Exception) {
+            ""
+        }
+        engineInUse = false
+        finishWithText(text)
+    }
+
+    /** Streaming path (downloadable streaming models): the v1.0.1 loop, unchanged in shape. */
+    private fun runRecordingOnline(
+        appContext: android.content.Context,
+        descriptor: VoiceModels.Descriptor,
+        audioRecord: AudioRecord,
+    ) {
+        val ime = imeRef?.get()
+        val engine = try {
+            if (onlineEngine == null || onlineModelId != descriptor.id) {
+                onlineEngine?.release()
+                onlineEngine = SherpaVoiceEngine.create(appContext, descriptor)
+                onlineModelId = descriptor.id
+            }
+            onlineEngine
+        } catch (_: Exception) {
+            null
+        }
+        if (engine == null) {
+            audioRecord.release()
             finishWithError(R.string.voice_recognition_failed)
             return
         }
@@ -284,17 +418,29 @@ object OfflineVoiceInput {
         runCatching { stream.release() }
         engineInUse = false
         if (finalText.isEmpty()) finalText = lastPartial
-        val text = finalText
+        finishWithText(finalText)
+    }
+
+    private fun finishWithNoResult() {
         mainHandler.post {
             state = State.IDLE
             releaseEngineIfPending()
-            val ic = ime?.currentInputConnection
+            imeRef?.get()?.let { toast(it, R.string.voice_not_heard) }
+            Haptics.error()
+        }
+    }
+
+    private fun finishWithText(text: String) {
+        mainHandler.post {
+            state = State.IDLE
+            releaseEngineIfPending()
+            val ic = imeRef?.get()?.currentInputConnection
             if (text.isNotEmpty()) {
                 ic?.commitText(text, 1)
                 Haptics.success()
             } else {
                 ic?.finishComposingText()
-                ime?.let { toast(it, R.string.voice_not_heard) }
+                imeRef?.get()?.let { toast(it, R.string.voice_not_heard) }
                 Haptics.error()
             }
         }

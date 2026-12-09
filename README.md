@@ -30,9 +30,16 @@ HeliBoard's wiki applies to it too.
 v1.0.0 leaves out the Emoji Kitchen sticker downloads and the Apple-style emoji downloads that HeliBoardPlus
 had; the keyboard itself is fully offline. Nothing you type is sent anywhere.
 
+Voice input is built in and also fully offline: it uses the Paraformer small model (FunASR, Apache-2.0,
+converted by sherpa-onnx) bundled in the app, recognized on this phone. The Settings → Voice models page can
+download two extra models (streaming Paraformer bilingual, streaming Zipformer small CTC) — that page is the
+only place the app uses the network, only when you tap Download, and only to fetch model files.
+
 ## Important differences from HeliBoard
 
-- **Fully offline.** This build has no internet permission at all, like HeliBoard. Nothing you type is sent anywhere.
+- **Fully offline.** This build has no internet permission except for the voice model download center
+  (Settings → Voice models), which only fetches model files when you tap Download. Nothing you type is sent
+  anywhere, and voice recognition itself never goes online.
 - **Not on F-Droid or the Play Store.** Get APKs from this repository's releases or build it yourself.
 
 ## Building
@@ -70,3 +77,8 @@ All credit for the keyboard itself goes to the developers and contributors of
 credits: [LineageOS](https://review.lineageos.org/admin/repos/LineageOS/android_packages_inputmethods_LatinIME),
 [Simple Keyboard](https://github.com/rkkr/simple-keyboard), [Indic Keyboard](https://gitlab.com/indicproject/indic-keyboard)
 and [FlorisBoard](https://github.com/florisboard/florisboard/).
+
+Voice recognition runs on [Sherpa-ONNX 2.0.1](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0).
+The built-in voice model is the FunASR Paraformer small model (Apache-2.0, see the original model card),
+converted to ONNX/int8 by sherpa-onnx — attribution and the full license chain are in
+`app/src/main/assets/voice-model/NOTICE.txt`.

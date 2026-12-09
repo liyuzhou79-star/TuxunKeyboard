@@ -407,14 +407,43 @@
     <string name="clipboard" tools:keep="@string/clipboard">Clipboard</string>
     <string name="clear_clipboard" tools:keep="@string/clear_clipboard">Clear clipboard</string>
     <string name="voice" tools:keep="@string/voice">Voice input</string>
-    <!-- 鯨魚鍵盤 v1.0.1: offline voice input is coming; the model is not bundled yet -->
-    <string name="voice_input_offline_summary">Offline voice input is coming in a later version. Recognition runs on this phone; audio is never uploaded.</string>
+    <!-- 鯨魚鍵盤 v1.0.8: built-in Paraformer small model; the download center lives on the VoiceModel screen -->
+    <string name="voice_input_offline_summary">Built-in offline voice input (Paraformer small). Recognition runs on this phone; audio is never uploaded.</string>
     <string name="voice_offline_coming_toast">Offline voice input is coming soon</string>
     <string name="voice_preparing">Preparing offline voice…</string>
     <string name="voice_listening">Listening… tap the mic again to finish</string>
+    <string name="voice_recognizing">Recognizing…</string>
     <string name="voice_no_permission">Allow microphone permission to use voice input</string>
     <string name="voice_not_heard">Didn\'t catch that, try again</string>
     <string name="voice_recognition_failed">Voice recognition failed, try again</string>
+    <string name="voice_models_title">Voice models</string>
+    <string name="voice_model_group_builtin">Built-in model</string>
+    <string name="voice_model_group_downloadable">Downloadable models</string>
+    <string name="voice_model_group_about">About these models</string>
+    <string name="voice_model_builtin_name">Paraformer small (built-in)</string>
+    <string name="voice_model_builtin_summary">Chinese + English, offline, recognizes after you finish speaking. About 78 MB, included in the app.</string>
+    <string name="voice_model_streaming_paraformer_name">Paraformer bilingual, streaming (download)</string>
+    <string name="voice_model_streaming_paraformer_summary">Chinese + English, words appear as you speak. About 226 MB, downloaded by you.</string>
+    <string name="voice_model_zipformer_name">Zipformer small CTC, streaming (download)</string>
+    <string name="voice_model_zipformer_summary">Chinese, words appear as you speak. About 26 MB, downloaded by you.</string>
+    <string name="voice_model_download">Download</string>
+    <string name="voice_model_downloading">Downloading…</string>
+    <string name="voice_model_verifying">Verifying…</string>
+    <string name="voice_model_downloaded">Downloaded</string>
+    <string name="voice_model_download_failed">Download failed, tap to retry</string>
+    <string name="voice_model_download_cancelled">Download cancelled, tap to resume</string>
+    <string name="voice_model_active">In use</string>
+    <string name="voice_model_use">Use this model</string>
+    <string name="voice_model_delete">Delete</string>
+    <string name="voice_model_delete_title">Delete this model?</string>
+    <string name="voice_model_delete_message">The downloaded files will be removed. You can download them again later.</string>
+    <string name="voice_model_deleted">Model deleted</string>
+    <string name="voice_model_switched">Voice model switched</string>
+    <string name="voice_model_about_privacy">Recognition runs entirely on this phone; recordings are never uploaded. The internet permission is only used when you tap Download, and only to fetch model files.</string>
+    <string name="voice_model_about_paraformer">Paraformer models: FunASR Paraformer, converted by sherpa-onnx (github.com/k2-fsa/sherpa-onnx). License: Apache-2.0, as declared on the original FunASR model card.</string>
+    <string name="voice_model_about_zipformer">Zipformer model: sherpa-onnx streaming Zipformer small CTC (github.com/k2-fsa/sherpa-onnx). Its package has no license file, so it is never bundled in the app — this page only downloads it for you from the official release.</string>
+    <string name="voice_model_about_row">Voice model</string>
+    <string name="voice_model_about_row_summary">Built-in: Paraformer small (FunASR, Apache-2.0), converted by sherpa-onnx. Recognition is on-device; recordings are never uploaded.</string>
     <string name="numpad" tools:keep="@string/numpad" translatable="false">@string/layout_numpad</string>
     <string name="dpad" tools:keep="@string/dpad" translatable="false">@string/layout_dpad</string>
     <string name="settings" tools:keep="@string/settings">Settings</string>

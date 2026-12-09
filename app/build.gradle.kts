@@ -265,6 +265,98 @@ val downloadSherpaOnnxAar = tasks.register("downloadSherpaOnnxAar") {
 }
 tasks.named("preBuild").configure { dependsOn(downloadSherpaOnnxAar) }
 
+// 鯨魚鍵盤 v1.0.8: built-in voice model — Paraformer small Chinese+English
+// int8 (sherpa-onnx-paraformer-zh-small-2024-03-09). Same pattern as the
+// Sherpa AAR above: the 78 MB tarball cannot be committed (the GitHub API
+// refuses blobs that big), so CI downloads it once (cached, sha256-checked)
+// and extracts only the two files the app needs into assets/voice-model.
+// The model is then copied from assets into the app's private files dir on
+// first use (ParaformerVoiceEngine.prepareModelFromAssets).
+// License: Apache-2.0 as declared on the original FunASR model card
+// (iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-tensorflow1);
+// the tarball itself carries no license file, only a README pointing at its
+// ModelScope source — the full chain is in assets/voice-model/NOTICE.txt
+// (committed) and on the VoiceModel screen. Tarball sha256 verified
+// 2026-12-09 against the official GitHub release asset (77,920,048 bytes).
+val paraformerModelDir = layout.projectDirectory.dir("src/main/assets/voice-model")
+val paraformerModelFile = paraformerModelDir.asFile.resolve("model.int8.onnx")
+val paraformerTokensFile = paraformerModelDir.asFile.resolve("tokens.txt")
+val paraformerModelTarball = layout.buildDirectory.file("paraformer-model/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2")
+val paraformerModelSha256 = "da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450"
+val downloadParaformerModel = tasks.register("downloadParaformerModel") {
+    // Same configuration-cache opt-out as downloadSherpaOnnxAar: the action
+    // closes over build-script state.
+    notCompatibleWithConfigurationCache("downloads and extracts the Paraformer model at execution time; action references build-script state")
+    // Declare the two files (not the whole dir: NOTICE.txt lives in the same
+    // dir, is committed, and must never be treated as a task output).
+    outputs.files(paraformerModelFile, paraformerTokensFile)
+    doLast {
+        val modelFile = paraformerModelFile
+        val tokensFile = paraformerTokensFile
+        if (modelFile.isFile && tokensFile.isFile) return@doLast
+        fun sha256(f: File): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { input ->
+                val buffer = ByteArray(1024 * 1024)
+                var read: Int
+                while (input.read(buffer).also { read = it } != -1) digest.update(buffer, 0, read)
+            }
+            return digest.digest().joinToString("") { "%02x".format(it) }
+        }
+        val tarball = paraformerModelTarball.asFile
+        if (!tarball.isFile || sha256(tarball) != paraformerModelSha256) {
+            tarball.parentFile?.mkdirs()
+            try {
+                URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2")
+                    .toURL().openStream().use { input ->
+                        tarball.outputStream().use { output -> input.copyTo(output) }
+                    }
+            } catch (e: Exception) {
+                tarball.delete()
+                throw org.gradle.api.GradleException(
+                    "Cannot download the Paraformer voice model (offline?): ${e.message}. Download it by hand from " +
+                        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2 " +
+                        "and extract model.int8.onnx + tokens.txt into app/src/main/assets/voice-model/, then rebuild."
+                )
+            }
+            if (sha256(tarball) != paraformerModelSha256) {
+                tarball.delete()
+                throw org.gradle.api.GradleException("Paraformer voice model checksum mismatch — deleted the bad copy, please rebuild.")
+            }
+        }
+        // Extract only the two files the app needs (not test_wavs / scripts).
+        // `tar` ships on the CI runners (ubuntu-latest); the build fails with
+        // manual instructions when it is missing.
+        val extractDir = layout.buildDirectory.dir("paraformer-model/extracted").get().asFile
+        extractDir.deleteRecursively()
+        extractDir.mkdirs()
+        try {
+            project.exec {
+                commandLine(
+                    "tar", "xjf", tarball.absolutePath, "-C", extractDir.absolutePath,
+                    "sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx",
+                    "sherpa-onnx-paraformer-zh-small-2024-03-09/tokens.txt",
+                )
+            }
+        } catch (e: Exception) {
+            throw org.gradle.api.GradleException(
+                "Cannot extract the Paraformer voice model (is `tar` installed?): ${e.message}. Extract " +
+                    "model.int8.onnx + tokens.txt from the tarball by hand into app/src/main/assets/voice-model/ and rebuild."
+            )
+        }
+        paraformerModelDir.asFile.mkdirs()
+        extractDir.resolve("sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx")
+            .copyTo(modelFile, overwrite = true)
+        extractDir.resolve("sherpa-onnx-paraformer-zh-small-2024-03-09/tokens.txt")
+            .copyTo(tokensFile, overwrite = true)
+        extractDir.deleteRecursively()
+        if (!modelFile.isFile || !tokensFile.isFile) {
+            throw org.gradle.api.GradleException("Paraformer voice model extraction produced no files — please rebuild.")
+        }
+    }
+}
+tasks.named("preBuild").configure { dependsOn(downloadParaformerModel) }
+
 dependencies {
     "robolectricJars"("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
 
