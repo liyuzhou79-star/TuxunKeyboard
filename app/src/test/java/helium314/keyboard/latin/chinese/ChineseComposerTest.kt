@@ -518,12 +518,14 @@ class ChineseComposerTest {
         }
     }
 
-    @Test fun correctionStandardNiahoNoCorrection() {
-        // transposition needs the strong tier: standard must not correct "niaho"
+    @Test fun correctionStandardNiahoCorrects() {
+        // v1.0.31: transposition moved into the standard tier (was
+        // strong-only, pinned by the old correctionStandardNiahoNoCorrection):
+        // at the default tier "niaho" now corrects to 你好.
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("niaho")
-        assertFalse(c.candidates.any { it.text == "你好" })
-        assertNull(c.correctionHint)
+        assertEquals("你好", c.candidates.first().text)
+        assertEquals("niaho → nihao", c.correctionHint)
     }
 
     @Test fun correctionLeavesLongPhraseAlone() {
@@ -1011,9 +1013,12 @@ class ChineseComposerTest {
         // best word 世界 to first place instead of falling through to
         // "shijier", so the hint becomes "shijiee → shijie" and the
         // misleading 实际 (which only the shijier correction added) leaves
-        // the list. STANDARD cannot generate the deletion at all (deletion
-        // is strong-only), so it still corrects to "shijier" with 实际
-        // first and 世界 in the list.
+        // the list.
+        // v1.0.31: deletion moved into the standard tier, so STANDARD now
+        // behaves exactly like STRONG here: the deletion is generated, the
+        // pending promotion fires, hint "shijiee → shijie", 世界 first,
+        // no 实际. (Before v1.0.31 STANDARD could not generate the
+        // deletion at all, so it corrected to "shijier" with 实际 first.)
         // v1.0.7-1.3: the hint is asserted directly, with no candidates
         // read before it — the getter computes it on demand.
         // v1.0.8-1.2: the deferred-decision rule was re-evaluated and NOT
@@ -1025,9 +1030,9 @@ class ChineseComposerTest {
         val engine = PinyinEngine(pinyinDict)
         val std = ChineseComposer(engine)
         std.typeAll("shijiee")
-        assertEquals("shijiee → shijier", std.correctionHint)
-        assertEquals("实际", std.candidates.first().text)
-        assertTrue(std.candidates.any { it.text == "世界" })
+        assertEquals("shijiee → shijie", std.correctionHint)
+        assertEquals("世界", std.candidates.first().text)
+        assertFalse(std.candidates.any { it.text == "实际" })
         val strong = ChineseComposer(engine)
         strong.options = PinyinOptions.DEFAULT.copy(correction = CorrectionStrength.STRONG)
         strong.typeAll("shijiee")
@@ -1450,23 +1455,61 @@ class ChineseComposerTest {
         }
     }
 
-    @Test fun typoCorrectionStrongTransposition() {
-        // transposition typos are STRONG-only by design (correctRaw
-        // transposition is strong-tier, pinned by
-        // correctionStandardNiahoNoCorrection): at STANDARD the strip
-        // must still never be empty (the never-empty fallback), just
-        // without the intended word.
+    @Test fun typoCorrectionStandardTransposition() {
+        // v1.0.31: transposition typos correct at the STANDARD tier now
+        // (correctRaw transposition moved out of strong-only; the old
+        // test pinned the strong-only behaviour and only asserted the
+        // strip never empties at standard). Each intended word is in the
+        // top 10 at the default tier, with the right hint on the four
+        // Probe131 cases; strong still corrects them too (superset tier).
         for ((input, word) in listOf(
             "shenem" to "什么", "xiexei" to "谢谢", "jintina" to "今天",
             "mingtina" to "明天", "zheynag" to "这样", "meiyuo" to "没有",
             "niaho" to "你好"
         )) {
-            val top = top10(input, CorrectionStrength.STRONG)
-            assertTrue(word in top, "$input -> $word (STRONG): $top")
+            val top = top10(input)
+            assertTrue(word in top, "$input -> $word: $top")
+            val topStrong = top10(input, CorrectionStrength.STRONG)
+            assertTrue(word in topStrong, "$input -> $word (STRONG): $topStrong")
+        }
+        for ((input, word, hint) in listOf(
+            Triple("niaho", "你好", "niaho → nihao"),
+            Triple("jintina", "今天", "jintina → jintian"),
+            Triple("xihuna", "喜欢", "xihuna → xihuan"),
+            Triple("tainqi", "天气", "tainqi → tianqi")
+        )) {
             val c = ChineseComposer(PinyinEngine(pinyinDict))
             c.typeAll(input)
-            assertTrue(c.candidates.isNotEmpty(), "$input STANDARD must not be empty")
+            assertEquals(word, c.candidates.first().text, "$input: ${c.candidates.take(5).map { it.text }}")
+            assertEquals(hint, c.correctionHint, input)
         }
+    }
+
+    @Test fun typoCorrectionStandardDeletion() {
+        // v1.0.31: deletion typos (one extra letter typed) correct at the
+        // STANDARD tier now (was strong-only): the intended word surfaces
+        // in the top 10. There is no correction hint for these four, by
+        // design: the word is already in the main list (via a shorter
+        // count — "ni hao" for "nihaoo"), and no later correction adds
+        // words, so the pending promotion never fires. "shijiee" is the
+        // contrasting case (correctionShijieeToShijier): there a later
+        // correction does add words, so the hint appears.
+        for ((input, word) in listOf(
+            "nihaoo" to "你好", "zhongguoo" to "中国",
+            "xihuann" to "喜欢", "mingtiann" to "明天"
+        )) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertTrue(word in c.candidates.take(10).map { it.text }, "$input: ${c.candidates.take(10).map { it.text }}")
+            assertNull(c.correctionHint, input)
+        }
+        // the two that surface first stay first.
+        val nihaoo = ChineseComposer(PinyinEngine(pinyinDict))
+        nihaoo.typeAll("nihaoo")
+        assertEquals("你好", nihaoo.candidates.first().text)
+        val zhongguoo = ChineseComposer(PinyinEngine(pinyinDict))
+        zhongguoo.typeAll("zhongguoo")
+        assertEquals("中国", zhongguoo.candidates.first().text)
     }
 
     @Test fun nasalFullSetBothDirections() {
@@ -1492,6 +1535,15 @@ class ChineseComposerTest {
             val c = ChineseComposer(PinyinEngine(pinyinDict))
             c.typeAll(input)
             assertTrue(c.candidates.isNotEmpty(), "$input must not be empty")
+        }
+        // v1.0.31: also at every keystroke prefix, not just the full input
+        // (a mid-typing empty strip is the same bug one keystroke earlier).
+        for (input in listOf("woaizhongguo", "zhongguorenmin", "nihaoshijie", "qqqqqqqqqq")) {
+            for (len in 1..input.length) {
+                val c = ChineseComposer(PinyinEngine(pinyinDict))
+                c.typeAll(input.substring(0, len))
+                assertTrue(c.candidates.isNotEmpty(), "$input prefix $len must not be empty")
+            }
         }
     }
 
