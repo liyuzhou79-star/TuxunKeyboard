@@ -54,7 +54,17 @@ jobs:
           APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
           echo "apksigner: $APKSIGNER"
           "$APKSIGNER" verify --print-certs "$APK" | tee apksigner-certs.txt
-          grep -qi "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT_SHA256" apksigner-certs.txt
+          # apksigner 37 prints "V2 Signer: certificate SHA-256 digest: abb46e28..."
+          # (lowercase hex, no colons, "V2 Signer" not "Signer #1"), while the pinned
+          # value is uppercase colon-separated — normalize both sides before
+          # comparing, so a format difference can never pass or fail this check.
+          ACTUAL_CERT=$(grep -i "certificate SHA-256 digest" apksigner-certs.txt | head -n 1 | sed -E 's/.*digest: *//I' | tr -d ':\n' | tr 'a-z' 'A-Z')
+          EXPECTED_NORM=$(echo "$EXPECTED_CERT_SHA256" | tr -d ':' | tr 'a-z' 'A-Z')
+          if [ -z "$ACTUAL_CERT" ] || [ "$ACTUAL_CERT" != "$EXPECTED_NORM" ]; then
+            echo "MISMATCH: apksigner certificate $ACTUAL_CERT != pinned $EXPECTED_NORM"
+            exit 1
+          fi
+          echo "apksigner check MATCH: $ACTUAL_CERT"
           python3 - "$APK" "$EXPECTED_CERT_SHA256" <<'PYEOF'
           """Verify an APK's v2 signing-block certificate SHA-256 against the pinned fingerprint.
 
