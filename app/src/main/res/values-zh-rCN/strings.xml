@@ -642,7 +642,7 @@
     <string name="layout_purpose_phone">电话拨号键盘的按键</string>
     <string name="layout_purpose_phone_symbols">电话键盘上的符号</string>
     <string name="layout_purpose_emoji_bottom">表情符号键盘的底行</string>
-    <string name="layout_purpose_clipboard_bottom">剪贴簿键盘的底行</string>
+    <string name="layout_purpose_clipboard_bottom">剪贴板键盘的底行</string>
     <string name="crash_report_found">找到当机报告文件</string>
     <string name="crash_report_ignore">忽略</string>
     <string name="crash_report_get">取得</string>
