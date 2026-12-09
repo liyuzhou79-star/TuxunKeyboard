@@ -360,6 +360,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     @Override
     public void onKeyPressed(@NonNull final Key key, final boolean withPreview) {
         key.onPressed();
+        cancelKeyReleaseAnimation(key); // re-press mid-animation goes straight back to 0.97
         invalidateKey(key);
 
         final Keyboard keyboard = getKeyboard();
@@ -388,6 +389,7 @@ public final class MainKeyboardView extends KeyboardView implements DrawingProxy
     @Override
     public void onKeyReleased(@NonNull final Key key, final boolean withAnimation) {
         key.onReleased();
+        startKeyReleaseAnimation(key); // 鯨魚鍵盤 v1.0.3 (DESIGN.md v1.0.3-2.2): 120ms Overshoot spring-back
         invalidateKey(key);
         if (key.hasPreview()) {
             if (withAnimation) {

@@ -20,9 +20,11 @@ import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.NinePatchDrawable;
+import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.view.View;
+import android.view.animation.OvershootInterpolator;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -83,6 +85,14 @@ public class KeyboardView extends View {
     // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-4 K02): M3E press scale for keys.
     private static final float PRESSED_KEY_SCALE = 0.97f;
 
+    // 鯨魚鍵盤 v1.0.3 (DESIGN.md v1.0.3-2.2): release spring-back — one 120ms
+    // Overshoot interpolation after release (0.97 -> 1.0 with a whisper past 1.0),
+    // driven by postOnAnimation. System interpolator, no custom spring curve; the
+    // per-key start time lives on the Key itself (see Key.mReleaseAnimationStartTime).
+    private static final long RELEASE_ANIMATION_DURATION_MS = 120;
+    private static final OvershootInterpolator RELEASE_OVERSHOOT_INTERPOLATOR =
+            new OvershootInterpolator(2.0f);
+
     // Main keyboard
     // TODO: Consider having a dummy keyboard object to make this @NonNull
     @Nullable
@@ -95,6 +105,32 @@ public class KeyboardView extends View {
     private boolean mInvalidateAllKeys;
     /** The keys that should be drawn */
     private final HashSet<Key> mInvalidatedKeys = new HashSet<>();
+    // 鯨魚鍵盤 v1.0.3 (DESIGN.md v1.0.3-2.2): release-animation frame driver. Scans the
+    // current keyboard for keys with a running release animation and invalidates them
+    // once per frame until all settle; re-posts itself only while any key is still
+    // animating, so it never spins when idle. A keyboard rebuild swaps in new Key
+    // objects (timestamps die with the old ones), so the scan stops by itself.
+    private final Runnable mReleaseAnimationFrameCallback = new Runnable() {
+        @Override
+        public void run() {
+            final Keyboard keyboard = getKeyboard();
+            if (keyboard == null) return;
+            final long now = SystemClock.uptimeMillis();
+            boolean stillAnimating = false;
+            for (final Key key : keyboard.getSortedKeys()) {
+                final long startTime = key.getReleaseAnimationStartTime();
+                if (startTime == 0) continue;
+                if (now - startTime >= RELEASE_ANIMATION_DURATION_MS) {
+                    key.setReleaseAnimationStartTime(0);
+                    invalidateKey(key); // one final redraw at exactly 1.0
+                } else {
+                    stillAnimating = true;
+                    invalidateKey(key);
+                }
+            }
+            if (stillAnimating) postOnAnimation(this);
+        }
+    };
     /** The working rectangle for clipping */
     private final Rect mClipRect = new Rect();
     /** The keyboard bitmap buffer for faster updates */
@@ -352,6 +388,25 @@ public class KeyboardView extends View {
         mInvalidateAllKeys = false;
     }
 
+    // Release spring-back scale (鯨魚鍵盤 v1.0.3, DESIGN.md v1.0.3-2.2): a pressed key
+    // stays at 0.97; a released key grows back to 1.0 with a small overshoot over
+    // 120ms; anything else draws at 1.0. The pressed branch wins, so a re-press
+    // mid-animation can never leave a key stuck scaled; the timestamp lives on the
+    // Key, so a keyboard rebuild drops the state with the old Key objects.
+    private float getKeyDrawScale(@NonNull final Key key) {
+        if (key.isPressed()) return PRESSED_KEY_SCALE;
+        final long startTime = key.getReleaseAnimationStartTime();
+        if (startTime == 0) return 1.0f;
+        final float elapsed = SystemClock.uptimeMillis() - startTime;
+        if (elapsed >= RELEASE_ANIMATION_DURATION_MS) {
+            key.setReleaseAnimationStartTime(0);
+            return 1.0f;
+        }
+        final float t = Math.max(0f, elapsed / (float) RELEASE_ANIMATION_DURATION_MS);
+        return 1.0f + (PRESSED_KEY_SCALE - 1.0f)
+                * (1.0f - RELEASE_OVERSHOOT_INTERPOLATOR.getInterpolation(t));
+    }
+
     private void onDrawKey(@NonNull final Key key, @NonNull final Canvas canvas,
             @NonNull final Paint paint) {
         final int keyDrawX = key.getDrawX() + getPaddingLeft();
@@ -359,14 +414,14 @@ public class KeyboardView extends View {
         canvas.translate(keyDrawX, keyDrawY);
 
         // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-4 K02): M3E press feedback — a pressed key
-        // shrinks to 0.97 around its center (background, label and hint label together)
-        // and springs back to 1.0 on release when the key is redrawn unpressed. Static
-        // while held: the key is canvas-drawn, not a View, so there is no per-key
-        // animator to interpolate through; the shrink / restore is the feedback.
-        final boolean isPressedKey = key.isPressed();
-        if (isPressedKey) {
+        // shrinks to 0.97 around its center (background, label and hint label together);
+        // v1.0.3 adds the release spring-back (see getKeyDrawScale). Static while held:
+        // the key is canvas-drawn, not a View, so there is no per-key animator to
+        // interpolate through; the shrink / spring-back is the feedback.
+        final float keyScale = getKeyDrawScale(key);
+        if (keyScale != 1.0f) {
             canvas.save();
-            canvas.scale(PRESSED_KEY_SCALE, PRESSED_KEY_SCALE,
+            canvas.scale(keyScale, keyScale,
                     key.getDrawWidth() * 0.5f, key.getHeight() * 0.5f);
         }
 
@@ -382,7 +437,7 @@ public class KeyboardView extends View {
         }
         onDrawKeyTopVisuals(key, canvas, paint, params);
 
-        if (isPressedKey) {
+        if (keyScale != 1.0f) {
             canvas.restore();
         }
         canvas.translate(-keyDrawX, -keyDrawY);
@@ -643,6 +698,22 @@ public class KeyboardView extends View {
     }
 
     /**
+     * Starts the release spring-back for a key. Called from
+     * {@link MainKeyboardView#onKeyReleased}; the frame callback is (re-)posted once,
+     * removeCallbacks first so a second release cannot queue a duplicate driver.
+     */
+    protected void startKeyReleaseAnimation(@NonNull final Key key) {
+        key.setReleaseAnimationStartTime(SystemClock.uptimeMillis());
+        removeCallbacks(mReleaseAnimationFrameCallback);
+        postOnAnimation(mReleaseAnimationFrameCallback);
+    }
+
+    /** Cancels a running release animation, e.g. when the key is pressed again mid-animation. */
+    protected void cancelKeyReleaseAnimation(@NonNull final Key key) {
+        key.setReleaseAnimationStartTime(0);
+    }
+
+    /**
      * Requests a redraw of the entire keyboard. Calling {@link #invalidate} is not sufficient
      * because the keyboard renders the keys to an off-screen buffer and an invalidate() only
      * draws the cached buffer.
@@ -674,6 +745,7 @@ public class KeyboardView extends View {
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        removeCallbacks(mReleaseAnimationFrameCallback);
         freeOffscreenBuffer();
     }
 

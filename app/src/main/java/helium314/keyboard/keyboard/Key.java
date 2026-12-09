@@ -185,6 +185,13 @@ public class Key implements Comparable<Key> {
 
     /** The current pressed state of this key */
     private boolean mPressed;
+    // 鯨魚鍵盤 v1.0.3 (DESIGN.md v1.0.3-2.2): release spring-back start time
+    // (SystemClock.uptimeMillis), 0 = no release animation running. Held on the Key
+    // itself, not in a WeakHashMap: Key equals/hashCode are value-based, so a map keyed
+    // by Key would alias a rebuilt key with identical geometry/label; the timestamp
+    // dies with the Key object, so no clearing on keyboard rebuild is needed.
+    // Deliberately not part of equals/hashCode (transient draw state, like mPressed).
+    private long mReleaseAnimationStartTime;
     /** Key is enabled and responds on press */
     private boolean mEnabled;
     /** Key is locked (appears permanently pressed) */
@@ -831,6 +838,13 @@ public class Key implements Comparable<Key> {
      * @see #onReleased()
      */
     public boolean isPressed() { return mPressed; } // fork
+
+    /** Release spring-back start time (uptimeMillis); 0 = no release animation running. */
+    public long getReleaseAnimationStartTime() { return mReleaseAnimationStartTime; }
+
+    public void setReleaseAnimationStartTime(final long startTime) {
+        mReleaseAnimationStartTime = startTime;
+    }
 
     public void onPressed() {
         mPressed = true;

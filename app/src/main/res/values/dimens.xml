@@ -3,9 +3,10 @@
     SPDX-License-Identifier: GPL-3.0-only
 -->
 <resources>
-    <!-- 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.4, K01): M3E shapes.small corner for the flat
+    <!-- 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.4, K01): M3E shapes.extraSmall corner for the flat
          key caps. Single source: the flat key drawables reference this dimen, no dp radius
-         is written anywhere else for flat keys. -->
+         is written anywhere else for flat keys. Value matches M3eShapes.extraSmall (4dp);
+         v1.0.3 fixed the token name (was wrongly written shapes.small, which is 8dp). -->
     <dimen name="key_flat_corner_radius">4dp</dimen>
     <!-- 鯨魚鍵盤 v1.0.2 (DESIGN.md v1.0.2-2.3, K03): M3E shapes.medium corner for the
          key-press popup. Single source: the key feedback drawable references this dimen,
