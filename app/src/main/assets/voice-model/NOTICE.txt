@@ -1,0 +1,40 @@
+Built-in voice model: Paraformer small (Chinese + English), int8
+==============================================================
+
+Model files in this folder (bundled in the APK by CI, see
+app/build.gradle.kts downloadParaformerModel):
+  model.int8.onnx   (81,828,675 bytes)
+  tokens.txt        (75,352 bytes)
+
+Source (official release, downloaded and sha256-checked by CI):
+  https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2
+  tarball sha256: da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450
+  tarball size:   77,920,048 bytes
+  docs: https://k2-fsa.github.io/sherpa/onnx/pretrained_models/offline-paraformer/paraformer-models.html
+
+What it is:
+  FunASR Paraformer (speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358),
+  converted to ONNX by crazyant on ModelScope and to int8 by sherpa-onnx
+  (csukuangfj/sherpa-onnx-paraformer-zh-small-2024-03-09). Bilingual
+  Chinese + English, non-streaming: it decodes a whole utterance at once.
+
+License — read this before redistributing:
+  The sherpa tarball itself contains NO license file (only a README
+  pointing at its ModelScope source, crazyant/speech_paraformer_asr_nat-
+  zh-cn-16k-common-vocab8358-onnx, whose own license field is empty).
+  The license claim rests on the ORIGINAL FunASR model it was converted
+  from: iic/speech_paraformer_asr_nat-zh-cn-16k-common-vocab8358-
+  tensorflow1 on ModelScope declares "Apache License 2.0". FunASR's own
+  repository additionally publishes the "FunASR Model Open Source License
+  Agreement" v1.1, which permits use, copy, modify and share with
+  attribution (retain source and author information and model names).
+  This app bundles the model under that Apache-2.0 declaration, with
+  attribution below and in the app (Settings -> About, Settings -> Voice
+  models). The full Apache-2.0 text is in the repository's
+  LICENSE-Apache-2.0. If the upstream license situation changes, this
+  model must be re-checked before the next release.
+
+Attribution:
+  Paraformer model by FunASR (Alibaba DAMO Academy).
+  ONNX conversion by sherpa-onnx (k2-fsa, https://github.com/k2-fsa/sherpa-onnx).
+  Speech recognition engine: Sherpa-ONNX 2.0.1 (Apache-2.0).

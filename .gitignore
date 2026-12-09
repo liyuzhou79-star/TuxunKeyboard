@@ -26,5 +26,11 @@ keystore.properties
 # app/build.gradle.kts downloadSherpaOnnxAar) and must never be committed —
 # the GitHub API refuses a 49 MB blob anyway.
 app/libs/*.aar
+# 鯨魚鍵盤 v1.0.8: the built-in Paraformer model files are fetched at build
+# time (see app/build.gradle.kts downloadParaformerModel) and must never be
+# committed — the GitHub API refuses a 78 MB blob anyway. NOTICE.txt in the
+# same dir IS committed (attribution + license chain).
+app/src/main/assets/voice-model/model.int8.onnx
+app/src/main/assets/voice-model/tokens.txt
 # fork: CI helper (the rule above ignores all *.sh)
 !/.gitea/android-sdk.sh

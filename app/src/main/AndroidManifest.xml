@@ -13,13 +13,19 @@ SPDX-License-Identifier: Apache-2.0 AND GPL-3.0-only
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 鯨魚鍵盤 v1.0.1: microphone is only for the built-in offline voice input
          (Sherpa-ONNX, recognized on-device). Asked only when the mic key is tapped
-         and a voice model is installed. No INTERNET permission: recognition never
-         goes online, and audio is never uploaded. -->
+         and a voice model is installed. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 鯨魚鍵盤 v1.0.8: INTERNET is back, for the voice model download center
+         only (Settings → Voice models). Downloads happen only when the user
+         taps Download, and only fetch model files from Hugging Face; voice
+         recognition itself never goes online and audio is never uploaded. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WRITE_USER_DICTIONARY" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- 鯨魚鍵盤 v1.0.0: no INTERNET permission — Emoji Kitchen / Apple-style emoji downloads
-         were removed, and nothing else in the app uses the network. -->
+         were removed, and nothing else in the app uses the network.
+         v1.0.8: INTERNET is back for the voice model download center only (see the
+         RECORD_AUDIO comment above); nothing else uses the network. -->
 
     <application android:label="@string/english_ime_name"
             android:name="helium314.keyboard.latin.App"

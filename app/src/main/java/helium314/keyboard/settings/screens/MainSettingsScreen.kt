@@ -3,7 +3,6 @@
 
 package helium314.keyboard.settings.screens
 
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,16 +24,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearWavyProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -47,7 +42,6 @@ import helium314.keyboard.latin.utils.JniUtils
 import helium314.keyboard.latin.utils.SubtypeLocaleUtils.displayName
 import helium314.keyboard.latin.utils.SubtypeSettings
 import helium314.keyboard.latin.utils.NextScreenIcon
-import helium314.keyboard.latin.voice.SherpaVoiceEngine
 import helium314.keyboard.latin.voice.VoiceModelDownload
 import helium314.keyboard.settings.SearchSettingsScreen
 import helium314.keyboard.latin.utils.Theme
@@ -57,9 +51,6 @@ import helium314.keyboard.settings.preferences.SettingsGroup
 import helium314.keyboard.latin.utils.previewDark
 import helium314.keyboard.settings.screens.gesturedata.END_DATE_EPOCH_MILLIS
 import helium314.keyboard.settings.screens.gesturedata.TWO_WEEKS_IN_MILLIS
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 // M3E (2026-12-09): big title header + grouped cards (SettingsGroup), LazyColumn
 // scrolls to the bottom, long text wraps. Every row: left icon + title + subtitle
@@ -77,6 +68,7 @@ fun MainSettingsScreen(
     onClickLanguage: () -> Unit,
     onClickLayouts: () -> Unit,
     onClickDictionaries: () -> Unit,
+    onClickVoiceModels: () -> Unit,
     onClickBack: () -> Unit,
 ) {
     SearchSettingsScreen(
@@ -87,14 +79,10 @@ fun MainSettingsScreen(
         val ctx = LocalContext.current
         remember { helium314.keyboard.latin.utils.SystemSubtypes.pull(ctx) } // fork: Android manages the enabled languages
         val enabledSubtypes = SubtypeSettings.getEnabledSubtypes(true)
-        // M3E (v1.0.2, S14/S21): voice model preparation progress + the
-        // Snackbar for its outcome (ready / still coming soon).
+        // M3E (v1.0.2, S14): voice model preparation progress while the
+        // built-in model is being copied from assets (first mic tap).
         val voiceProgress by VoiceModelDownload.progress.collectAsState()
         val progress = voiceProgress
-        val snackbarHostState = remember { SnackbarHostState() }
-        val scope = rememberCoroutineScope()
-        val voiceReadyMsg = stringResource(R.string.voice_model_ready)
-        val voiceComingMsg = stringResource(R.string.voice_offline_coming_toast)
         Box(Modifier.fillMaxSize()) {
         Scaffold(contentWindowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)) { innerPadding ->
             LazyColumn(
@@ -177,34 +165,19 @@ fun MainSettingsScreen(
                                 ) { NextScreenIcon() }
                             },
                             {
-                                // 鯨魚鍵盤 v1.0.1: Google voice input is gone; the mic key now
-                                // opens the built-in offline voice input, whose model is not
-                                // bundled yet. This row says so in plain words; tapping it
-                                // runs the real preparation pipeline (assets -> files) and
-                                // reports the outcome, it is not a dead button and it
-                                // does not promise a next screen (so no arrow).
+                                // 鯨魚鍵盤 v1.0.8: Google voice input is gone; the mic key now
+                                // opens the built-in offline voice input (Paraformer small,
+                                // bundled since v1.0.8). This row opens the VoiceModel
+                                // screen (built-in model + download center); tapping it
+                                // never starts a download by itself.
                                 // M3E (v1.0.2, S14): while a preparation runs, the row
                                 // below shows the wavy progress + percentage + cancel.
                                 Preference(
                                     name = stringResource(R.string.voice),
                                     description = stringResource(R.string.voice_input_offline_summary),
-                                    onClick = {
-                                        if (VoiceModelDownload.isRunning) return@Preference
-                                        if (SherpaVoiceEngine.isModelInstalled(ctx)) {
-                                            Toast.makeText(ctx, R.string.voice_model_ready, Toast.LENGTH_SHORT).show()
-                                            return@Preference
-                                        }
-                                        scope.launch(Dispatchers.IO) {
-                                            val ready = VoiceModelDownload.prepare(ctx.applicationContext)
-                                            withContext(Dispatchers.Main) {
-                                                snackbarHostState.showSnackbar(
-                                                    if (ready) voiceReadyMsg else voiceComingMsg
-                                                )
-                                            }
-                                        }
-                                    },
+                                    onClick = onClickVoiceModels,
                                     icon = R.drawable.sym_keyboard_voice_rounded
-                                )
+                                ) { NextScreenIcon() }
                             },
                             if (progress != null) ({
                                 Preference(
@@ -294,7 +267,6 @@ fun MainSettingsScreen(
                 }
             }
         }
-        SnackbarHost(hostState = snackbarHostState, modifier = Modifier.align(Alignment.BottomCenter))
         }
     }
 }
@@ -305,7 +277,7 @@ private fun PreviewScreen() {
     initPreview(LocalContext.current)
     Theme(previewDark) {
         Surface {
-            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+            MainSettingsScreen({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         }
     }
 }

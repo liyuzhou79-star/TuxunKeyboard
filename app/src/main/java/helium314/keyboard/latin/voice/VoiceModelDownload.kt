@@ -8,14 +8,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Voice model preparation pipeline (v1.0.2, M3E S14).
+ * Voice model preparation pipeline (v1.0.2, M3E S14), repointed in v1.0.8
+ * at the built-in Paraformer small model.
  *
- * The model is still NOT bundled (its license is unconfirmed, see
- * [OfflineVoiceInput]): there is nothing to download yet, and this object
- * never pretends otherwise. What it wires up is the real preparation path
- * — copying the model from APK assets into the private files dir — with a
- * progress value the settings UI can show as a LinearWavyProgressIndicator
- * and a cancel that actually stops the copy.
+ * The built-in model IS bundled now (CI downloads the official tarball,
+ * checks sha256 and extracts it into assets/voice-model — see
+ * app/build.gradle.kts downloadParaformerModel), so this object copies it
+ * from APK assets into the private files dir on first use, with a progress
+ * value the settings UI can show as a LinearWavyProgressIndicator and a
+ * cancel that actually stops the copy. The downloadable models have their
+ * own pipeline ([VoiceModelDownloader]) and never pass through here.
  *
  * [progress] is null while idle, 0..1 while a copy is running. Call [prepare]
  * from a background thread; it is blocking.
@@ -35,11 +37,11 @@ object VoiceModelDownload {
     }
 
     /**
-     * Blocking: copies the model from assets (see
-     * [SherpaVoiceEngine.prepareModelFromAssets]). Returns true when the
-     * model is installed afterwards, false when assets hold no model (the
-     * normal case until the model is bundled), when it is cancelled, or when
-     * the copy fails.
+     * Blocking: copies the built-in Paraformer model from assets (see
+     * [ParaformerVoiceEngine.prepareModelFromAssets]). Returns true when the
+     * model is installed afterwards, false when assets hold no model (for
+     * example a build made before the model was bundled), when it is
+     * cancelled, or when the copy fails.
      */
     fun prepare(context: Context): Boolean {
         cancelRequested.set(false)
@@ -53,7 +55,7 @@ object VoiceModelDownload {
         // the IME restarts. prepareModelFromAssets already catches its own
         // copy errors, so this only guards the unexpected path.
         return try {
-            SherpaVoiceEngine.prepareModelFromAssets(
+            ParaformerVoiceEngine.prepareModelFromAssets(
                 context,
                 onProgress = { _progress.value = it },
                 isCancelled = { cancelRequested.get() },

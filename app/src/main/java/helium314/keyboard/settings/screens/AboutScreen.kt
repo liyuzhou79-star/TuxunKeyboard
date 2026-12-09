@@ -145,6 +145,19 @@ fun AboutScreen(
                         title = stringResource(R.string.settings_screen_about),
                         rows = listOf(
                             { SettingsActivity.settingsContainer[SettingsWithoutKey.VERSION]?.Preference() },
+                            {
+                                // 鯨魚鍵盤 v1.0.8: attribution for the built-in voice model
+                                // (FunASR Paraformer small, Apache-2.0, converted by
+                                // sherpa-onnx). Static text, no dead link: the full
+                                // license chain is in assets/voice-model/NOTICE.txt and
+                                // on the VoiceModel screen.
+                                Preference(
+                                    name = stringResource(R.string.voice_model_about_row),
+                                    description = stringResource(R.string.voice_model_about_row_summary),
+                                    onClick = { },
+                                    icon = R.drawable.sym_keyboard_voice_rounded,
+                                )
+                            },
                         ),
                     )
                 }
