@@ -78,10 +78,67 @@ class ChineseComposerTest {
     @Test fun pinyinUppercaseAndRaw() {
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("Ni'Hao")
+        assertEquals("Ni'Hao", c.composingText)
         assertEquals("你好", c.candidates.first().text)
-        assertEquals("nihao", c.commitRaw())
+        // v1.0.8-10: the typed case survives into the raw commit (was "nihao")
+        assertEquals("NiHao", c.commitRaw())
         assertFalse(c.type('\''.code), "apostrophe must not start a composition")
         assertFalse(c.type('1'.code))
+    }
+
+    @Test fun pinyinCapsLockHelloCommitsUppercase() {
+        // v1.0.8-10: caps lock + unconvertible English commits as uppercase
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("HELLO")
+        assertEquals("HELLO", c.composingText)
+        assertEquals("HELLO", c.commitBest())
+        assertFalse(c.isComposing)
+    }
+
+    @Test fun pinyinCapsLockSingleLetter() {
+        // v1.0.8-10: caps lock, single letter, raw commit
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("A")
+        assertEquals("A", c.commitRaw())
+        assertFalse(c.isComposing)
+        c.typeAll("a")
+        assertEquals("a", c.commitRaw())
+    }
+
+    @Test fun pinyinMixedCaseRaw() {
+        // v1.0.8-10: case is remembered per letter, not all-or-nothing
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("HeLLo")
+        assertEquals("HeLLo", c.composingText)
+        assertEquals("HeLLo", c.commitRaw())
+    }
+
+    @Test fun pinyinCapsLockKeepsCandidates() {
+        // v1.0.8-10: caps lock must not touch Chinese candidates
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("NIHAO")
+        assertEquals("NI'HAO", c.composingText)
+        assertEquals("你好", c.candidates.first().text)
+        assertEquals("你好", c.space())
+        assertFalse(c.isComposing)
+    }
+
+    @Test fun pinyinCapsLockBackspaceKeepsCase() {
+        // v1.0.8-10: deleting a letter drops its case entry, the rest stay aligned
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("HE")
+        assertTrue(c.backspace())
+        c.typeAll("LLO")
+        assertEquals("HLLO", c.commitRaw())
+    }
+
+    @Test fun pinyinCapsLockPickKeepsRemainingCase() {
+        // v1.0.8-10: picking a candidate keeps the case of the remaining input
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("WOSHIXUESHENG")
+        val wo = c.candidates.first { it.syllables == 1 && it.text == "我" }
+        assertEquals("我", c.pick(wo))
+        assertEquals("SHI'XUE'SHENG", c.composingText)
     }
 
     @Test fun pinyinBackspace() {
