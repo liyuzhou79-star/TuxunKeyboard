@@ -226,6 +226,22 @@ class ChineseComposer(val engine: ChineseEngine) {
                     for (variant in variants)
                         for (e in dict.prefix(variant, VARIANT_PREFIX_LIMIT))
                             put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
+                    // v1.0.4-4.1: fuzzy variants of the unfinished last syllable
+                    // itself, as prefixes. The whole-key variants above only swap
+                    // complete syllables, so a one-letter tail ("nih" -> "h") or a
+                    // tail that is a syllable prefix, not a syllable ("nizh" ->
+                    // "zh", "nizho" -> "zho"), never got a fuzzy form:
+                    // fuzzyAlternates drops length-1 tails and any alternate
+                    // that is not a whole syllable. A fuzzy tail still counts
+                    // at 1/16, like any other fuzzy prefix completion, and it
+                    // never feeds exactlyConvertible's continuation check
+                    // (fullPrefix stays exact-only), so a mistype still
+                    // corrects the same way.
+                    for (tail in engine.fuzzyPrefixVariants(syl.last().key, options)) {
+                        val tailKey = (base.dropLast(1).map { it.key } + tail).joinToString(" ")
+                        for (e in dict.prefix(tailKey, VARIANT_PREFIX_LIMIT))
+                            put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
+                    }
                 }
             }
             val taken = scored.values.sortedByDescending { it.score }.take(limit).toMutableList()

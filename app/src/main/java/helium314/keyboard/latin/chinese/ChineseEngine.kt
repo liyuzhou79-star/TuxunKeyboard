@@ -25,6 +25,15 @@ interface ChineseEngine {
     /** Fuzzy variant keys for [syllables] (dictionary forms), fewest changes first. Empty by default. */
     fun fuzzyVariants(syllables: List<String>, options: PinyinOptions): List<String> = emptyList()
 
+    /**
+     * Fuzzy variant prefixes of an unfinished syllable [partial], for prefix lookup.
+     * Unlike [fuzzyVariants] the results need not be whole syllables: a one-letter
+     * tail ("nih" -> "h") or a tail that is a syllable prefix, not a syllable
+     * ("nizh" -> "zh"), still has a confusable form worth completing from.
+     * Empty by default.
+     */
+    fun fuzzyPrefixVariants(partial: String, options: PinyinOptions): List<String> = emptyList()
+
     /** New raw input if a space press is part of the input (e.g. zhuyin first tone), or null if space means "convert". */
     fun absorbSpace(raw: String): String? = null
 
@@ -54,6 +63,9 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
 
     override fun fuzzyVariants(syllables: List<String>, options: PinyinOptions): List<String> =
         fuzzyKeyVariants(syllables, options)
+
+    override fun fuzzyPrefixVariants(partial: String, options: PinyinOptions): List<String> =
+        fuzzyPrefixAlternates(partial, options)
 
     override fun display(syllables: List<Syllable>) = syllables.joinToString("'") { it.raw }
 
@@ -219,6 +231,68 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 // apply the final change on top of the initial change
                 val base = i.dropLast(final.first.length) + final.second
                 if (base != syllable && base in SYLLABLES && base !in result) result.add(base)
+            }
+            return result
+        }
+
+        /**
+         * Fuzzy alternates of an unfinished syllable [partial], as prefixes for
+         * prefix lookup. Same confusable pairs and order as [fuzzyAlternates],
+         * but two guards are relaxed because the tail is not a whole syllable
+         * yet: a one-letter tail ("nih" -> "h", "nizh" -> "zh" via the "z"
+         * form) is allowed, and the result only has to be a prefix of some
+         * real syllable ("nizh" -> "z", "nizho" -> "zo", "nih" -> "f"),
+         * not a syllable itself. A result that is a whole syllable just
+         * duplicates what [fuzzyAlternates] already produced for the same
+         * tail, which the caller's scoring map dedupes.
+         */
+        fun fuzzyPrefixAlternates(partial: String, options: PinyinOptions): List<String> {
+            if (!options.fuzzyEnabled || partial.isEmpty()) return emptyList()
+            fun enabled(pair: FuzzyPair) = options.fuzzyPairEnabled(pair)
+            // (matched initial, replacements)
+            val initial: Pair<String, List<String>>? = when {
+                partial.startsWith("zh") -> "zh" to listOfNotNull("z".takeIf { enabled(FuzzyPair.Z_ZH) })
+                partial.startsWith("ch") -> "ch" to listOfNotNull("c".takeIf { enabled(FuzzyPair.C_CH) })
+                partial.startsWith("sh") -> "sh" to listOfNotNull("s".takeIf { enabled(FuzzyPair.S_SH) })
+                partial.startsWith("z") -> "z" to listOfNotNull("zh".takeIf { enabled(FuzzyPair.Z_ZH) })
+                partial.startsWith("c") -> "c" to listOfNotNull("ch".takeIf { enabled(FuzzyPair.C_CH) })
+                partial.startsWith("s") -> "s" to listOfNotNull("sh".takeIf { enabled(FuzzyPair.S_SH) })
+                partial.startsWith("n") -> "n" to listOfNotNull("l".takeIf { enabled(FuzzyPair.N_L) })
+                partial.startsWith("l") -> "l" to listOfNotNull(
+                    "n".takeIf { enabled(FuzzyPair.N_L) },
+                    "r".takeIf { enabled(FuzzyPair.R_L) })
+                partial.startsWith("r") -> "r" to listOfNotNull("l".takeIf { enabled(FuzzyPair.R_L) })
+                partial.startsWith("f") -> "f" to listOfNotNull("h".takeIf { enabled(FuzzyPair.F_H) })
+                partial.startsWith("h") -> "h" to listOfNotNull("f".takeIf { enabled(FuzzyPair.F_H) })
+                else -> null
+            }
+            // (matched final, replacement)
+            val final: Pair<String, String>? = when {
+                partial.endsWith("ang") -> if (enabled(FuzzyPair.AN_ANG)) "ang" to "an" else null
+                partial.endsWith("an") -> if (enabled(FuzzyPair.AN_ANG)) "an" to "ang" else null
+                partial.endsWith("eng") -> if (enabled(FuzzyPair.EN_ENG)) "eng" to "en" else null
+                partial.endsWith("en") -> if (enabled(FuzzyPair.EN_ENG)) "en" to "eng" else null
+                partial.endsWith("ing") -> if (enabled(FuzzyPair.IN_ING)) "ing" to "in" else null
+                partial.endsWith("in") -> if (enabled(FuzzyPair.IN_ING)) "in" to "ing" else null
+                else -> null
+            }
+            val result = ArrayList<String>()
+            val initialAlts = ArrayList<String>()
+            if (initial != null) for (rep in initial.second) {
+                val cand = rep + partial.substring(initial.first.length)
+                if (cand != partial && cand in SYLLABLE_PREFIXES) initialAlts.add(cand)
+            }
+            val finalAlts = ArrayList<String>()
+            if (final != null) {
+                val cand = partial.dropLast(final.first.length) + final.second
+                if (cand != partial && cand in SYLLABLE_PREFIXES) finalAlts.add(cand)
+            }
+            result.addAll(initialAlts)
+            result.addAll(finalAlts)
+            if (final != null && finalAlts.isNotEmpty()) for (i in initialAlts) {
+                // apply the final change on top of the initial change
+                val base = i.dropLast(final.first.length) + final.second
+                if (base != partial && base in SYLLABLE_PREFIXES && base !in result) result.add(base)
             }
             return result
         }
