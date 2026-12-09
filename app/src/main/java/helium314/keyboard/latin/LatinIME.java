@@ -1690,7 +1690,7 @@ public class LatinIME extends InputMethodService implements
     }
 
     // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): the features panel opens the
-    // appearance page directly; screen is a SettingsDestination route, e.g.
+    // appearance page directly; screen is a SettingsNavHost route string, e.g.
     // "appearance". Null opens the settings root, as before.
     public void launchSettings(final String screen) {
         mInputLogic.commitTyped(mSettings.getCurrent(), LastComposedWord.NOT_A_SEPARATOR);

@@ -43,7 +43,6 @@ import helium314.keyboard.latin.common.Constants
 import helium314.keyboard.latin.common.InsetsOutlineProvider
 import helium314.keyboard.latin.databinding.InputViewBinding
 import helium314.keyboard.latin.settings.Settings
-import helium314.keyboard.latin.settings.SettingsDestination
 import helium314.keyboard.latin.settings.SettingsValues
 import helium314.keyboard.latin.settings.setFloatingKeyboardEnabled
 import helium314.keyboard.latin.utils.CapsModeUtils
@@ -100,7 +99,7 @@ class KeyboardSwitcher private constructor() {
                 // hide the panel first, then open the real feature
                 hideFeaturesPanel()
                 when (feature) {
-                    FeaturesPanelView.Feature.THEME -> latinIME.launchSettings(SettingsDestination.Appearance)
+                    FeaturesPanelView.Feature.THEME -> latinIME.launchSettings("appearance")
                     FeaturesPanelView.Feature.EMOJI,
                     FeaturesPanelView.Feature.CLIPBOARD,
                     FeaturesPanelView.Feature.ONE_HANDED,

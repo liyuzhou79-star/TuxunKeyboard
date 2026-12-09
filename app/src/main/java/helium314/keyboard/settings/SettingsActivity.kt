@@ -143,7 +143,7 @@ open class SettingsActivity : ComponentActivity(), SharedPreferences.OnSharedPre
                     } else {
                         // 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-13): the features panel
                         // can open a settings page directly, e.g. "appearance"
-                        // for the theme item (a SettingsDestination route).
+                        // for the theme item (a SettingsNavHost route string).
                         SettingsNavHost(
                             onClickBack = { this.finish() },
                             startDestination = intent?.getStringExtra("screen")
