@@ -400,7 +400,9 @@ dependencies {
     implementation("androidx.compose.material3:material3:1.5.0")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
-    // 鯨魚鍵盤 v1.0.25-6: createComposeRule 要用的測試 Activity
+    // 鯨魚鍵盤 v1.0.25-6: createComposeRule 要用的測試 Activity（只進 debug 變體，
+    // 供 instrumented test 用；單元測試 testRunTestsUnitTest 跑的是 runTests 變體，
+    // 吃不到這一行，見下面 testImplementation 那行）。
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     "debugNoMinifyImplementation"("androidx.compose.ui:ui-tooling")
     implementation("androidx.navigation:navigation-compose:2.9.8")
@@ -415,6 +417,14 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.16.1")
     // 鯨魚鍵盤 v1.0.25-6: ButtonGroup 閃退測試要真的量 Compose（createComposeRule）
     testImplementation("androidx.compose.ui:ui-test-junit4")
+    // 鯨魚鍵盤 v1.0.25-7: createComposeRule() 預設啟動 androidx.activity.ComponentActivity，
+    // Robolectric 從單元測試的 merged manifest 解析它。第一輪的 src/test/AndroidManifest.xml
+    // 沒生效：AGP 不把 test manifest 合併進單元測試的 manifest（合併輸入只有 main manifest
+    // 與依賴函式庫的 manifest）；上面那行 debugImplementation 也只進 debug 變體，而
+    // testBuildType 是 runTests。所以 ui-test-manifest 必須放在 testImplementation，讓它的
+    // manifest（宣告 ComponentActivity，exported=true）經依賴通道合併進
+    // testRunTestsUnitTest 的 manifest。testImplementation 不打包進 APK，生產碼零改動。
+    testImplementation("androidx.compose.ui:ui-test-manifest")
     testImplementation("androidx.test:runner:1.7.0")
     testImplementation("androidx.test:core:1.7.0")
 }
