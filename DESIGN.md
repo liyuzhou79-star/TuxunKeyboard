@@ -1617,59 +1617,134 @@
 - [ ] ?123 鍵外觀若仍有問題，請發真機截圖（不要只說「圓盤」）
 - [ ] 若 v1.0.18 有閃退復現，請給步驟＋日誌（按 CHECKPOINT.md §4）
 
-# 鯨魚鍵盤 v1.0.20 設計卡
+# 鯨魚鍵盤 v1.0.20 設計卡（修訂版，九件實改）
 
-> 來源：用戶 100 持續模式（2026-12-09 13:24 重申：沒他喊停就不許停，版本號一直推、不許間隔太久；17:55 糾正：「做完了」不是停的條件，只有他親自喊停才是停；計劃做完就接下一個隊列，隊真的空了也不許一聲不吭空等，要馬上照實說並報下一個隊列）。本版只做優化／體驗／M3E／準確性複核，零新功能。設計卡寫完才能動程式碼；五路複核深度不夠就總協調員直做，不派子代理。交付流程（用戶 17:58 糾正）：做完必須由總協調員回報主代理、主代理發消息給用戶才算發完，缺一不可。
+> 來源：用戶 100 持續模式（2026-12-09 13:24 重申：沒他喊停就不許停，版本號一直推、不許間隔太久；17:55 糾正：「做完了」不是停的條件，只有他親自喊停才是停；計劃做完就接下一個隊列，隊真的空了也不許一聲不吭空等，要馬上照實說並報下一個隊列）。用戶 2026-12-09 18:08 反饋四件＋18:11 補工具欄一件，共九件最優先。舊版 v1.0.20 零改動滾版計劃已廢棄（舊卡 v1.0.20-0 已刪除，本卡取代之）；v1.0.9–v1.0.19 全部零生產碼改動，等於九件裡一件都沒修，本版不許再出空版。設計卡寫完才能動程式碼；深度不夠就總協調員直做，不派子代理。交付流程（用戶 17:58 糾正）：做完必須由總協調員回報主代理、主代理發消息給用戶才算發完，缺一不可。
 
 ## v1.0.20-1. 版本資訊
 
-| 項目 | 內容 |
-| --- | --- |
-| versionName | `1.0.20` |
-| versionCode | `10020` |
-| applicationId | 不變：正式 `com.tuxun.keyboard`，debug 包 `com.tuxun.keyboard.debug` |
-| 簽名 | 測試簽名（釘死的 app/test-signing.jks，憑證 SHA-256 AB:B4:6E:28:02:12:E9:A6:8B:49:AC:92:25:AE:0B:60:F5:94:0C:D7:E2:B9:E3:2D:04:1A:D2:E8:FF:35:08:CB，CI 斷言驗） |
-| 底子／協議 | HeliBoardPlus 快照不變；LICENSE 三份一份不刪；公開文字絕不提 Muse 或 AI 做的 |
-| 構建 | 走 GitHub Actions（JDK 21＋NDK 28.0.13004108），沿用 v1.0.19 的 CI；minSdk 24、targetSdk 37、compileSdk 37.1、BOM 2026.11.01、material3 1.5.0、Compose 1.13.0、Kotlin 2.4.0、AGP 9.1.1（不升版、不降版） |
-| 主題基線 | `MaterialExpressiveTheme` + `MotionScheme.expressive()`，色值只在 Theme.kt，形狀只用 `MaterialTheme.shapes.*` token |
+- versionCode 10020，versionName 1.0.20。升版已在 main `def058c8`，不重升版；九件實改全部合併後再 CI。
+- 檔案路徑教訓（v1.0.9 踩過）：push_files.py 的檔案路徑就是倉庫路徑，推 `DESIGN.md` 傳 `DESIGN.md`，推 app 檔傳 `app/...` 相對路徑；推完回讀遠端核對。
 
-## v1.0.20-2. CI 提速再驗（只量數字，不編造變快）
+## v1.0.20-2. 第一件：設定→外觀閃退（定罪＋加固）
 
-- 十三輪綠輪 BUILD 對照：v1.0.8 3m12s、v1.0.9 4m30s、v1.0.10 4m19s、v1.0.11 4m13s、v1.0.12 4m29s、v1.0.13 4m28s、v1.0.14 4m34s、v1.0.15 4m40s、v1.0.16 4m36s、v1.0.17 3m36s、v1.0.18 3m32s、v1.0.19 3m42s，本版再量一次。
-- 2–3 分鐘目標連續十二輪沒達到；NDK 緩存已生效，但 Gradle home 緩存恢復連續十三版 400（GitHub 緩存服務不穩）。本版 workflow 零改動（blob `5f57fb23` 與 v1.0.13–v1.0.19 一字相同），只記錄本輪數字與緩存 hit／400 狀態；變快若是 runner／網路波動，誠實寫明，不算達標。
-- configuration-cache 那 2 個問題（downloadParaformerModel／downloadSherpaOnnxAar 無法序列化）是既有的、無害的（綠輪日誌同樣報、entry discarded 後照樣 BUILD SUCCESSFUL），不要修。
+入口：設定→外觀（AppearanceScreen，M3E 設定頁）；主題切換同一條路。
 
-## v1.0.20-3. 五路複核（零新功能，評估後決定，不盲改）
+調查結果（誠實寫）：靜態追查未定罪單一觸發點——ThemeMode.current 已有未知值 coercion（v1.0.3）、`getStringResourceOrName` 遇 0 回傳原文、SearchSettingsScreen 會丟缺鍵、SettingsActivity `runBlocking` 等 jobs、ListPreference 用 `firstOrNull`、KeyboardScale 預設尺寸對得上、ButtonGroup 用法與 Beta M2E 已驗證版相同、BackgroundImage／CustomFont 組合時不拋、ColorThemePicker 只在點擊時組合；線上也查無上游 HeliBoard 外觀閃退通報。故本版做「已定罪的四處可證缺陷＋加固」，不宣稱已定罪用戶手機上的那一次；若加固版仍復現，按 CHECKPOINT.md §4 向用戶要步驟＋日誌。
 
-| 路 | 複核內容 | 本版預期 |
-| --- | --- | --- |
-| CI 提速 | workflow blob 對照、BUILD 秒數、NDK／Gradle 緩存狀態 | 零改動，只量數字 |
-| 優化 | v1.0.19 APK 基線重驗；107MB 無安全壓法結論（模型已壓 9%、.so 單 ABI、resConfigs 已限 en/zh、minify＋shrinkResources 已開） | 零程式碼改動 |
-| 體驗 | 回彈 150ms／3.5 不動（等用戶回話再調）；工具列／TalkBack 三語在位；?123 圓盤第十九輪重核，不憑猜改，等用戶真機截圖 | 零程式碼改動 |
-| M3E | 7 個關鍵檔 blob SHA 與 v1.0.19 記錄逐一對照；S01–S31 在位；S15／S19-其餘／S21／S25 仍不做 | 零程式碼改動 |
-| 準確性 | Probe110c 真機 top-12 重跑，與 v1.0.10 修後輸出逐行一致（10 個生僻救援全在、核心 105/105 全過） | 零生產碼改動 |
+四處實改：
 
-## v1.0.20-4. 已知待辦（再評估後仍不動）
+(a) `KeyboardScalePreference.kt:59`：組合期間 `throw ArithmeticException`（defaults 尺寸與 dimensions 對不上時）→ 改為純函數驗證＋不符時降級（用預設比例顯示），組合期間絕不拋。
 
-- **fan→方仍第 14**：動評分不變量需用戶拍板，本版先不動，除非有不動不變量的安全路子。
-- **zhun→中 #1**：既定規則下的正常行為，先不動。
-- **shijiew 強檔仍無提示**：本版不動，等後續評估。
-- **回彈 150ms／3.5**：等用戶回話再調，本版不動。
-- **?123 圓盤**：仍等用戶真機截圖，不憑猜改（v1.0.19 已是第十八輪重核，本版第十九輪）。
-- **朋友圈重喚起**：仍等用戶復現抓日誌（v1.0.8 只加了診斷日誌，零行為改動）。
-- **用戶若回報 v1.0.19 閃退復現**：按 CHECKPOINT.md §4 向他要步驟＋日誌再定罪；沒日誌不猜著改行為。
+(b) `AppearanceScreen.kt:213／233`：主題顏色列 `prefs.getString(...)!!` 兩處 → `?: 預設值` fallback。
 
-## v1.0.20-5. 簽名與驗包
+(c) `ListPreference.kt:58` `getPrefOfType`：型別讀取遇髒資料拋 ClassCastException（SharedPreferences 的型別 getter 與存入型別不一致時）→ catch 後回傳 default。
 
-- 升級必須正常覆蓋（釘死的測試簽名，CI 斷言照舊驗）。
-- 驗包（aapt2 37.0.0＋apksigner）：包名 com.tuxun.keyboard.debug、versionCode 10020、versionName 1.0.20、minSdk 24、targetSdk 37、label 鯨魚鍵盤、憑證 SHA-256＝釘死的、INTERNET＋RECORD_AUDIO 在、voice-model 三檔（model.int8.onnx＋tokens.txt＋NOTICE.txt）、圖標 xxxhdpi sha 9e4b295f 前綴、633 entries 左右、.so 全部 arm64-v8a 單一 ABI。
-- 交付：`~/workspace/your_files/TuxunKeyboard_1.0.20-debug.apk`，只留最新兩個 APK（v1.0.20＋v1.0.19），舊的進 trash。
-- artifact 下載走 ~/workspace 磁碟目錄，不要用 /tmp（512M tmpfs 會撐爆）。
+(d) `SettingsContainer.kt:23`：map 建立遇重複 key 拋 IllegalArgumentException（`"key $it added twice"`），設定頁啟動即死 → 保留第一個＋Log，不殺設定頁。
 
-## v1.0.20-6. 驗收（用戶真機要驗的）
+另逐條審 v1.0.8 新改的路（語音、下載中心、功能欄、符號頁、模糊拼音）：空指針、生命週期、線程問題有就修，不要只加日誌；審查結論寫進檢查點。
+
+測試釘住：KeyboardScale 六處外觀呼叫點全測＋尺寸不符降級單測；ThemeMode.current 未知值 coercion 單測；getPrefOfType 髒資料回 default 單測；SettingsContainer 重複 key 不拋單測。
+
+驗收：外觀頁點進不閃退；主題切換（淺／深／跟隨系統／自訂顏色）不閃退；髒偏好資料下設定頁仍能開。
+
+## v1.0.20-3. 第二件＋第八件：語音（同一修復方向，一併做）
+
+現狀與定罪：
+
+- 按鍵鏈已確認：`LatinIME.onEvent` KeyCode.VOICE_INPUT → `OfflineVoiceInput.onVoiceKeyPressed`。
+- 第八件已定罪：未授權 RECORD_AUDIO 時，`startAfterModelCheck` 以 `FLAG_ACTIVITY_NEW_TASK` 起 `VoicePermissionActivity`（Theme.Translucent.NoTitleBar、無 FLAG_NOT_FOCUSABLE）→ 焦點離開輸入框 → 輸入法窗口收起；權限結果回來後 `onMicrophonePermissionResult` → `startRecording`，但 `imeDestroyed` 可能已 true（LatinIME.onDestroy 跑過）→ `startRecording` 靜默 return；即使錄了，`finishWithText` 經 `imeRef?.get()?.currentInputConnection` 提交，IME 退下後該連線為 null／stale → 文字靜默丟失。與用戶症狀「點語音鍵，輸入法整個退下去，根本沒開始識別」完全吻合。
+- 第二件已定罪（候選）：`runRecordingOffline` 先建 Paraformer 引擎（冷啟動載 82MB 模型數秒）才 `audioRecord.startRecording()` → 點按到引擎就緒之間的語音根本沒錄進去。線上（串流）路徑保持引擎先建（逐塊解碼需要）。
+
+修法：
+
+1. `VoicePermissionActivity`：視窗加 `FLAG_NOT_FOCUSABLE`，不搶焦點；權限對話框出現時鍵盤保持彈著。Activity 仍透明、noHistory、excludeFromRecents。
+2. 兜底（即使 IME 仍退下）：LatinIME 在 onStartInputView／onCreate 回報 `OfflineVoiceInput.onImeAlive(this)` 刷新 imeRef、清 imeDestroyed；`onMicrophonePermissionResult` 授權後若 IME 已換實例，用最新實例起錄；`startRecording` 遇 imeDestroyed 不再靜默 return，改 Toast 明示。
+3. 錄音 UI 長在輸入法窗口裡：SuggestionStripView 內新增語音錄音列（麥克風圖示＋即時音量條＋秒數＋「點麥克風停止」提示）；RECORDING 顯示錄音中，RECOGNIZING 顯示「識別中…」；線上路徑部分結果仍以 composing text 即時顯示。狀態變化全部可見，不再只有 Toast。動畫：錄音列淡入（M3E 標準淡入，150ms）；音量條隨 RMS 平滑變化；停止／識別完成時淡出回候選條。
+4. 離線路徑重排：AudioRecord 建好 → startRecording → 讀迴圈收音 → 停／釋放 → 再建引擎解碼整段。線上路徑不動。
+5. `finishWithText`：currentInputConnection 為 null 時文字不丟：存為待提交文字（pendingText），LatinIME 下次 onStartInputView 時自動提交；同時 Toast 明示「已識別：xxx，回到輸入框後自動填入」。任何失敗（無模型／無權限／建引擎失敗／沒聽到）都 Toast 明示原因，不靜默吞。
+6. 權限拒絕：Toast 明示「未給麥克風權限，語音無法使用」，state 回 IDLE。
+
+驗收（用戶真機）：首次點麥克風→權限框出現時鍵盤不退；允許後錄音列出現在鍵盤上方、音量條會動、說話 3 秒靜音自動停或再點停止→文字直接進輸入框；拒絕權限有明確提示；第二次點不再問權限、直接錄音；冷啟動第一句話不丟頭。
+
+## v1.0.20-4. 第三件：候選詞字放大
+
+現狀：中文候選列是 ChineseCandidateView，字號取 `R.dimen.config_suggestion_text_size`，現值 18dp；條高 `config_suggestions_strip_height` 40dp；展開網格列高 48dp；提示字為字號 ×0.7。拉丁 SuggestionStripView 用 suggestionWordStyle，不受此 dimen 影響。
+
+修法：`config_suggestion_text_size` 18dp → 24dp（+33%，肉眼明顯更大）。條高維持 40dp（工具列高度不變，與第九件「工具列高度不要跑掉」一致）；24sp 單行字高約 29dp，40dp 條內不截斷；網格列 48dp 不變；提示字隨之為 16.8sp。
+
+驗收：候選字肉眼明顯變大；單行／多行候選不截斷、不擠壓按鍵；展開網格正常；拉丁候選外觀不變。
+
+## v1.0.20-5. 第四／五／六件：打字識別通用重做（取代逐詞修補）
+
+病根（已定罪，見 ChineseComposer.kt）：
+
+- 切分只產一種「最少音節」切分（segmentPinyin DP）＋精確前綴查字典；切分一失敗就零候選。
+- 首字母 DFS（initialsDfs）只列舉「全部首字母」：它按輸入字母逐字展開音節，nhao 被當成 n／h／a／o 四個首字母，從未試過「n＋hao」（首字首字母＋後面全拼）。nih 能出「你好」，是因為切分產出 [ni, h] 後 prefix("ni h") 命中 ni hao。
+- 打錯一字母：主迴圈無匹配 → 只有 correction 兜底；correction 要求整串糾正後「完全可轉換」，糾正不出來就全空；computeCandidates 沒有永不為空的兜底層。
+- 排序是分數混合（精確 freq、模糊 freq/8、前綴 freq/2、模糊前綴 freq/16）：超高頻模糊詞可壓過中頻精確詞——zhun→中 #1 就是這樣來的（中是 zhong，un→ong 模糊變體，freq 500k／8 仍壓過準／尊）。fan→方 #14：方是 fang，前綴補全 freq/2，排在 13 個更高分之後。
+
+重做設計：
+
+1. 混合切分列舉：新函數 `mixedSegmentations(raw)`：把輸入切成若干段，每段是「完整音節」或「單個首字母」（首字母可出現在任何位置：全拼＋首字母、首字母＋全拼、首字母＋首字母、全拼＋全拼、三字以上混搭）；列舉上限 64 種，按「完整音節多、段數少」排序。
+2. 查字典：每種切分做 DFS 展開（首字母段展開為所有以該字母開頭的音節），每層用 `dict.hasPrefix` 剪枝（沿用現有 initials DFS 的剪枝法，推廣到一般切分）；命中詞進 exact 層；同音節數前綴補全進 prefix 層。
+3. 容錯：每音節允許一處錯（換／多／少／換位一個字母，QWERTY 相鄰鍵加權）＋模糊音；沿用現有 fuzzyAlternates／correctChunk 機制，但改為「逐音節」產生變體、併入查字典迴圈，而非只在整串糾正兜底。打錯只降層級，絕不清空候選框。
+4. 嚴格分層排序（取代分數混合）：第 0 層精確全匹配（詞頻降序）→ 第 1 層精確前綴補全（詞頻降序）→ 第 2 層模糊變體（詞頻降序）→ 第 3 層糾正（詞頻降序）→ 第 4 層永不為空兜底。層內只按詞頻排，靜態詞頻使每敲一鍵前幾名不洗牌。floor 救援（v1.0.3-4.1／v1.0.10-2.1）在分層下不再需要——模糊層本來就排在精確層之後——移除，相關測試隨之改寫（見測試節）。
+5. 永不為空：第 4 層——原字母本身、首字母最佳單字、最長可轉換前綴的詞；三者皆無時至少顯示原字母。打字過程中候選條絕不為空。
+6. fan→方／zhun→中在本重做內解決，不寫「不動」：zhun→中隨分層自然解決（中是模糊層，排在全部精確 zhun 詞之後）；fan→方：方是第 1 層前綴補全，層內按詞頻——驗收標準為方進前 10；若層內詞頻仍把方壓在 10 名外，允許對「完整音節的前綴補全」給予一次性的層內加權（須在測試中證明不擾動 Probe110c 其餘輸入的前 3 名）。
+7. 現成引擎評估（用戶問）：rime／librime 與 Fcitx5 libime 皆 C++、須 NDK 接入，以週計、包體大增，不是隨手可換；現有字典已是 rime-ice 好字典，弱的是自家匹配邏輯——先重做 Kotlin 匹配器。實作中若找到可直接用的 JVM／Kotlin 拼音解碼器且授權合規可評估，但不許停下等它。
+
+效能護欄：列舉上限 64 種切分；每鍵 dict 查詢沿用現有限制（prefix 40、variant 8、scanLimit 30000）；單元測試整套（含新類別探針）須在 CI 合理時間內跑完（現有測試任務已在 CI 跑，新增不得使其超時；本地先量一次）。
+
+測試（ChineseComposerTest.kt 新增，類別探針，不只例子）：
+
+- 混合切分：取 20 個常用兩字詞，FF／FI／IF／II 四種組合全測（nhao→你好必在前 10；nih／nihao／nh 行為不退化）。
+- 三字以上混搭：如 nhx→你好想（首＋首＋全）、nxh 類組合至少 5 組。
+- 容錯：10 個常用詞 × 每一位置各打錯一字母（鄰鍵換字、刪一字母、換位），候選框非空且目標詞在前 10。
+- 前後鼻音全套：an／ang、en／eng、in／ing、un／ong 正反向全測（沿用現有 nasal 測試再擴）。
+- 永不為空：亂串（zxqw、qqq、nihap 等）候選條非空（顯示原字母／單字／部分候選）；注意：現有 `initialsGibberishStaysEmpty` 與 `woaizhonggupAddsNothing` 預期「空／無新增」——分層兜底下改寫為「無字典詞、但顯示原字母」，不是刪測試了事。
+- fan→方進前 10；zhun→中不在前 3（精確層 準／尊／諄等在前）；Probe110c 50 輸入重跑：預期輸出會變（分層所致），每處變動逐項人工核對、只接受「變好或不變」的變動，變壞的一律修到不變壞；核心測試 105／105 全過。
+- 排序穩定：同一輸入連敲（n→ni→nih→niha→nihao）前 3 名不洗牌。
+
+## v1.0.20-6. 第九件：工具欄瘦身（照 Gboard）
+
+現狀：`defaultToolbarPref`＝SETTINGS, VOICE, CLIPBOARD, UNDO, REDO, SELECT_WORD, COPY, PASTE, LEFT, RIGHT（10 鍵）＋展開箭頭（SuggestionStripView 自帶，不在預設清單內），一排溢出。展開箭頭點開的是已釘選鍵面板（pinnedKeys），與主工具列分開。
+
+新主工具列（展開箭頭＋4 鍵＝5 個，與 Gboard 現行排法一致）：
+
+[ › 展開 ] [ 剪貼版 ] [ 單手 ] [ 設定 ] [ 語音 ]
+
+- 展開箭頭：開功能面板（不變）。
+- 剪貼版、設定、語音：保留，順序照 Gboard（剪貼版在左、語音在最右）。
+- 第五鍵取單手（ONE_HANDED）：Gboard 現行第五鍵就是單手模式；表情符號留在展開面板裡。
+- 拿掉的鍵（UNDO、REDO、SELECT_WORD、COPY、PASTE、LEFT、RIGHT）：只從主工具列預設移走，不刪代碼；要用的用戶在展開面板／工具列設定頁找回（展開面板項目不變：主題／表情符號／單手／文本編輯／剪貼版）。
+- 遷移：`upgradeToolbarPrefs` 增加一次性遷移——已存 PREF_TOOLBAR_KEYS 若與舊預設字串完全相同（用戶未自訂），換成新預設；用戶自訂過的保持不動。ToolbarScreen 設定頁行為不變。
+- 行為不變：無輸入時工具列、有輸入時變回候選詞條；工具列高度不變（條高 40dp 不動，與第三件一致）；鍵盤對齊不跑掉；長按提示、TalkBack 描述不變。
+
+驗收：主工具列一眼 5 個按鈕、不溢出；undo／redo／全選／複製／貼上不在主列、但在展開面板找得到；舊用戶升級後自動變新排法，自訂過的用戶排法不被洗掉；切換有／無輸入時工具列↔候選條切換正常。
+
+## v1.0.20-7. 不動的東西
+
+- 回彈 150ms／3.5 不動（等用戶回話）；?123 圓盤不憑猜改（等真機截圖）；朋友圈重喚起等復現抓日誌。
+- 簽名：釘死的測試 keystore，CI 斷言照舊驗；升級必須正常覆蓋。
+- CI 提速：本版再量一次 BUILD 秒數，誠實記錄（v1.0.8 3m12s、v1.0.9 4m30s、v1.0.10 4m19s、v1.0.11 4m13s、v1.0.12 4m29s、v1.0.13 4m28s、v1.0.14 4m34s、v1.0.15 4m40s、v1.0.16 4m36s、v1.0.17 3m36s、v1.0.18 3m32s、v1.0.19 3m42s；2–3 分鐘目標連續十三輪沒達到，不許編造變快）。
+
+## v1.0.20-8. 驗包與交付
+
+- CI 綠後下載 artifact（走 ~/workspace 磁碟目錄，不用 /tmp）；aapt2 37.0.0＋apksigner 驗：包名 com.tuxun.keyboard.debug、versionCode 10020、versionName 1.0.20、minSdk 24、targetSdk 37、label 鯨魚鍵盤、憑證 SHA-256＝釘死的、INTERNET＋RECORD_AUDIO 在、voice-model 三檔、圖標 xxxhdpi sha 9e4b295f 前綴、633 entries 左右、.so 全部 arm64-v8a。
+- 發包到 `~/workspace/your_files/TuxunKeyboard_1.0.20-debug.apk`，只留最新兩個 APK（v1.0.20＋v1.0.19），舊的進 trash。
+- 更新 CHECKPOINT.md（修正 v1.0.20 開工節：舊零改動計劃已廢棄）；MEMORY.md 鍵盤行對子代理唯讀，寫進回報請主代理代改。
+
+## v1.0.20-9. 驗收（用戶真機要驗的）
 
 - [ ] 裝得上，從 v1.0.19 正常覆蓋升級，不用卸載重裝
-- [ ] 打 `nihao` 候選首位仍是 `你好`，空格上屏；打 `fan`、`zhun` 行為與 v1.0.19 一致（未改評分）
+- [ ] 設定→外觀點進去不閃退；切主題／換顏色不閃退
+- [ ] 首次點麥克風：權限框出現時鍵盤不退；允許後鍵盤上方出現錄音列（音量條會動），說完文字直接進輸入框
+- [ ] 候選詞字肉眼明顯變大，不截斷、不擠按鍵
+- [ ] 打 nhao 出 你好；打錯一個字母候選框不空；打 zxqw 也有東西顯示
+- [ ] 打 fan，方在前 10；打 zhun，中不在前 3
+- [ ] 工具欄一眼 5 個按鈕，不溢出；undo／redo／全選／複製／貼上在展開面板找得到
+- [ ] 打 nihao 候選首位仍是 你好，空格上屏
 - [ ] 回彈手感與 v1.0.19 一致（150ms／3.5 未動，等他回話再調）
 - [ ] ?123 鍵外觀若仍有問題，請發真機截圖（不要只說「圓盤」）
 - [ ] 若 v1.0.19 有閃退復現，請給步驟＋日誌（按 CHECKPOINT.md §4）
