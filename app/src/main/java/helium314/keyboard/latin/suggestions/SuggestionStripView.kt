@@ -168,6 +168,13 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
             colors.setColor(it, ColorType.TOOL_BAR_KEY)
         }
 
+        // 鯨魚鍵盤 v1.0.27-5: 錄音列本身就是麥克風鍵——錄音時工具列藏起來了，全畫面
+        // 只剩這一處能點麥克風；點它等於再點一次麥克風（RECORDING → 停錄、進辨識）。
+        // 以前這一行沒有 click listener，點了沒反應，「說完再點一下麥克風結束」
+        // 根本點不到，只能等 3 秒靜音或 60 秒上限。
+        voiceRecordingRow.tag = ToolbarKey.VOICE
+        voiceRecordingRow.setOnClickListener(this)
+
         val mToolbarMode = if (isGone) ToolbarMode.HIDDEN else Settings.getValues().mToolbarMode
         if (mToolbarMode == ToolbarMode.TOOLBAR_KEYS) {
             setToolbarVisibility(true)
