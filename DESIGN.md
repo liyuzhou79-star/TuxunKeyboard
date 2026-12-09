@@ -2128,3 +2128,37 @@
 - [ ] ?123 鍵外觀若仍有問題，請發真機截圖（不要只說「圓盤」）
 - [ ] 系統拼寫檢查器列表、剪貼簿條目明細、表情搜尋頁標題顯示中文，不再是英文
 - [ ] 若 v1.0.20／v1.0.21／v1.0.22／v1.0.23／v1.0.24／v1.0.25 有閃退復現，請給步驟＋日誌（按 CHECKPOINT.md §4）
+
+## 鯨魚鍵盤 v1.0.27 設計卡（2026-12-10，100 持續模式，零新功能）
+
+範圍：只做優化／體驗／M3E UI／準確性。兩路審計結論：語音路徑靜態無真缺陷（見 CHECKPOINT-v127-voice-audit.md），只能等用戶真機驗 v1.0.26 的語音鍵；隊列清掃只剩一件真工作——Emoji Kitchen 兩條 Toast 字串中文化（見 CHECKPOINT-v127-queue-sweep.md）。本版只做這一件，其餘不動。
+
+## v1.0.27-0. 版本資訊
+
+| 項目 | 內容 |
+| --- | --- |
+| versionName | `1.0.27` |
+| versionCode | `10027` |
+| 簽名 | 測試簽名（debug），不動正式簽名密鑰 |
+| 基線 | 遠端 main 276d30e6（v1.0.26 完成態）；BOM 2026.11.01、material3 1.5.0、Compose 1.13.0、Kotlin 2.4.0、compileSdk 37.1、minSdk 24（不降版） |
+
+## v1.0.27-1. 中文化：Emoji Kitchen 兩條 Toast 補繁體＋簡體（體驗，生產碼改動，資源-only）
+
+- 定罪：`emoji_kitchen_copied`（KitchenStickerRow.kt:128 Toast）與 `emoji_kitchen_download_failed`（同檔 :112 Toast）在 values/strings.xml 有英文，values-zh-rTW／values-zh-rCN 皆缺。活路徑：EmojiPalettesView.java:521 建立 KitchenStickerRow；LatinIME.java:1570–1587 tryShowKitchenStickers()（僅排除密碼欄／有選取）；assets/emoji_kitchen/index.bin 在包內。點貼圖時多數 App 不支援傳圖，走的就是 emoji_kitchen_copied 英文 Toast。v1.0.26-1「入口已刪＝全部不可達」只對了一半：EmojiKitchenScreen 設定頁確無呼叫點，但 KitchenStickerRow 貼圖列是活的。
+- 改法：兩檔各加 2 行（697→699 條，缺口 32→30），插在 chinese_more_candidates 前後、與英文檔相對位置一致（download_failed 在前、copied 在後），既有行零改。
+  - emoji_kitchen_download_failed：TW「無法下載這個組合。允許連線了嗎？」／CN「无法下载这个组合。允许联网了吗？」
+  - emoji_kitchen_copied：TW「這個 App 不接受鍵盤傳圖片。已複製到剪貼簿，貼上或長按分享。」／CN「这个 App 不接受键盘传图片。已复制到剪贴板，粘贴或长按分享。」
+  - 用詞對照檔內既有慣例：剪貼簿／剪贴板（clipboard）、貼上／粘贴、長按／长按。
+- 驗收：XML 解析通過、無重名、無佔位符差異（兩條皆無佔位符）；CI 綠；aapt2 dump resources 驗兩條在包裡（TW／CN 各 2 條）；其餘 30 條缺口不動（7 條引用類＋23 條確不可達，見清掃報告 §1）。
+
+## v1.0.27-2. 不動的東西
+
+- 語音接線不動（靜態審計無真缺陷，等用戶真機驗）；回彈 150ms／3.5 不動；?123 圓盤不憑猜改（等真機截圖）；朋友圈重喚起等復現抓日誌；fan／zhun 以外引擎閾值不動；Emoji Kitchen／Signal emoji 功能不恢復；其餘 30 條翻譯缺口不補。
+
+## v1.0.27-3. 驗收（用戶真機要驗的）
+
+- [ ] 裝得上，從 v1.0.26 正常覆蓋升級，不用卸載重裝
+- [ ] 點 Kitchen 貼圖（在不支援傳圖的 App 裡）看到中文 Toast「這個 App 不接受鍵盤傳圖片。已複製到剪貼簿，貼上或長按分享。」不再是英文
+- [ ] v1.0.20 九件仍在；點麥克風鍵 → 鍵盤保持彈著 → 錄音列出現 → 說話 → 文字進輸入框
+- [ ] 打 nihao 候選首位仍是 你好，空格上屏；回彈手感與 v1.0.26 一致
+- [ ] 若有閃退復現，請給步驟＋日誌
