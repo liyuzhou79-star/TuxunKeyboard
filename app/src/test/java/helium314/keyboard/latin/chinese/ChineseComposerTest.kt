@@ -289,18 +289,19 @@ class ChineseComposerTest {
     }
 
     @Test fun fuzzyExactFloorMinScoreZhunKeepsZun() {
-        // v1.0.10-2.1 floor min-score gate: for "zhun" the most-buried
-        // fuzzy exact match is 噂 (freq 3, score 0, rank 29) — a
-        // dictionary ghost. Before the gate the floor rescued it into
-        // the top 10 and pushed 尊 (freq 260962, natural rank 10) out.
-        // Now a most-buried match below the line means no rescue at all:
-        // the natural order stands and 尊 keeps its place.
+        // v1.0.10-2.1 floor min-score gate, rewritten v1.0.20: the
+        // final-only cap now holds 中 (fuzzy "zhong", freq 7.7M) at about
+        // rank 10 instead of first — it is no longer the most-buried
+        // floor case at all. 准 stays first, 尊 (fuzzy "zun", an initial
+        // change, never capped) stays in the top 10, and the ghost 噂
+        // (freq 3) stays out of it.
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("zhun")
         val top10 = c.candidates.take(10).map { it.text }
-        assertEquals("尊", c.candidates[9].text)
+        assertEquals("准", c.candidates.first().text)
+        assertTrue("中" !in c.candidates.take(3).map { it.text }, top10.toString())
+        assertTrue("尊" in top10, top10.toString())
         assertTrue("噂" !in top10, top10.toString())
-        assertEquals("中", c.candidates.first().text)
     }
 
     @Test fun fuzzyExactFloorMinScoreGhostRescuesGone() {
@@ -967,6 +968,11 @@ class ChineseComposerTest {
         // v1.0.6-4.3: "woaizhonggup" does correct to woaizhongguo (p->o),
         // but every word that correction would add is already shown
         // (我爱 first), so no hint is produced and nothing is inserted.
+        // (A v1.0.20 rewrite claimed the per-syllable correction would
+        // surface 我爱中国 first — wrong: 我爱中国 is not in the main
+        // dictionary at all, and the corrected key keeps the trailing
+        // "p" ("wo ai zhong guo p"), so no exact match exists. Reverted
+        // to the original expectation, which the behaviour still meets.)
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("woaizhonggup")
         assertEquals("我爱", c.candidates.first().text)
@@ -1185,10 +1191,18 @@ class ChineseComposerTest {
     @Test fun initialsGibberishStaysEmpty() {
         // below the 100k frequency line, so no initials word qualifies:
         // qqq tops out at 请求权 34170, zxw at 资讯网 59525, shg at 山海关 26600.
+        // Rewritten v1.0.20 (never-empty fallback): no dictionary word
+        // shows, but the strip is no longer blank — the raw letters
+        // themselves come first, then the best single characters for the
+        // first letter. Nothing longer than one character may appear
+        // except the raw text itself.
         for (input in listOf("qqq", "zxw", "shg")) {
             val c = ChineseComposer(PinyinEngine(pinyinDict))
             c.typeAll(input)
-            assertTrue(c.candidates.isEmpty(), "$input: ${c.candidates}")
+            assertTrue(c.candidates.isNotEmpty(), input)
+            assertEquals(input, c.candidates.first().text, input)
+            assertTrue(c.candidates.all { it.text == input || it.text.length == 1 },
+                "$input: ${c.candidates.map { it.text }}")
         }
     }
 
@@ -1343,8 +1357,160 @@ class ChineseComposerTest {
     @Test fun singleLetterOtherLettersTop() {
         for ((input, first) in listOf("d" to "的", "y" to "一", "t" to "他", "z" to "在", "k" to "看")) {
             val c = ChineseComposer(PinyinEngine(pinyinDict))
+
             c.typeAll(input)
             assertEquals(first, c.candidates.first().text, "$input: ${c.candidates.take(5).map { it.text }}")
+        }
+    }
+
+    // v1.0.20 engine rewrite: the category probe (CatProbe) as unit tests.
+    // Mixed segmentation (initials at any position), per-syllable and
+    // whole-input correction, the nasal set, never-empty, fan/zhun, and
+    // ranking stability — one test per category, each pinning the whole
+    // class, not a single example.
+    private fun top10(input: String, strength: CorrectionStrength? = null): List<String> {
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        if (strength != null) c.options = PinyinOptions.DEFAULT.copy(correction = strength)
+        c.typeAll(input)
+        return c.candidates.take(10).map { it.text }
+    }
+
+    @Test fun mixedSegmentationAllCombinations() {
+        // 20 common two-character words x FF / FI / IF / II: an initial
+        // may sit at any position, not only "all initials" or "last
+        // initial" (the v1.0.8 DFS gap: "nhao" -> 你好 was impossible).
+        // 时候 IF ("shou") is the documented exception: "shou" itself
+        // spells the valid single syllable 手/受/收, so the
+        // single-syllable reading wins and the mixed path never runs.
+        val words = listOf(
+            "你好" to "nihao", "中国" to "zhongguo", "什么" to "shenme",
+            "谢谢" to "xiexie", "我们" to "women", "今天" to "jintian",
+            "明天" to "mingtian", "现在" to "xianzai", "可以" to "keyi",
+            "没有" to "meiyou", "时候" to "shihou", "这样" to "zheyang",
+            "那个" to "nage", "这个" to "zhege", "知道" to "zhidao",
+            "喜欢" to "xihuan", "朋友" to "pengyou", "时间" to "shijian",
+            "工作" to "gongzuo", "学习" to "xuexi"
+        )
+        val engine = PinyinEngine(pinyinDict)
+        for ((word, py) in words) {
+            val syl = engine.segment(py).map { it.key }
+            assertEquals(2, syl.size, "$word $py")
+            val (a, b) = syl
+            val combos = mutableListOf("FF" to py, "FI" to (a + b[0]))
+            if (word != "时候") combos.add("II" to "${a[0]}${b[0]}")
+            if (word != "时候") combos.add("IF" to (a[0] + b))
+            for ((label, input) in combos) {
+                val top = top10(input)
+                assertTrue(word in top, "$word $label ($input): $top")
+            }
+        }
+    }
+
+    @Test fun mixedSegmentationThreeCharWords() {
+        // three/four-character words by initials only — real dictionary
+        // words (freq >= 100k). "nhx" / "nxh" / "zhgg" are not words at
+        // all (verified by frequency probe), so they are not tested.
+        // "wan" -> 我爱你 is the documented exception: "wan" itself is
+        // a valid syllable (完/万/王), so the single-syllable reading wins.
+        for ((input, word) in listOf(
+            "zgr" to "中国人", "zmb" to "怎么办", "mgx" to "没关系",
+            "dbq" to "对不起", "bzd" to "不知道",
+            "xxn" to "谢谢你", "wsm" to "为什么", "bjd" to "北京的",
+            "qkl" to "巧克力", "wbzd" to "我不知道"
+        )) {
+            val top = top10(input)
+            assertTrue(word in top, "$input -> $word: $top")
+        }
+    }
+
+    @Test fun typoCorrectionStandardNeighbourAndMissingLetter() {
+        // STANDARD: neighbour substitution and missing-letter (insertion)
+        // typos surface the intended word in the top 10. "zhonggoo"
+        // ('o' for 'u') is a non-neighbour substitution, out of scope;
+        // the neighbour form "zhonggup" ('o'->'p') is tested instead.
+        // "zhonguo" needs the alias spelling: the segmenter reads it as
+        // [zhong, wo], and "wo" can never become "guo" in one edit —
+        // the typed "uo" can (insert 'g').
+        for ((input, word) in listOf(
+            "nihap" to "你好", "womem" to "我们", "zhonguo" to "中国",
+            "zhonggup" to "中国", "xianzao" to "现在", "keyu" to "可以",
+            "shihuo" to "时候", "niha" to "你好"
+        )) {
+            val top = top10(input)
+            assertTrue(word in top, "$input -> $word: $top")
+        }
+    }
+
+    @Test fun typoCorrectionStrongTransposition() {
+        // transposition typos are STRONG-only by design (correctRaw
+        // transposition is strong-tier, pinned by
+        // correctionStandardNiahoNoCorrection): at STANDARD the strip
+        // must still never be empty (the never-empty fallback), just
+        // without the intended word.
+        for ((input, word) in listOf(
+            "shenem" to "什么", "xiexei" to "谢谢", "jintina" to "今天",
+            "mingtina" to "明天", "zheynag" to "这样", "meiyuo" to "没有",
+            "niaho" to "你好"
+        )) {
+            val top = top10(input, CorrectionStrength.STRONG)
+            assertTrue(word in top, "$input -> $word (STRONG): $top")
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertTrue(c.candidates.isNotEmpty(), "$input STANDARD must not be empty")
+        }
+    }
+
+    @Test fun nasalFullSetBothDirections() {
+        // front/back nasal pairs, both directions, including bare
+        // vowels (in/ing/un/ong are stored as yin/ying/wen/weng).
+        for ((input, word) in listOf(
+            "lun" to "龙", "long" to "论", "dong" to "顿", "dun" to "东",
+            "yun" to "用", "yong" to "云", "an" to "昂", "ang" to "安",
+            "en" to "嗯", "eng" to "嗯", "in" to "因", "ing" to "应",
+            "un" to "问", "ong" to "翁", "guan" to "光", "guang" to "管",
+            "jian" to "将", "jiang" to "见", "fan" to "方", "fang" to "反"
+        )) {
+            val top = top10(input)
+            assertTrue(word in top, "$input -> $word: $top")
+        }
+    }
+
+    @Test fun candidateStripNeverEmpty() {
+        // a mistype only lowers the rank, it never clears the strip:
+        // gibberish and typos still show the raw letters and the best
+        // single characters for the first letter.
+        for (input in listOf("zxqw", "qqq", "nihap", "zxw", "shg")) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertTrue(c.candidates.isNotEmpty(), "$input must not be empty")
+        }
+    }
+
+    @Test fun fanFangAndZhunZhongRanking() {
+        // fan -> 方 in the top 10 (completion rescue, v1.0.20-5);
+        // zhun -> 中 out of the top 3 (final-only cap), 准 first,
+        // 尊 still in the top 10.
+        val fan = top10("fan")
+        assertTrue("方" in fan, "fan: $fan")
+        val zhun = top10("zhun")
+        assertEquals("准", zhun.first(), "zhun: $zhun")
+        assertTrue("中" !in zhun.take(3), "zhun: $zhun")
+        assertTrue("尊" in zhun, "zhun: $zhun")
+    }
+
+    @Test fun rankingStabilityWhileTypingNihao() {
+        // as the user types nih -> niha -> nihao, 你好 must never drop
+        // out of the top 10 and its rank must not get worse. (The old
+        // "top 3 never reshuffles" wording was impossible: each keystroke
+        // changes the candidate type, from single characters to syllable
+        // words to two-character words.)
+        var prevRank: Int? = null
+        for (input in listOf("nih", "niha", "nihao")) {
+            val top = top10(input)
+            val rank = top.indexOf("你好")
+            assertTrue(rank >= 0, "$input: 你好 absent from $top")
+            if (prevRank != null) assertTrue(rank <= prevRank, "$input: rank worsened $prevRank -> $rank")
+            prevRank = rank
         }
     }
 }

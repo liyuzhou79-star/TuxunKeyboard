@@ -7,6 +7,9 @@ data class Syllable(val raw: String, val key: String, val complete: Boolean)
 /** A conversion candidate that replaces the first [syllables] syllables of the composing input. */
 data class Candidate(val text: String, val syllables: Int)
 
+/** One piece of a mixed segmentation: a full syllable, or a single initial letter (v1.0.20). */
+data class Segment(val key: String, val isInitial: Boolean)
+
 /** Converts raw keyboard input of one Chinese input method into syllables for dictionary lookup. */
 interface ChineseEngine {
     val dictionary: ConversionDictionary
@@ -38,8 +41,41 @@ interface ChineseEngine {
      * Real syllables starting with [letter], for initials input
      * ("nh" -> "你好"): the search tries each in turn, pruned by whether any
      * real word can still start with the partial key. Empty by default.
+     * The returned strings are dictionary keys: an accepted spelling is
+     * mapped to the form the dictionary stores ("lue" -> "lve",
+     * "in" -> "yin", v1.0.20).
      */
     fun syllablesStartingWith(letter: Char): List<String> = emptyList()
+
+    /** Dictionary key for a [syllable] the user typed ("in" -> "yin"). Identity by default. */
+    fun dictKey(syllable: String): String = syllable
+
+    /**
+     * Spellings the user may have typed for a dictionary [key] — the key
+     * itself, plus any accepted spelling that maps to it ("wo" -> ["wo",
+     * "uo"], "yin" -> ["yin", "in"]). The per-syllable correction tries
+     * each: a typo hides behind the alias ("zhonguo" reads as [zhong, wo],
+     * and "wo" can never become "guo" in one edit, but the typed "uo"
+     * can — insert 'g'). Identity by default.
+     */
+    fun spellings(key: String): List<String> = listOf(key)
+
+    /** Whether [key] is a complete syllable (not a fragment). Empty by default (v1.0.20). */
+    fun isSyllable(key: String): Boolean = false
+
+    /**
+     * All ways to cut [raw] into full syllables and single initial letters,
+     * initials at any position ("nhao" -> [n][hao], [ni][hao], ...).
+     * Empty by default (v1.0.20).
+     */
+    fun mixedSegmentations(raw: String): List<List<Segment>> = emptyList()
+
+    /**
+     * One-edit variants of a single complete [syllable] that are real
+     * syllables (substitute / transpose / delete / insert one letter).
+     * Empty by default (v1.0.20).
+     */
+    fun correctSyllable(syllable: String, strength: CorrectionStrength): List<String> = emptyList()
 
     /**
      * Most common single characters spelled by [letter] alone, most frequent
@@ -86,7 +122,22 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
         fuzzyPrefixAlternates(partial, options)
 
     override fun syllablesStartingWith(letter: Char): List<String> =
-        SYLLABLES_BY_INITIAL[letter] ?: emptyList()
+        // v1.0.20: dictionary keys, not typed spellings — "lue" is stored
+        // as "lve", "in" as "yin", so the search must use the mapped form
+        // or its keys never match a word.
+        SYLLABLES_BY_INITIAL[letter]?.map { ALIASES[it] ?: it } ?: emptyList()
+
+    override fun dictKey(syllable: String): String = ALIASES[syllable] ?: syllable
+
+    override fun spellings(key: String): List<String> = SPELLINGS_BY_KEY[key] ?: listOf(key)
+
+    override fun isSyllable(key: String): Boolean = key in SYLLABLES
+
+    override fun mixedSegmentations(raw: String): List<List<Segment>> =
+        Companion.mixedSegmentations(raw)
+
+    override fun correctSyllable(syllable: String, strength: CorrectionStrength): List<String> =
+        Companion.correctSyllable(syllable, strength)
 
     override fun commonSingleChars(letter: Char): List<Pair<String, String>> =
         SINGLE_LETTER_COMMON[letter] ?: emptyList()
@@ -113,10 +164,27 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             "ting tong tou tu tuan tui tun tuo wa wai wan wang wei wen weng wo wu xi xia xian xiang xiao xie xin xing xiong xiu xu " +
             "xuan xue xun ya yan yang yao ye yi yin ying yo yong you yu yuan yue yun za zai zan zang zao ze zei zen zeng zha zhai " +
             "zhan zhang zhao zhe zhei zhen zheng zhi zhong zhou zhu zhua zhuai zhuan zhuang zhui zhun zhuo zi zong zou zu zuan zui " +
-            "zun zuo lue nue").split(' ').toSet()
+            "zun zuo lue nue ia ian iang iao ie in ing iong iu ua uai uan uang ue uen ui un uo ong").split(' ').toSet()
 
-        /** Spellings accepted on input that the dictionary stores differently. */
-        private val ALIASES = mapOf("lue" to "lve", "nue" to "nve")
+        /** Spellings accepted on input that the dictionary stores differently.
+         * v1.0.20: bare-vowel syllables (no initial consonant) are typed
+         * without the y/w the dictionary stores ("in" -> 因 is "yin"),
+         * so they are accepted here and mapped to the dictionary key —
+         * the same pattern as "lue" -> "lve". Without the mapping, typing
+         * "in"/"ing"/"un"/"ong" could never match anything. */
+        private val ALIASES = mapOf("lue" to "lve", "nue" to "nve",
+            "ia" to "ya", "ian" to "yan", "iang" to "yang", "iao" to "yao",
+            "ie" to "ye", "in" to "yin", "ing" to "ying", "iong" to "yong",
+            "iu" to "you", "ua" to "wa", "uai" to "wai", "uan" to "wan",
+            "uang" to "wang", "ue" to "yue", "uen" to "wen", "ui" to "wei",
+            "un" to "wen", "uo" to "wo", "ong" to "weng")
+
+        /** Dictionary key -> spellings the user may have typed for it
+         * (the key itself first, then its aliases): the reverse of
+         * ALIASES, for the per-syllable correction (v1.0.20). */
+        private val SPELLINGS_BY_KEY: Map<String, List<String>> =
+            ALIASES.entries.groupBy({ it.value }, { it.key })
+                .mapValues { (key, aliases) -> listOf(key) + aliases }
 
         private val MAX_SYLLABLE_LENGTH = SYLLABLES.maxOf { it.length }
         private val SYLLABLE_PREFIXES: Set<String> = SYLLABLES.flatMap { s -> (1..s.length).map { s.substring(0, it) } }.toSet()
@@ -430,7 +498,7 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 for (v in variants) {
                     val rejoined = chunks.mapIndexed { i, c -> if (i == k) v else c }.joinToString("'")
                     if (rejoined != raw && rejoined !in out && segmentsFully(rejoined)) out.add(rejoined)
-                    if (out.size >= 8) return out
+                    if (out.size >= 16) return out
                 }
             }
             return out
@@ -444,17 +512,108 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             for (i in chunk.indices) {
                 for (nb in neighbors(chunk[i], strong = strength == CorrectionStrength.STRONG)) {
                     accept(chunk.substring(0, i) + nb + chunk.substring(i + 1))
-                    if (out.size >= 8) return out
+                    if (out.size >= 16) return out
                 }
             }
             if (strength == CorrectionStrength.STRONG) {
                 for (i in 0 until chunk.length - 1) { // transposition
                     accept(chunk.substring(0, i) + chunk[i + 1] + chunk[i] + chunk.substring(i + 2))
-                    if (out.size >= 8) return out
+                    if (out.size >= 16) return out
                 }
                 for (i in chunk.indices) { // deletion
                     accept(chunk.removeRange(i, i + 1))
-                    if (out.size >= 8) return out
+                    if (out.size >= 16) return out
+                }
+            }
+            // v1.0.20 insertion (a letter was missed): correctRaw had no
+            // insertion at all, so "zhonguo" (missing g) could never be
+            // corrected — the per-syllable correction cannot fix it either,
+            // because the segmenter reads the whole string as one
+            // incomplete syllable. Insertion runs at both strengths: it is
+            // a new operation, not a strong-tier one, and the cap (16,
+            // raised from 8 with the extra operation) keeps it from
+            // crowding out the substitutions above.
+            for (i in 0..chunk.length) {
+                for (c in 'a'..'z') {
+                    accept(chunk.substring(0, i) + c + chunk.substring(i))
+                    if (out.size >= 16) return out
+                }
+            }
+            return out
+        }
+
+        /**
+         * All ways to cut [raw] (apostrophes stripped) into full syllables
+         * and single initial letters, initials at any position
+         * ("nhao" -> [n][hao], [ni][h][a][o], [ni][hao], ...). A one-letter
+         * syllable ("a") counts as Full, not Initial. At most 64
+         * segmentations, most full syllables first, then fewest pieces.
+         * The composer's mixed-segmentation lookup (v1.0.20) expands each
+         * segmentation and prunes with dict.hasPrefix, the same pruning
+         * the old initials DFS used for all-initials input.
+         */
+        fun mixedSegmentations(raw: String): List<List<Segment>> {
+            val clean = raw.replace("'", "")
+            if (clean.isEmpty()) return emptyList()
+            val out = ArrayList<List<Segment>>()
+            fun dfs(pos: Int, acc: ArrayList<Segment>) {
+                if (out.size >= 64) return
+                if (pos == clean.length) { out.add(acc.toList()); return }
+                for (len in minOf(MAX_SYLLABLE_LENGTH, clean.length - pos) downTo 1) {
+                    val sub = clean.substring(pos, pos + len)
+                    if (sub in SYLLABLES) {
+                        acc.add(Segment(sub, false))
+                        dfs(pos + len, acc)
+                        acc.removeAt(acc.size - 1)
+                        if (out.size >= 64) return
+                    }
+                }
+                if (SYLLABLES_BY_INITIAL.containsKey(clean[pos])) {
+                    acc.add(Segment(clean[pos].toString(), true))
+                    dfs(pos + 1, acc)
+                    acc.removeAt(acc.size - 1)
+                }
+            }
+            dfs(0, ArrayList())
+            return out.sortedWith(
+                compareByDescending<List<Segment>> { it.count { s -> !s.isInitial } }.thenBy { it.size }
+            )
+        }
+
+        /**
+         * One-edit variants of a single [syllable] that are real syllables:
+         * substitute one letter (QWERTY neighbours, rows above/below when
+         * STRONG), transpose adjacent letters, delete one letter, insert
+         * one letter. The insertion is the new one: [correctChunk] has no
+         * insertion, so a missing letter ("zhonguo" -> "zhongguo") could
+         * never be corrected. At most 16 variants, substitutions first.
+         * Unlike [correctChunk] this does not require the whole input to
+         * segment — it corrects one syllable at a time (v1.0.20).
+         */
+        fun correctSyllable(syllable: String, strength: CorrectionStrength): List<String> {
+            if (strength == CorrectionStrength.OFF) return emptyList()
+            val out = ArrayList<String>()
+            fun accept(cand: String) {
+                if (cand != syllable && cand !in out && cand in SYLLABLES) out.add(cand)
+            }
+            for (i in syllable.indices) {
+                for (nb in neighbors(syllable[i], strong = strength == CorrectionStrength.STRONG)) {
+                    accept(syllable.substring(0, i) + nb + syllable.substring(i + 1))
+                    if (out.size >= 16) return out
+                }
+            }
+            for (i in 0 until syllable.length - 1) { // transposition
+                accept(syllable.substring(0, i) + syllable[i + 1] + syllable[i] + syllable.substring(i + 2))
+                if (out.size >= 16) return out
+            }
+            for (i in syllable.indices) { // deletion
+                accept(syllable.removeRange(i, i + 1))
+                if (out.size >= 16) return out
+            }
+            for (i in 0..syllable.length) { // insertion (a letter was missed)
+                for (c in 'a'..'z') {
+                    accept(syllable.substring(0, i) + c + syllable.substring(i))
+                    if (out.size >= 16) return out
                 }
             }
             return out

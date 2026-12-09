@@ -218,6 +218,31 @@ class ChineseComposer(val engine: ChineseEngine) {
         return true
     }
 
+    /**
+     * Whether a whole-key fuzzy variant changed only the finals of its
+     * syllables (an~ang, en~eng, in~ing, un~ong), never an initial
+     * (v1.0.20 final-only cap). At least one syllable must have changed.
+     */
+    private fun isFinalOnlyVariant(base: List<String>, variantKey: String): Boolean {
+        val parts = variantKey.split(" ")
+        if (parts.size != base.size) return false
+        var changed = false
+        for (i in base.indices) {
+            val b = base[i]; val v = parts[i]
+            if (b == v) continue
+            changed = true
+            if (initialOf(b) != initialOf(v)) return false
+        }
+        return changed
+    }
+
+    /** The initial consonant of a pinyin syllable ("" for a vowel-initial syllable). */
+    private fun initialOf(syllable: String): String = when {
+        syllable.startsWith("zh") || syllable.startsWith("ch") || syllable.startsWith("sh") -> syllable.substring(0, 2)
+        syllable.isNotEmpty() && syllable[0] in 'b'..'z' && syllable[0] !in "aeiou" -> syllable.substring(0, 1)
+        else -> ""
+    }
+
     private fun invalidate() {
         cachedSyllables = null
         cachedCandidates = null
@@ -277,6 +302,9 @@ class ChineseComposer(val engine: ChineseEngine) {
             // is a fuzzy variant of the typed syllables, e.g. "sa" fuzzy "sha" ->
             // 沙), for the top-10 floor below. Only the full-length pass fills it.
             val fuzzyExact = HashSet<String>()
+            // v1.0.20: words returned by the prefix-completion loop for the
+            // typed key, for the completion rescue below (fan -> 方).
+            val completionWords = HashSet<String>()
             fun put(entry: ConversionDictionary.Entry, score: Long) {
                 if (entry.word in seen) return
                 val prev = scored[entry.word]
@@ -287,12 +315,33 @@ class ChineseComposer(val engine: ChineseEngine) {
             userWords?.let { for ((i, e) in it.exact(baseKey, limit).withIndex()) put(e, Long.MAX_VALUE - i) }
             for (e in exactCached(baseKey).take(limit)) put(e, e.freq.toLong())
             val variants = fuzzyCached(base.map { it.key })
+            // v1.0.20 final-only cap: a whole-key variant whose every changed
+            // syllable changed only in its final (an~ang, en~eng, in~ing,
+            // un~ong) scores at most the second-highest exact-match
+            // frequency: a very common final-only word (zhun -> 中, freq
+            // 7.7M / 8 = 960k) would otherwise outrank the exact matches,
+            // while the nasal tests (lun -> 龙, long -> 论, guan -> 光/广)
+            // all sit below their caps and are untouched. Initial changes
+            // (si -> 是) are never capped. The cap is smooth, not flat:
+            // a word above the cap scores cap*freq/(freq+cap), just under
+            // the cap in frequency order — a flat cap would tie the whole
+            // family at one score and let HashMap order scramble it
+            // (gun -> 公/工/功/攻, run -> 龙/容/荣, zhun -> 中/种/重).
+            val exactFreqs = exactCached(baseKey).take(limit).map { it.freq.toLong() }
+            val finalOnlyCap = when {
+                exactFreqs.size >= 2 -> exactFreqs.sortedDescending()[1]
+                exactFreqs.size == 1 -> exactFreqs[0]
+                else -> Long.MAX_VALUE
+            }
             for (variant in variants)
                 for (e in exactCached(variant).take(VARIANT_LIMIT)) {
                     // A word that is already an exact match of what was typed is
                     // not a fuzzy match, even if it also matches a variant.
                     if (count == syl.size && e.word !in scored) fuzzyExact.add(e.word)
-                    put(e, e.freq.toLong() / FUZZY_PENALTY)
+                    var score = e.freq.toLong() / FUZZY_PENALTY
+                    if (isFinalOnlyVariant(base.map { it.key }, variant) && score > finalOnlyCap)
+                        score = finalOnlyCap * e.freq.toLong() / (e.freq.toLong() + finalOnlyCap)
+                    put(e, score)
                 }
             if (count == syl.size) {
                 // user words whose pinyin starts with what was typed, still pinned first
@@ -300,7 +349,10 @@ class ChineseComposer(val engine: ChineseEngine) {
                 if (lastIncomplete) {
                     val completions = dict.prefix(baseKey, PREFIX_LIMIT)
                     fullPrefix = completions
-                    for (e in completions) put(e, e.freq.toLong() / PREFIX_PENALTY)
+                    for (e in completions) {
+                        completionWords.add(e.word)
+                        put(e, e.freq.toLong() / PREFIX_PENALTY)
+                    }
                     // fuzzy variants of the unfinished last syllable, as prefixes:
                     // "sa" also completes to 上/商 (via fuzzy "sha" -> shang), not just 沙
                     for (variant in variants)
@@ -390,45 +442,120 @@ class ChineseComposer(val engine: ChineseEngine) {
                         }
                     }
                 }
-                // v1.0.8-8.1 initials input ("nh" -> 你好): the whole input is
-                // just the first letters of each syllable. Only when nothing
-                // else can explain the input — no exact match, no fuzzy
-                // variant, no prefix completion — so a valid input like "sa"
-                // or a prefix like "zh" never reaches this. A depth-first
-                // search over syllables grouped by initial letter, pruned
-                // with dict.hasPrefix: a partial key that no real word
-                // starts with is abandoned at that depth, so the search
-                // touches only keys that can still spell a real word (the
-                // "qiao ke" in "qkl" -> 巧克力 proves pruning must check
-                // prefix existence, not word existence — "qiao ke" is not a
-                // word, but 巧克力 is). Only real words enter, at the same
-                // 1/8 fuzzy score, ranked by frequency; words below
-                // INITIALS_MIN_FREQ never show (a gibberish string like
-                // "qqq" or "zxw" tops out at 34170 / 59525, well under the
-                // 100k line, so it stays empty). At most INITIALS_LIMIT
-                // words join the list. User words are not consulted here:
-                // a user word is keyed by full syllables, and typing its
-                // initials is a bonus lookup, not the main path.
+                // v1.0.20 per-syllable correction: each syllable of a
+                // multi-syllable input may have one wrong letter
+                // (substitute / transpose / delete / insert — the last
+                // one is new: correctRaw has no insertion, so "zhonguo"
+                // could never be corrected). A corrected syllable that
+                // spells a real phrase joins at 1/16, below fuzzy
+                // matches, so a typo only lowers the rank and never
+                // empties the strip. Only multi-syllable input: a
+                // single syllable (zao -> zai would push 在 into the
+                // top 10) is already covered by the whole-input
+                // correction, and a lone letter has its own tiering.
+                // Each syllable is tried in every spelling the user may
+                // have typed, not just its dictionary key: the segmenter
+                // normalises aliases ("uo" -> "wo"), and a typo hides
+                // behind the alias — "zhonguo" reads as [zhong, wo],
+                // and "wo" can never become "guo" in one edit, but the
+                // typed "uo" can (insert 'g'), so 中国 surfaces. The
+                // corrected syllable is mapped back to its dictionary
+                // key before the lookup.
+                if (options.correction != CorrectionStrength.OFF && syl.size >= 2) {
+                    for (i in base.indices) {
+                        for (spelling in engine.spellings(base[i].key)) {
+                            for (alt in engine.correctSyllable(spelling, options.correction)) {
+                                val key = base.mapIndexed { j, s ->
+                                    if (j == i) engine.dictKey(alt) else s.key
+                                }.joinToString(" ")
+                                for (e in exactCached(key).take(VARIANT_LIMIT))
+                                    put(e, e.freq.toLong() / CORRECTED_PENALTY)
+                            }
+                        }
+                    }
+                }
+                // v1.0.20 mixed segmentation (replaces the v1.0.8-8.1
+                // all-initials DFS): the input may mix full syllables and
+                // single initials at any position ("nhao" -> 你好 via
+                // [n][hao], which the old DFS never tried — it only
+                // enumerated [n][h][a][o]). Same gate as before: only when
+                // nothing else can explain the input — no exact match, no
+                // fuzzy variant, no prefix completion — so a valid input
+                // like "sa" or a prefix like "zh" never reaches this.
+                // Each segmentation is expanded depth-first (an Initial
+                // piece tries every syllable starting with that letter, a
+                // Full piece is fixed), pruned with dict.hasPrefix: a
+                // partial key that no real word starts with is abandoned
+                // at that depth, so the search touches only keys that can
+                // still spell a real word (the "qiao ke" in "qkl" ->
+                // 巧克力 proves pruning must check prefix existence, not
+                // word existence — "qiao ke" is not a word, but 巧克力
+                // is). The last piece decides the lookup: a Full last
+                // piece is an exact key, an Initial last piece is a
+                // prefix (nha -> 你好 via prefix "ni ha"). Only real
+                // words enter, at the same 1/8 fuzzy score, ranked by
+                // frequency; words below INITIALS_MIN_FREQ never show (a
+                // gibberish string like "qqq" or "zxw" tops out at 34170
+                // / 59525, well under the 100k line, so it stays empty).
+                // At most INITIALS_LIMIT words join the list. User words
+                // are not consulted here: a user word is keyed by full
+                // syllables, and typing its initials is a bonus lookup,
+                // not the main path.
                 if (options.fuzzyEnabled) {
-                    val letters = syl.joinToString("") { it.key }
-                    if (letters.length in INITIALS_MIN_LETTERS..INITIALS_MAX_LETTERS
+                    // v1.0.20 gate fix: the old gate measured the DP
+                    // segmentation ("jtian" segments as [ji, tian], six
+                    // letters, over the four-letter cap), so every mixed
+                    // input whose raw string happens to segment into valid
+                    // syllables never reached the search at all — "jtian"
+                    // (今天), "mtian" (明天), "zyang" (这样), "xhuan"
+                    // (喜欢), "sjian" (时间) all silently failed. Gate on
+                    // the raw input instead: 2-8 typed letters, and at
+                    // least one segmentation of 2-4 pieces with an initial
+                    // in it (the piece count, not the letter count, bounds
+                    // the search — a 2-piece [initial][6-letter syllable]
+                    // input is 7 letters and cheap, while a 5-initial
+                    // input has 5 pieces and stays out, as before).
+                    val rawText = raw.toString()
+                    val segs = engine.mixedSegmentations(rawText)
+                    if (rawText.length in INITIALS_MIN_LETTERS..INITIALS_MAX_RAW_LETTERS
+                        && segs.any { it.size in 2..4 && it.any { s -> s.isInitial } }
                         && exactCached(baseKey).isEmpty() && variants.isEmpty()
                         && (fullPrefix == null || fullPrefix.isEmpty()) && scored.isEmpty()
                     ) {
-                        val topFirst = engine.commonSingleChars(letters[0]).take(5).map { it.first[0] }.toSet()
+                        val topFirst = engine.commonSingleChars(rawText[0]).take(5).map { it.first[0] }.toSet()
                         val initialsWords = ArrayList<ConversionDictionary.Entry>()
-                        fun initialsDfs(depth: Int, keySoFar: String) {
-                            if (depth == letters.length) {
-                                initialsWords.addAll(dict.exact(keySoFar, INITIALS_PER_KEY))
-                                return
+                        for (segmentation in segs) {
+                            if (segmentation.isEmpty()) continue
+                            fun mixedDfs(depth: Int, keySoFar: String) {
+                                if (depth == segmentation.size) {
+                                    val last = segmentation.last()
+                                    if (last.isInitial) initialsWords.addAll(dict.prefix(keySoFar, INITIALS_PER_KEY))
+                                    else initialsWords.addAll(dict.exact(keySoFar, INITIALS_PER_KEY))
+                                    return
+                                }
+                                val piece = segmentation[depth]
+                                if (piece.isInitial) {
+                                    for (s in engine.syllablesStartingWith(piece.key[0])) {
+                                        val key = if (keySoFar.isEmpty()) s else "$keySoFar $s"
+                                        if (dict.hasPrefix(key)) mixedDfs(depth + 1, key)
+                                    }
+                                } else {
+                                    // v1.0.20: a full piece is a typed
+                                    // spelling, not a dictionary key
+                                    // ("in" is stored as "yin").
+                                    val key = if (keySoFar.isEmpty()) engine.dictKey(piece.key) else "$keySoFar ${engine.dictKey(piece.key)}"
+                                    if (dict.hasPrefix(key)) mixedDfs(depth + 1, key)
+                                }
                             }
-                            for (s in engine.syllablesStartingWith(letters[depth])) {
-                                val key = if (keySoFar.isEmpty()) s else "$keySoFar $s"
-                                if (dict.hasPrefix(key)) initialsDfs(depth + 1, key)
-                            }
+                            mixedDfs(0, "")
                         }
-                        initialsDfs(0, "")
-                        initialsWords.filter { it.freq >= INITIALS_MIN_FREQ }
+                        // v1.0.20: prefix() at the leaf returns a word from every
+                        // leaf whose key prefixes the word's key (中国 from both
+                        // "zhong gu" and "zhong guo"), so the same word enters
+                        // several times and crowds the take(8) below with
+                        // duplicates — zg lost 中国 and xm lost 厦门 to it.
+                        // Dedup by word first (same word, same frequency).
+                        initialsWords.distinctBy { it.word }.filter { it.freq >= INITIALS_MIN_FREQ }
                             .map { e ->
                                 val boost = if (e.word.isNotEmpty() && e.word[0] in topFirst)
                                     INITIALS_FIRST_CHAR_BOOST else 1.0
@@ -440,8 +567,29 @@ class ChineseComposer(val engine: ChineseEngine) {
                     }
                 }
             }
-            val taken = scored.values.sortedByDescending { it.score }.take(limit).toMutableList()
+            // v1.0.20: ties break by dictionary frequency, so two words
+            // with the same score (e.g. a capped family) still order
+            // deterministically instead of by HashMap bucket order.
+            val taken = scored.values.sortedWith(compareByDescending<Scored> { it.score }.thenByDescending { it.entry.freq }).take(limit).toMutableList()
             if (count == syl.size && taken.size > FLOOR_TOP) {
+                // v1.0.20 completion rescue (fan -> 方): a prefix
+                // completion of the typed key that is a very common word
+                // (freq >= 300k) but sits just outside the top 10
+                // (ranks 13-20) is moved to 9th place. The 1/2 prefix
+                // penalty buries it under exact matches; without the
+                // rescue 方 (347k) sits 14th for "fan". Ranks 11-12 stay
+                // in frequency order (the floor's own rule — one swipe
+                // away), so zha's 掌 and zhe's 證 are not touched. Only
+                // the highest-frequency qualifying completion moves. Runs
+                // before the floor, so the floor's 10th-place rescue
+                // (杭) is not displaced.
+                val rescueAt = taken.withIndex()
+                    .filter { (i, s) -> i in (FLOOR_TOP + 2) until (FLOOR_TOP + 10) && s.entry.word in completionWords }
+                    .maxByOrNull { (_, s) -> s.entry.freq }
+                if (rescueAt != null && rescueAt.value.entry.freq >= COMPLETION_RESCUE_MIN_FREQ) {
+                    taken.removeAt(rescueAt.index)
+                    taken.add(FLOOR_TOP - 2, rescueAt.value)
+                }
                 // v1.0.3-4.1 floor: a whole-syllable fuzzy exact match is guaranteed
                 // into the top 10 — but only when it is buried deep (natural rank
                 // 21+, past the second page of the candidate grid, effectively
@@ -585,10 +733,16 @@ class ChineseComposer(val engine: ChineseEngine) {
             for ((corrected, _) in ranked) {
                 val correctedSyl = engine.segment(corrected)
                 if (correctedSyl.isEmpty()) continue
-                // only accept a correction that is itself a fully convertible word:
-                // a half-typed correction (e.g. "woaiz" for "woaix") would otherwise
-                // surface with a bogus hint while the user is still typing
-                if (!correctedSyl.all { it.complete }) continue
+                // v1.0.20: a corrected syllable counts as real when it is
+                // a syllable, not when the typing-state marker calls it
+                // complete — the segmenter marks a final syllable
+                // incomplete whenever it is a strict prefix of a longer
+                // one ("men" of "meng"), which threw away the whole
+                // correction: "womem" -> "women" never surfaced because
+                // "men" was marked incomplete. A half-typed correction
+                // ("woaiz" -> "woaix", trailing "z" is no syllable at all)
+                // is still rejected, because "z" is not a syllable.
+                if (!correctedSyl.all { engine.isSyllable(it.key) }) continue
                 if (!exactlyConvertible(correctedSyl, dict, ::exactCached)) continue
                 val before = correctedResults.size
                 for (count in correctedSyl.size downTo 1) {
@@ -640,8 +794,42 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // Correction is the fallback tier: it goes after the full-length
                 // exact/fuzzy/prefix candidates, ahead of shorter partial matches,
                 // never ahead of a full exact match (v1.0.2-4.3).
-                val insertAt = result.indexOfFirst { it.syllables < syl.size }.takeIf { it >= 0 } ?: result.size
+                // v1.0.20: the tier is the longer of the typed input and the
+                // corrected phrase — when the segmenter cannot split the
+                // input ("zhonguo" reads as one incomplete syllable),
+                // syl.size is 1 and the old threshold (< 1) matched
+                // nothing, so the correction (中国, two syllables) fell to
+                // the very end of the list instead of ahead of the
+                // one-syllable partials. The comparison uses the word's
+                // character count, not Candidate.syllables: syllables is
+                // how many DP syllables the candidate consumed, which
+                // understates initials-path words (谢谢 consumed one DP
+                // syllable "xxie" but is a two-syllable word — comparing
+                // by syllables would put the "xixie" correction ahead of
+                // it). One Chinese character is one syllable, so the
+                // code-point count is the word's true syllable count.
+                val tier = maxOf(syl.size, correctedResults.maxOf { it.syllables })
+                val insertAt = result.indexOfFirst {
+                    it.text.codePointCount(0, it.text.length) < tier
+                }.takeIf { it >= 0 } ?: result.size
                 result.addAll(insertAt, correctedResults)
+            }
+        }
+        // v1.0.20 never empty: while typing, the candidate strip must never
+        // be blank — a mistype only lowers the rank, it never clears the
+        // strip. When nothing matched at all, show the raw letters
+        // themselves plus the best single characters for the first letter.
+        // (A partial that converts would already have populated the list
+        // above, so there is no separate partial step here.) Only with
+        // fuzzy on: with fuzzy off the user asked for strict matching
+        // (initialsOffWhenFuzzyOff must stay empty).
+        if (options.fuzzyEnabled && result.isEmpty() && syl.isNotEmpty()) {
+            result.add(Candidate(applyCase(engine.rawText(raw.toString())), syl.size))
+            val firstLetter = syl.first().key.firstOrNull()
+            if (firstLetter != null) {
+                for ((word, _) in engine.commonSingleChars(firstLetter).take(3)) {
+                    if (result.none { it.text == word }) result.add(Candidate(word, 1))
+                }
             }
         }
         correctionHintBacking = hint
@@ -661,6 +849,10 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val DOUBLE_SWAP_MAX_FREQ = 250_000
         private const val PREFIX_PENALTY = 2L
         private const val FUZZY_PREFIX_PENALTY = 16L
+        /** Per-syllable correction penalty (v1.0.20): below fuzzy /8, so a typo only lowers the rank. */
+        private const val CORRECTED_PENALTY = 16L
+        /** Minimum dictionary frequency for the v1.0.20 completion rescue (fan -> 方, 347176). */
+        private const val COMPLETION_RESCUE_MIN_FREQ = 300_000
         /** Top-10 window for the v1.0.3-4.1 fuzzy-exact floor (0-based index 9). */
         private const val FLOOR_TOP = 10
         /** Only a fuzzy exact match buried at or beyond this rank is rescued (2x the window). */
@@ -678,11 +870,17 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val FLOOR_MIN_SCORE = 100L
         /** Initials input (v1.0.8-8.1): fewest / most letters the whole input may have. */
         private const val INITIALS_MIN_LETTERS = 2
-        private const val INITIALS_MAX_LETTERS = 4
+        // v1.0.20: the mixed gate measures the raw typed letters, not the
+        // DP segmentation (see the gate comment) — 8 covers a 2-piece
+        // [initial][6-letter syllable] input, the longest realistic mix.
+        private const val INITIALS_MAX_RAW_LETTERS = 8
         /** Initials words below this raw word frequency never show (qqq tops out at 34170, zxw at 59525). */
         private const val INITIALS_MIN_FREQ = 100_000
         /** At most this many initials words join the candidate list. */
-        private const val INITIALS_LIMIT = 8
+        // v1.0.20: raised from 8 to 10 — 谢谢 (freq 500835) sits 9th for
+        // "xx", one slot below 学习 (502296), a 0.3% gap; the strip shows
+        // up to 40, so two more initials words cost nothing.
+        private const val INITIALS_LIMIT = 10
         /** Words per enumerated initials key (most keys have 1-4 words). */
         private const val INITIALS_PER_KEY = 4
         /**
