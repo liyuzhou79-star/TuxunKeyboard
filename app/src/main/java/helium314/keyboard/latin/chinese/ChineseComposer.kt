@@ -184,6 +184,10 @@ class ChineseComposer(val engine: ChineseEngine) {
             // an exact match of what was typed, so it counts at 1/2; a fuzzy
             // prefix completion counts at 1/16 (fuzzy and incomplete at once).
             val scored = HashMap<String, Scored>()
+            // v1.0.3-4.1: whole-syllable fuzzy exact matches (a word whose pinyin
+            // is a fuzzy variant of the typed syllables, e.g. "sa" fuzzy "sha" ->
+            // 沙), for the top-10 floor below. Only the full-length pass fills it.
+            val fuzzyExact = HashSet<String>()
             fun put(entry: ConversionDictionary.Entry, score: Long) {
                 if (entry.word in seen) return
                 val prev = scored[entry.word]
@@ -195,7 +199,12 @@ class ChineseComposer(val engine: ChineseEngine) {
             for (e in exactCached(baseKey).take(limit)) put(e, e.freq.toLong())
             val variants = fuzzyCached(base.map { it.key })
             for (variant in variants)
-                for (e in exactCached(variant).take(VARIANT_LIMIT)) put(e, e.freq.toLong() / FUZZY_PENALTY)
+                for (e in exactCached(variant).take(VARIANT_LIMIT)) {
+                    // A word that is already an exact match of what was typed is
+                    // not a fuzzy match, even if it also matches a variant.
+                    if (count == syl.size && e.word !in scored) fuzzyExact.add(e.word)
+                    put(e, e.freq.toLong() / FUZZY_PENALTY)
+                }
             if (count == syl.size) {
                 // user words whose pinyin starts with what was typed, still pinned first
                 userWords?.let { for ((i, e) in it.prefix(baseKey, FULL_LIMIT).withIndex()) put(e, Long.MAX_VALUE - i) }
@@ -208,7 +217,32 @@ class ChineseComposer(val engine: ChineseEngine) {
                             put(e, e.freq.toLong() / FUZZY_PREFIX_PENALTY)
                 }
             }
-            scored.values.sortedByDescending { it.score }.take(limit).forEach {
+            val taken = scored.values.sortedByDescending { it.score }.take(limit).toMutableList()
+            if (count == syl.size && taken.size > FLOOR_TOP) {
+                // v1.0.3-4.1 floor: a whole-syllable fuzzy exact match is guaranteed
+                // into the top 10 — but only when it is buried deep (natural rank
+                // 21+, past the second page of the candidate grid, effectively
+                // invisible). The most-buried one moves to 10th place, e.g. "sa"
+                // fuzzy "sha" -> 沙, rank ~32, buried under high-frequency prefix
+                // completions like 三/上/散. Matches sitting just outside the
+                // top 10 (ranks 11-20) are one swipe away and stay in frequency
+                // order: without this gate the floor would promote 屎 over 事
+                // for "si" (both fuzzy "shi", 屎 merely the rarest of the set),
+                // which would make a very common input worse. The top 9 entries
+                // never move, so exact matches and high-frequency completions
+                // keep their places and the strip's first 3 slots are untouched.
+                // Promoting every fuzzy exact match would displace exact matches
+                // (撒/洒) and, for "zha", push 找/照 out of the top 10 — hence
+                // one slot, not a block.
+                val buried = taken.withIndex()
+                    .filter { (i, s) -> i >= FLOOR_DEEP && s.entry.word in fuzzyExact }
+                    .minByOrNull { (_, s) -> s.score }
+                if (buried != null) {
+                    taken.removeAt(buried.index)
+                    taken.add(FLOOR_TOP - 1, buried.value)
+                }
+            }
+            taken.forEach {
                 result.add(Candidate(it.entry.word, count))
                 seen.add(it.entry.word)
             }
@@ -275,6 +309,10 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val VARIANT_PREFIX_LIMIT = 8
         private const val PREFIX_PENALTY = 2L
         private const val FUZZY_PREFIX_PENALTY = 16L
+        /** Top-10 window for the v1.0.3-4.1 fuzzy-exact floor (0-based index 9). */
+        private const val FLOOR_TOP = 10
+        /** Only a fuzzy exact match buried at or beyond this rank is rescued (2x the window). */
+        private const val FLOOR_DEEP = 2 * FLOOR_TOP
         private const val MAX_ROUNDS = 64
     }
 
