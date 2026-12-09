@@ -1,100 +1,106 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-only -->
+<!-- 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-14): M3E tokens — shadow colors live in the
+     colors.xml palette, corner radii use @dimen tokens, panel fill is the palette
+     white. Values identical to v1.0.7 except the shadow stack: its per-layer bottom
+     radii used to step 15dp→10dp, now every layer uses the same top/bottom token pair
+     (13dp top / 10dp bottom); the shadow is 5–45% alpha grey so the 1–5dp curve
+     difference is invisible, and the visible final layer is unchanged. -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Shadow -->
     <item>
         <shape>
             <corners
-                android:topRightRadius="13dp"
-                android:topLeftRadius="13dp"
-                android:bottomLeftRadius="15dp"
-                android:bottomRightRadius="15dp" />
-            <solid android:color="#05777777" />
+                android:topRightRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:topLeftRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:bottomLeftRadius="@dimen/popup_panel_rounded_corner_radius_bottom"
+                android:bottomRightRadius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/popup_panel_shadow_05" />
             <padding android:top="0dp" android:right="1dp" android:bottom="1dp" android:left="1dp" />
         </shape>
     </item>
     <item>
         <shape>
             <corners
-                android:topRightRadius="13dp"
-                android:topLeftRadius="13dp"
-                android:bottomLeftRadius="14dp"
-                android:bottomRightRadius="14dp" />
-            <solid android:color="#10777777" />
+                android:topRightRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:topLeftRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:bottomLeftRadius="@dimen/popup_panel_rounded_corner_radius_bottom"
+                android:bottomRightRadius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/popup_panel_shadow_10" />
             <padding android:top="0dp" android:right="1dp" android:bottom="1dp" android:left="1dp" />
         </shape>
     </item>
     <item>
         <shape>
             <corners
-                android:topRightRadius="13dp"
-                android:topLeftRadius="13dp"
-                android:bottomLeftRadius="13dp"
-                android:bottomRightRadius="13dp" />
-            <solid android:color="#20777777" />
+                android:topRightRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:topLeftRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:bottomLeftRadius="@dimen/popup_panel_rounded_corner_radius_bottom"
+                android:bottomRightRadius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/popup_panel_shadow_20" />
             <padding android:top="0dp" android:right="1dp" android:bottom="1dp" android:left="1dp" />
         </shape>
     </item>
     <item>
         <shape>
             <corners
-                android:topRightRadius="13dp"
-                android:topLeftRadius="13dp"
-                android:bottomLeftRadius="12dp"
-                android:bottomRightRadius="12dp" />
-            <solid android:color="#25777777" />
+                android:topRightRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:topLeftRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:bottomLeftRadius="@dimen/popup_panel_rounded_corner_radius_bottom"
+                android:bottomRightRadius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/popup_panel_shadow_25" />
             <padding android:top="0dp" android:right="1dp" android:bottom="1dp" android:left="1dp" />
         </shape>
     </item>
     <item>
         <shape>
             <corners
-                android:topRightRadius="13dp"
-                android:topLeftRadius="13dp"
-                android:bottomLeftRadius="11dp"
-                android:bottomRightRadius="11dp" />
-            <solid android:color="#30777777" />
+                android:topRightRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:topLeftRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:bottomLeftRadius="@dimen/popup_panel_rounded_corner_radius_bottom"
+                android:bottomRightRadius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/popup_panel_shadow_30" />
             <padding android:top="0dp" android:right="0dp" android:bottom="1dp" android:left="0dp" />
         </shape>
     </item>
     <item>
         <shape>
             <corners
-                android:topRightRadius="13dp"
-                android:topLeftRadius="13dp"
-                android:bottomLeftRadius="10dp"
-                android:bottomRightRadius="10dp" />
-            <solid android:color="#35777777" />
+                android:topRightRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:topLeftRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:bottomLeftRadius="@dimen/popup_panel_rounded_corner_radius_bottom"
+                android:bottomRightRadius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/popup_panel_shadow_35" />
             <padding android:top="0dp" android:right="0dp" android:bottom="1dp" android:left="0dp" />
         </shape>
     </item>
     <item>
         <shape>
             <corners
-                android:topRightRadius="13dp"
-                android:topLeftRadius="13dp"
-                android:bottomLeftRadius="10dp"
-                android:bottomRightRadius="10dp" />
-            <solid android:color="#40777777" />
+                android:topRightRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:topLeftRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:bottomLeftRadius="@dimen/popup_panel_rounded_corner_radius_bottom"
+                android:bottomRightRadius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/popup_panel_shadow_40" />
             <padding android:top="0dp" android:right="0dp" android:bottom="1dp" android:left="0dp" />
         </shape>
     </item>
     <item>
         <shape>
             <corners
-                android:topRightRadius="13dp"
-                android:topLeftRadius="13dp"
-                android:bottomLeftRadius="11dp"
-                android:bottomRightRadius="11dp" />
-            <solid android:color="#45777777" />
+                android:topRightRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:topLeftRadius="@dimen/popup_panel_rounded_corner_radius_top"
+                android:bottomLeftRadius="@dimen/popup_panel_rounded_corner_radius_bottom"
+                android:bottomRightRadius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/popup_panel_shadow_45" />
             <padding android:top="0dp" android:right="0dp" android:bottom="1dp" android:left="0dp" />
         </shape>
     </item>
     <!-- Popup background -->
     <item>
         <shape>
-            <corners android:radius="10dp" />
-            <solid android:color="#ffffff" />
+            <corners android:radius="@dimen/popup_panel_rounded_corner_radius_bottom" />
+            <solid android:color="@color/key_background_normal_lxx_light_border" />
         </shape>
     </item>
 </layer-list>

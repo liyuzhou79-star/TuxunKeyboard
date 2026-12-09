@@ -5,5 +5,5 @@
     <size
         android:width="1.5dp"
         android:height="38dp"/>
-    <corners android:radius="24dp" />
+    <corners android:radius="@dimen/pill_corner_radius" />
 </shape>

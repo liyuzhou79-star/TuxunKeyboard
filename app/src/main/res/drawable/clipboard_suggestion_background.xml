@@ -4,7 +4,7 @@
     SPDX-License-Identifier: Apache-2.0
 -->
 <ripple xmlns:android="http://schemas.android.com/apk/res/android"
-    android:color="#14000000">
+    android:color="@color/clipboard_suggestion_ripple_color">
     <item
         android:bottom="5dp"
         android:left="5dp"
@@ -12,9 +12,9 @@
         android:shape="rectangle"
         android:top="5dp">
         <shape>
-            <corners android:radius="32dp"/>
-            <stroke android:color="#1F000000" android:width="1dp"/>
-            <solid android:color="#FFFFFFFF"/>
+            <corners android:radius="@dimen/clipboard_suggestion_corner_radius"/>
+            <stroke android:color="@color/clipboard_suggestion_stroke_color" android:width="1dp"/>
+            <solid android:color="@android:color/white"/>
         </shape>
     </item>
 </ripple>

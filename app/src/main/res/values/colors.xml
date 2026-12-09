@@ -51,6 +51,29 @@
     <color name="key_bottom_bevel_lxx_base">#A9ABAD</color>
     <color name="emoji_tab_page_indicator_background_lxx_base_border">@android:color/white</color>
 
+    <!-- 鯨魚鍵盤 v1.0.8 (DESIGN.md v1.0.8-14): M3E palette for the keyboard body.
+         Values moved here from hardcoded hex in drawables/layouts; every value is
+         identical to v1.0.7, only the place changed (palette, not UI code). The View
+         keyboard theme (KeyboardTheme.*) does not extend a Material theme, so
+         ?attr/colorSurface* tokens do not resolve here; @color palette refs are the
+         token form this codebase already uses for the keyboard body (cf. v1.0.1 K01). -->
+    <color name="key_preview_background">#F6F8FA</color>
+    <color name="popup_panel_shadow_05">#05777777</color>
+    <color name="popup_panel_shadow_10">#10777777</color>
+    <color name="popup_panel_shadow_20">#20777777</color>
+    <color name="popup_panel_shadow_25">#25777777</color>
+    <color name="popup_panel_shadow_30">#30777777</color>
+    <color name="popup_panel_shadow_35">#35777777</color>
+    <color name="popup_panel_shadow_40">#40777777</color>
+    <color name="popup_panel_shadow_45">#45777777</color>
+    <color name="suggestion_strip_divider_line">#e0e5ea</color>
+    <color name="popup_keys_divider_color">#77FFFFFF</color>
+    <color name="suggestion_strip_divider_color">#26080B0B</color>
+    <color name="suggestion_strip_divider_holo_color">#33000000</color>
+    <color name="clipboard_suggestion_ripple_color">#14000000</color>
+    <color name="clipboard_suggestion_stroke_color">#1F000000</color>
+    <color name="background_gathering_indicator">#a00000</color>
+
     <!-- Color resources for setup wizard, tutorial and settings -->
     <color name="accent">@color/highlight_color_lxx_light</color>
     <color name="setup_background">#FFFAFAFA</color>
