@@ -121,6 +121,10 @@ public class LatinIME extends InputMethodService implements
     private SuggestionStripView mSuggestionStripView;
 
     private RichInputMethodManager mRichImm;
+    // v1.0.3 opt: whether the Chinese dictionary warm-up has been started.
+    // Set only when the warm-up actually runs, so an English-only user who
+    // later switches to pinyin still gets it (see maybePreloadChineseDictionary).
+    private boolean mChineseDictPreloadDone;
     final KeyboardSwitcher mKeyboardSwitcher;
     private final SubtypeState mSubtypeState = new SubtypeState((InputMethodSubtype subtype) -> { switchToSubtype(subtype); return Unit.INSTANCE; });
     private final StatsUtilsManager mStatsUtilsManager;
@@ -507,12 +511,12 @@ public class LatinIME extends InputMethodService implements
         // fork: load emoji data in the background, so the first emoji / sticker doesn't freeze the keyboard
         helium314.keyboard.keyboard.emoji.kitchen.EmojiKitchenStore.INSTANCE.preload(this);
         helium314.keyboard.keyboard.emoji.SignalEmojiImages.preload(this);
-        // v1.0.2 opt: warm the pinyin dictionary on a background thread, so the
-        // first keypress doesn't pay the 14 MB assets -> files extraction on the
-        // main thread (ChineseDictionaries.preload exists for exactly this and
-        // was never called; extraction only happens once per install/update, and
-        // a keypress that arrives first just waits on the same synchronized load).
-        helium314.keyboard.latin.chinese.ChineseDictionaries.INSTANCE.preload(this, helium314.keyboard.latin.chinese.ChineseDictionaries.PINYIN_SIMPLIFIED);
+        // v1.0.3 opt: the Chinese dictionary is warmed lazily, once the
+        // subtype is known (maybePreloadChineseDictionary, called from
+        // onCurrentInputMethodSubtypeChanged / onStartInputViewInternal).
+        // Warming it here would also warm it for English-only users, because
+        // the subtype is not guaranteed to be settled yet in onCreate (see the
+        // note on onCurrentInputMethodSubtypeChanged).
         // fork: the enabled languages are managed by Android
         SystemSubtypes.INSTANCE.onImeCreated(this);
     }
@@ -628,7 +632,10 @@ public class LatinIME extends InputMethodService implements
     @Override
     public void onDestroy() {
         // 鯨魚鍵盤 v1.0.1: stop a voice recording in flight, if any.
-        OfflineVoiceInput.INSTANCE.stopRecording();
+        // v1.0.3 opt: also marks the IME destroyed, so a model-preparation
+        // thread that is still running cannot start a fresh recording on the
+        // dead IME (see OfflineVoiceInput.onImeDestroyed).
+        OfflineVoiceInput.INSTANCE.onImeDestroyed();
         // v1.0.2 opt: release the voice engine (native ONNX session) and the
         // keypress SoundPool now that the IME is going away; both rebuild lazily
         // on next use (engine on next voice tap, SoundPool in init()), so this
@@ -741,6 +748,34 @@ public class LatinIME extends InputMethodService implements
         BackgroundGatheringCache.saveOrClear(this);
     }
 
+    // v1.0.3 opt: warm the Chinese dictionary for the current subtype, once.
+    // At onCreate time the subtype is not guaranteed to be settled yet (see
+    // the note on onCurrentInputMethodSubtypeChanged below), so v1.0.2 warmed
+    // the 14 MB pinyin dictionary for every user on first install — including
+    // users who only ever type English. The first onStartInputView and every
+    // subtype switch run after the subtype is known, so this is the earliest
+    // point that can tell pinyin apart from English. The warm-up itself still
+    // runs on a background thread (ChineseDictionaries.preload), and a pinyin
+    // keypress that arrives before it finishes just waits on the same
+    // synchronized load in ChineseDictionaries.get(), so the first pinyin key
+    // is no slower than before. Synchronized because subtype changes may
+    // arrive on a different thread than onStartInputView; a duplicate call
+    // would be harmless anyway (preload re-checks), this just avoids it.
+    private synchronized void maybePreloadChineseDictionary() {
+        if (mChineseDictPreloadDone) return;
+        final String spec = mRichImm.getCombiningRulesExtraValueOfCurrentSubtype();
+        final String dictName;
+        if (helium314.keyboard.latin.chinese.ChineseInputHandler.SPEC_PINYIN.equals(spec)) {
+            dictName = helium314.keyboard.latin.chinese.ChineseDictionaries.PINYIN_SIMPLIFIED;
+        } else if (helium314.keyboard.latin.chinese.ChineseInputHandler.SPEC_ZHUYIN.equals(spec)) {
+            dictName = helium314.keyboard.latin.chinese.ChineseDictionaries.ZHUYIN_TRADITIONAL;
+        } else {
+            return; // not a Chinese subtype: don't warm a dictionary nobody will use
+        }
+        mChineseDictPreloadDone = true;
+        helium314.keyboard.latin.chinese.ChineseDictionaries.INSTANCE.preload(this, dictName);
+    }
+
     @Override
     public void onCurrentInputMethodSubtypeChanged(InputMethodSubtype subtype) {
         // Note that the calling sequence of onCreate() and onCurrentInputMethodSubtypeChanged()
@@ -763,6 +798,7 @@ public class LatinIME extends InputMethodService implements
         mSubtypeState.onSubtypeChanged(oldSubtype, subtype);
         StatsUtils.onSubtypeChanged(oldSubtype, subtype);
         mRichImm.onSubtypeChanged(subtype);
+        maybePreloadChineseDictionary();
         mInputLogic.onSubtypeChanged(SubtypeLocaleUtils.getCombiningRulesExtraValue(subtype),
                 mSettings.getCurrent());
         loadKeyboard();
@@ -811,6 +847,7 @@ public class LatinIME extends InputMethodService implements
         // also wouldn't be consuming gesture data.
         mGestureConsumer = GestureConsumer.NULL_GESTURE_CONSUMER;
         mRichImm.refreshSubtypeCaches();
+        maybePreloadChineseDictionary();
 
         // If we are starting input in a different text field from before, we'll have to reload
         // settings, so currentSettingsValues can't be final.

@@ -56,6 +56,13 @@ object OfflineVoiceInput {
     private var engineInUse = false
     @Volatile
     private var releasePending = false
+    // v1.0.3 opt: true once LatinIME.onDestroy ran. A model-preparation
+    // thread started before that can otherwise post back afterwards and
+    // start a fresh recording on the dead IME — holding the microphone for
+    // up to a minute and caching an engine nobody releases. Set in
+    // onImeDestroyed, cleared on the next voice tap (which implies a live IME).
+    @Volatile
+    private var imeDestroyed = false
     private var imeRef: WeakReference<LatinIME>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -78,6 +85,19 @@ object OfflineVoiceInput {
     /** Stop a recording in flight, if any (e.g. the IME is being destroyed). */
     fun stopRecording() {
         stopRequested.set(true)
+    }
+
+    /**
+     * v1.0.3 opt: called from LatinIME.onDestroy instead of [stopRecording]
+     * alone. Besides stopping a recording in flight it records that the IME
+     * is gone, so the model-preparation thread (see [start]) cannot start a
+     * new recording afterwards. No-op today when no model is installed (the
+     * preparation returns "not ready" before any recording starts); it guards
+     * the path for when a model exists.
+     */
+    fun onImeDestroyed() {
+        imeDestroyed = true
+        stopRecording()
     }
 
     /**
@@ -121,6 +141,7 @@ object OfflineVoiceInput {
     }
 
     private fun start() {
+        imeDestroyed = false // a voice tap implies a live IME (see onImeDestroyed)
         val ime = imeRef?.get() ?: return
         if (!SherpaVoiceEngine.isModelInstalled(ime)) {
             state = State.PREPARING
@@ -132,6 +153,9 @@ object OfflineVoiceInput {
                 val ready = VoiceModelDownload.prepare(ime.applicationContext)
                 mainHandler.post {
                     state = State.IDLE
+                    // v1.0.3 opt: the IME was destroyed while preparing — do
+                    // not start a recording on it (see onImeDestroyed).
+                    if (imeDestroyed) return@post
                     if (!ready) {
                         // No model in assets either: offline voice is not
                         // available yet. Say so plainly, don't pretend.
@@ -161,6 +185,7 @@ object OfflineVoiceInput {
     }
 
     private fun startRecording(ime: LatinIME) {
+        if (imeDestroyed) return // the IME is gone; never start on it
         if (state == State.RECORDING) return
         state = State.RECORDING
         stopRequested.set(false)
