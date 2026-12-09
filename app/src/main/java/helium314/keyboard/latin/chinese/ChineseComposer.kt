@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package helium314.keyboard.latin.chinese
 
+import kotlin.math.ln
+
 /** Extra word source consulted before the system dictionary, e.g. the user dictionary. */
 interface UserWordSource {
     fun exact(key: String, limit: Int): List<ConversionDictionary.Entry>
@@ -251,6 +253,124 @@ class ChineseComposer(val engine: ChineseEngine) {
         correctionHintBacking = null
     }
 
+    /**
+     * Whether [corrected] is a tail edit of [typed] (v1.0.32): it differs
+     * only inside its last syllable — a substitution or transposition
+     * there ("woaichifam" -> "woaichifan", "woaizhonggio" ->
+     * "woaizhongguo") — or it drops the typed input's last letter. An
+     * insertion in the middle ("nihaoo" -> "niahaoo", "hello" ->
+     * "helalo") or a change to an earlier syllable ("nihaoo" ->
+     * "bihaoo") is a different word, not a mistyped tail. Both strings
+     * are apostrophe-stripped; the last syllable's span is measured on
+     * its raw spelling, not its dictionary key ("in" -> "yin").
+     */
+    private fun isTailEdit(typed: String, corrected: String, correctedSyl: List<Syllable>): Boolean {
+        if (correctedSyl.isEmpty()) return false
+        val lastStart = corrected.length - correctedSyl.last().raw.length
+        if (lastStart < 0) return false
+        if (corrected.length == typed.length - 1 && corrected == typed.dropLast(1)) return true
+        if (corrected.length != typed.length) return false
+        for (i in typed.indices) {
+            if (typed[i] != corrected[i] && i < lastStart) return false
+        }
+        return true
+    }
+
+    /**
+     * Assembles a phrase from a full syllable-key sequence [keys] (v1.0.32):
+     * splits the keys into consecutive dictionary words covering every
+     * syllable — e.g. [wo, ai, zhong, guo] -> 我爱 + 中国 = 我爱中国,
+     * a phrase no single dictionary word spells. Returns the phrase and
+     * its weakest component frequency, or null when no split qualifies.
+     *
+     * The split is chosen by fewest chunks first, then highest total log
+     * frequency: real multi-syllable words pin their characters down
+     * (意思, not 一四; 吃饭, not 吃翻), while single characters take
+     * their most frequent reading, which is often the wrong one — so
+     * fewest chunks is the disambiguator, and the tie-break only orders
+     * splits with the same shape. Each chunk takes its highest-frequency
+     * word; a chunk below [ASSEMBLY_MIN_FREQ] kills the split.
+     *
+     * Shape gate: at least two chunks, at most [maxSingles]
+     * single-syllable chunks (1 by default; 0 when the assembly is used
+     * as a convertibility proof for a correction — a trailing particle
+     * like 哦 must not prove a phrase).
+     * An all-singles split is just concatenation guessing ("woaizhonggu"
+     * mid-typing would read 我爱中谷; "he bei shui" cannot reach 喝杯水
+     * at all, since 和/被 are the top readings of he/bei — that input
+     * stays a documented miss). The caller also gates on the full key
+     * having no exact word at all: a real word for the key is already
+     * shown in the pass, and a composed guess must not displace it
+     * ("henjiumeijian": 很久每件 outranked the real word 很久没见).
+     */
+    private fun assemblePhrase(keys: List<String>, exact: (String) -> List<ConversionDictionary.Entry>, maxSingles: Int = 1): Pair<String, Long>? {
+        val n = keys.size
+        if (n < 2) return null
+        // best[i]: (chunks, total log freq) of the best split of keys[i..n), null = no cover.
+        val best = arrayOfNulls<Pair<Int, Double>>(n + 1)
+        val choice = IntArray(n + 1) { -1 }
+        best[n] = 0 to 0.0
+        for (i in n - 1 downTo 0) {
+            var bestHere: Pair<Int, Double>? = null
+            var bestJ = -1
+            for (j in i + 1..n) {
+                val suffix = best[j] ?: continue
+                val key = keys.subList(i, j).joinToString(" ")
+                val word = exact(key).firstOrNull() ?: continue
+                if (word.freq < ASSEMBLY_MIN_FREQ) continue
+                val cand = (suffix.first + 1) to (suffix.second + ln(word.freq.toDouble()))
+                if (bestHere == null || cand.first < bestHere.first ||
+                    (cand.first == bestHere.first && cand.second > bestHere.second)
+                ) {
+                    bestHere = cand
+                    bestJ = j
+                }
+            }
+            best[i] = bestHere
+            choice[i] = bestJ
+        }
+        if (best[0] == null) return null
+        val words = ArrayList<ConversionDictionary.Entry>()
+        val chunkLengths = ArrayList<Int>()
+        var i = 0
+        while (i < n) {
+            val j = choice[i]
+            if (j <= i) return null // unreachable: best[0] non-null implies a chain
+            val key = keys.subList(i, j).joinToString(" ")
+            val word = exact(key).firstOrNull() ?: return null
+            words.add(word)
+            chunkLengths.add(j - i)
+            i = j
+        }
+        if (words.size < 2) return null
+        if (chunkLengths.count { it == 1 } > maxSingles) return null
+        return words.joinToString("") { it.word } to words.minOf { it.freq }.toLong()
+    }
+
+    /**
+     * Assembles [keys] (the segmenter's split); if that fails, tries the
+     * alternative full-syllable splits of [raw] (v1.0.32). The segmenter
+     * picks one split and a phrase can hide behind another
+     * ("wananshuijiao": the segmenter reads wa+nan, but wan+an+shui+jiao
+     * is 晚安睡觉). Alternatives are a fallback only: when the primary
+     * split assembles, it stands — an alternative like [xi, huan, a] for
+     * "xihuna" would otherwise add 喜欢啊 noise above the exact reading
+     * 西湖那. Fewest pieces first, at most 8 splits.
+     */
+    private fun assembleWithFallback(keys: List<String>, raw: String, exact: (String) -> List<ConversionDictionary.Entry>): Pair<String, Long>? {
+        assemblePhrase(keys, exact)?.let { return it }
+        val alternatives = engine.mixedSegmentations(raw)
+            .filter { segs -> segs.all { !it.isInitial } }
+            .sortedBy { it.size }
+            .take(8)
+        for (segs in alternatives) {
+            val altKeys = segs.map { engine.dictKey(it.key) }
+            if (altKeys == keys) continue
+            assemblePhrase(altKeys, exact)?.let { return it }
+        }
+        return null
+    }
+
     private fun computeCandidates(): List<Candidate> {
         val syl = syllables
         if (syl.isEmpty()) {
@@ -281,6 +401,11 @@ class ChineseComposer(val engine: ChineseEngine) {
         // reused by exactlyConvertible's continuation check below (see there).
         var fullPrefix: List<ConversionDictionary.Entry>? = null
         val seen = HashSet<String>()
+        // v1.0.32: words the main loop assembled (not dictionary words) —
+        // the correction tier inserts ahead of them, like ahead of shorter
+        // partials: a correction comes from the fixed input, an assembly
+        // from the raw typo'd one ("xihuna": 喜欢 beats 西湖那).
+        val assembledWords = HashSet<String>()
         val result = ArrayList<Candidate>()
         val lastIncomplete = !syl.last().complete
         for (count in syl.size downTo 1) {
@@ -484,6 +609,38 @@ class ChineseComposer(val engine: ChineseEngine) {
                                         put(e, e.freq.toLong() / CORRECTED_PENALTY)
                             }
                         }
+                    }
+                }
+                // v1.0.32 phrase assembly: the typed syllables may spell
+                // a phrase that is not one dictionary word ("woaizhongguo"
+                // -> 我爱中国 = 我爱 + 中国). Only when the dictionary has
+                // no word at all for the full key: a real word for the key
+                // is already shown in this pass, and a composed guess must
+                // not displace it ("henjiumeijian": the assembly 很久每件
+                // outranked the real word 很久没见, freq 1445 — a ghost
+                // floor of 10k was the wrong gate, the word itself is the
+                // reading). And not when the input minus its last letter
+                // is already an exact word: a trailing extra letter
+                // ("nihaoo" -> "nihao" = 你好, "zhongguoo" -> 中国) is a
+                // deletion typo, not a phrase ending in 哦 — the shorter
+                // reading wins and no phrase is assembled here (the
+                // correction tier still handles the typo itself). The
+                // phrase is scored at the correction penalty (weakest
+                // component /16): it is a composed guess, not a dictionary
+                // word, so it must not outrank a typo correction. It still
+                // joins this full-length pass, ahead of the shorter
+                // leading-prefix words. A still-typing tail may assemble a
+                // wrong-but-real phrase for one keystroke ("woaichifa" ->
+                // 我爱吃法); the next letter corrects it, and no hint ever
+                // fires here.
+                val minusLastSyl = engine.segment(raw.toString().dropLast(1))
+                val minusLastIsWord = minusLastSyl.isNotEmpty() && minusLastSyl.all { it.complete } &&
+                    exactCached(minusLastSyl.joinToString(" ") { it.key }).any { it.freq >= ASSEMBLY_MIN_FREQ }
+                if (!minusLastIsWord && exactCached(baseKey).isEmpty()) {
+                    val assembled = assembleWithFallback(base.map { it.key }, raw.toString(), ::exactCached)
+                    if (assembled != null) {
+                        assembledWords.add(assembled.first)
+                        put(ConversionDictionary.Entry(assembled.first, assembled.second.toInt()), assembled.second / CORRECTED_PENALTY)
                     }
                 }
                 // v1.0.20 mixed segmentation (replaces the v1.0.8-8.1
@@ -695,7 +852,22 @@ class ChineseComposer(val engine: ChineseEngine) {
         // 我爱中国) converts fine through shorter exact matches and must not be
         // "corrected". Correct input is untouched for the same reason.
         var hint: String? = null
-        if (options.correction != CorrectionStrength.OFF && !exactlyConvertible(syl, dict, ::exactCached, fullPrefix)) {
+        // v1.0.32: a one-letter unfinished tail ("zaijiam", "xiexienim")
+        // may be a typo'd whole syllable (m -> n), not the start of the
+        // next one — the prefix continuation ("zai jia m" -> 在家吗)
+        // cannot tell the two apart, so the correction tier arbitrates.
+        // The gate is narrow on purpose: the tail must have no fuzzy
+        // reading under the current options (a fuzzy tail — "nir" r->l
+        // = 你来, "sih"/"dah" h->f — is a hint, not a mistake) and
+        // swapping it for a same-row neighbour must still spell full
+        // pinyin ("zaijiam" m->n = "zaijian"). A merely-typing input
+        // whose tier then adds nothing stays hint-free ("shijiew",
+        // "xiexien", "nihaoh", "woaih") via the pending-promotion rule.
+        val lastSyl = syl.last()
+        val tailTypo = lastSyl.key.length == 1 && !lastSyl.complete &&
+            engine.fuzzyPrefixVariants(lastSyl.key, options).isEmpty() &&
+            engine.hasTailSubstitution(raw.toString(), options.correction == CorrectionStrength.STRONG)
+        if (options.correction != CorrectionStrength.OFF && (!exactlyConvertible(syl, dict, ::exactCached, fullPrefix) || tailTypo)) {
             val correctedResults = ArrayList<Candidate>()
             fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int) {
                 for (e in entries) if (seen.add(e.word)) correctedResults.add(Candidate(e.word, count))
@@ -742,6 +914,7 @@ class ChineseComposer(val engine: ChineseEngine) {
             // "woaizhonggup" hint-free.
             var pendingHint: String? = null
             var pendingWord: String? = null
+            var firstValidCorrection = true
             for ((corrected, _) in ranked) {
                 val correctedSyl = engine.segment(corrected)
                 if (correctedSyl.isEmpty()) continue
@@ -755,12 +928,63 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // ("woaiz" -> "woaix", trailing "z" is no syllable at all)
                 // is still rejected, because "z" is not a syllable.
                 if (!correctedSyl.all { engine.isSyllable(it.key) }) continue
-                if (!exactlyConvertible(correctedSyl, dict, ::exactCached)) continue
+                // v1.0.32: a correction is also convertible when it is a
+                // tail edit of the typed input AND its syllables assemble
+                // into a phrase of multi-syllable words ("woaichifam" ->
+                // "woaichifan" -> 我爱吃饭): the plain check demands a
+                // dictionary continuation for a last syllable that is a
+                // strict prefix ("fan" of "fang"), and no continuation
+                // exists for a phrase that is not a dictionary word at
+                // all. Both halves are needed: the assembly alone admits
+                // word salad ("nihaoo" -> "niahaoo" -> 你啊好哦), and the
+                // tail edit alone admits junk substitutions ("nihaoo" ->
+                // "bihaoo" -> 必好) — either one fires hints for inputs
+                // that must stay hint-free ("nihaoo") or converts plain
+                // English ("hello" -> "helalo" -> 赫拉). Single words never
+                // need this path — they pass the plain check already.
+                val correctedKeys = correctedSyl.map { it.key }
+                val tailEdit = isTailEdit(engine.rawText(raw.toString()), engine.rawText(corrected), correctedSyl)
+                if (!exactlyConvertible(correctedSyl, dict, ::exactCached) &&
+                    !(tailEdit && assemblePhrase(correctedKeys, ::exactCached, maxSingles = 0) != null)) continue
+                // v1.0.32: only the first correction that passes the
+                // validity checks may assemble a phrase — the tier's
+                // contract is "the best correction wins", and an assembled
+                // phrase from a worse-ranked correction ("shijiew" ->
+                // "shijiee" -> 世界额) would confirm a pending promotion
+                // for a merely-typing input.
+                val allowAssembly = firstValidCorrection
+                firstValidCorrection = false
                 val before = correctedResults.size
                 for (count in correctedSyl.size downTo 1) {
                     val key = correctedSyl.subList(0, count).joinToString(" ") { it.key }
                     userWords?.let { addCorrected(it.exact(key, VARIANT_LIMIT), count) }
                     addCorrected(exactCached(key).take(VARIANT_LIMIT), count)
+                }
+                // v1.0.32: the corrected phrase may be a phrase, not a
+                // word ("woaizhonggup" -> "woaizhongguo" -> 我爱中国) —
+                // the counts above can add nothing for it, so assemble
+                // the corrected syllables the same way the main loop does
+                // and let it count as this correction's candidate (with
+                // the hint). Same gate as the main loop: no exact word for
+                // the corrected full key at all. And only when the typed
+                // input has a tail-typo shape — a one-letter incomplete
+                // tail ("woaizhonggup", "woaichifam") or a single
+                // unparseable syllable whose typo broke segmentation
+                // ("woaizhonggio"). A mid-typing input ("woaichifa", tail
+                // "fa") never assembles here: its first insertion
+                // correction ("woaichifang") would otherwise add 我爱吃房
+                // and fire a wrong hint while the user is still typing.
+                // Mid-typing phrases come from the main loop once the
+                // input is complete.
+                val typedTailTypoShape = !lastSyl.complete &&
+                    (lastSyl.key.length == 1 || syl.size == 1)
+                if (allowAssembly && typedTailTypoShape && correctedResults.size == before) {
+                    val fullKey = correctedSyl.joinToString(" ") { it.key }
+                    if (exactCached(fullKey).isEmpty()) {
+                        val assembled = assembleWithFallback(correctedSyl.map { it.key }, corrected, ::exactCached)
+                        if (assembled != null && seen.add(assembled.first))
+                            correctedResults.add(Candidate(assembled.first, correctedSyl.size))
+                    }
                 }
                 if (correctedResults.size > before) {
                     // one correction only: the best one that produced candidates —
@@ -777,7 +1001,19 @@ class ChineseComposer(val engine: ChineseEngine) {
                                 result.add(0, moved)
                             }
                             hint = pendingHint
-                            correctedResults.clear()
+                            // v1.0.32: a later correction may still add a word
+                            // for its FULL corrected key ("xiexienim" ->
+                            // "xiexienin" -> 谢谢您, "zaijiam" -> "zaijian" ->
+                            // 再见) — a genuine alternative reading of the
+                            // whole input, not a shorter-prefix distractor
+                            // ("shijiee" -> "shijier" -> 实际 is only
+                            // "shi ji", two of three syllables, and still
+                            // gives way). Keep the full-key words; the
+                            // partial ones are dropped as before.
+                            val kept = correctedResults.subList(before, correctedResults.size)
+                                .filter { it.syllables == correctedSyl.size }
+                            correctedResults.subList(before, correctedResults.size).clear()
+                            correctedResults.addAll(kept)
                         } else {
                             // cannot happen (the word was in the list when the
                             // promotion was recorded, and the list is untouched
@@ -821,8 +1057,12 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // it). One Chinese character is one syllable, so the
                 // code-point count is the word's true syllable count.
                 val tier = maxOf(syl.size, correctedResults.maxOf { it.syllables })
+                // v1.0.32: corrections insert ahead of shorter partials —
+                // and ahead of assembled phrases, which rank with
+                // corrections, not with exact matches ("xihuna": the
+                // correction 喜欢 lands ahead of the assembled 西湖那).
                 val insertAt = result.indexOfFirst {
-                    it.text.codePointCount(0, it.text.length) < tier
+                    it.text.codePointCount(0, it.text.length) < tier || it.text in assembledWords
                 }.takeIf { it >= 0 } ?: result.size
                 result.addAll(insertAt, correctedResults)
             }
@@ -865,6 +1105,10 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val CORRECTED_PENALTY = 16L
         /** Minimum dictionary frequency a per-syllable correction may have (v1.0.31): see the loop. */
         private const val CORRECTED_MIN_FREQ = 10_000
+        /** Minimum dictionary frequency a phrase-assembly component word may have (v1.0.32): same line
+         * as CORRECTED_MIN_FREQ, same rationale — the battery's legitimate components are all >= 100k,
+         * the observed ghosts sit in the 100s (中古 5137 is already below the line). */
+        private const val ASSEMBLY_MIN_FREQ = 10_000
         /** Minimum dictionary frequency for the v1.0.20 completion rescue (fan -> 方, 347176). */
         private const val COMPLETION_RESCUE_MIN_FREQ = 300_000
         /** Top-10 window for the v1.0.3-4.1 fuzzy-exact floor (0-based index 9). */

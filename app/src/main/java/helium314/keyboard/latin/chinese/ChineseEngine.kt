@@ -77,6 +77,12 @@ interface ChineseEngine {
      */
     fun correctSyllable(syllable: String, strength: CorrectionStrength): List<String> = emptyList()
 
+    /** Whether replacing the last letter of [raw] with a same-row QWERTY
+     * neighbour (rows above/below too when [strong]) still spells full
+     * pinyin (v1.0.32): the tail letter is a mistyped whole syllable,
+     * not an extra letter or the start of the next syllable. */
+    fun hasTailSubstitution(raw: String, strong: Boolean): Boolean = false
+
     /**
      * Most common single characters spelled by [letter] alone, most frequent
      * first, with the syllable each is read as — the tier-B list for a lone
@@ -138,6 +144,9 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
 
     override fun correctSyllable(syllable: String, strength: CorrectionStrength): List<String> =
         Companion.correctSyllable(syllable, strength)
+
+    override fun hasTailSubstitution(raw: String, strong: Boolean): Boolean =
+        Companion.tailSubstitutionSegments(raw, strong)
 
     override fun commonSingleChars(letter: Char): List<Pair<String, String>> =
         SINGLE_LETTER_COMMON[letter] ?: emptyList()
@@ -281,6 +290,19 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 }
             }
             return ok[chunk.length]
+        }
+
+        /**
+         * Length of the longest prefix of [chunk] fully covered by
+         * dictionary syllables (v1.0.32: the deletion gate's widened
+         * condition — a chunk that is one bad tail letter away from
+         * full pinyin still counts as a typo, not as Latin text).
+         */
+        fun longestSegmentablePrefix(chunk: String): Int {
+            for (len in chunk.length downTo 0) {
+                if (canSegmentFully(chunk.substring(0, len))) return len
+            }
+            return 0
         }
 
         /**
@@ -536,7 +558,17 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 accept(chunk.substring(0, i) + chunk[i + 1] + chunk[i] + chunk.substring(i + 2))
                 if (out.size >= 16) return out
             }
-            if (segmentPinyin(chunk).any { it.complete }) {
+            // v1.0.32: the gate is widened — a chunk whose tail garbage
+            // makes the whole chunk unparseable ("buhaoyisj": the tail
+            // "sj" is no syllable prefix, so segmentPinyin yields no
+            // complete syllable at all) still has a long fully
+            // segmentable prefix, and deleting the one bad tail letter
+            // is exactly the fix. The widening is bounded: the
+            // unsegmentable tail may be at most one letter, so "hello"
+            // (segmentable prefix "he", tail "llo") stays blocked and
+            // caps-lock HELLO still commits as-is. The old condition is
+            // kept (OR): every chunk it admitted is still admitted.
+            if (segmentPinyin(chunk).any { it.complete } || longestSegmentablePrefix(chunk) >= chunk.length - 1) {
                 for (i in chunk.indices) { // deletion
                     accept(chunk.removeRange(i, i + 1))
                     if (out.size >= 16) return out
@@ -557,6 +589,24 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 }
             }
             return out
+        }
+
+        /**
+         * Whether replacing the last letter of [raw] (apostrophes stripped)
+         * with a same-row QWERTY neighbour (rows above/below too when
+         * [strong]) still spells full pinyin (v1.0.32): the tail letter is
+         * a mistyped whole syllable ("zaijiam" m->n = "zaijian"), not an
+         * extra letter ("dah" -> "da") or the start of the next syllable.
+         */
+        fun tailSubstitutionSegments(raw: String, strong: Boolean): Boolean {
+            val clean = raw.replace("'", "")
+            if (clean.isEmpty()) return false
+            val tail = clean.last()
+            if (tail !in 'a'..'z') return false
+            for (nb in neighbors(tail, strong = strong)) {
+                if (canSegmentFully(clean.dropLast(1) + nb)) return true
+            }
+            return false
         }
 
         /**

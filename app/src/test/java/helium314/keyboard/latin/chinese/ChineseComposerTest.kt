@@ -975,19 +975,89 @@ class ChineseComposerTest {
         }
     }
 
-    @Test fun correctionWoaizhonggupAddsNothing() {
-        // v1.0.6-4.3: "woaizhonggup" does correct to woaizhongguo (p->o),
-        // but every word that correction would add is already shown
-        // (我爱 first), so no hint is produced and nothing is inserted.
-        // (A v1.0.20 rewrite claimed the per-syllable correction would
-        // surface 我爱中国 first — wrong: 我爱中国 is not in the main
-        // dictionary at all, and the corrected key keeps the trailing
-        // "p" ("wo ai zhong guo p"), so no exact match exists. Reverted
-        // to the original expectation, which the behaviour still meets.)
+    @Test fun correctionWoaizhonggupAssemblesPhrase() {
+        // v1.0.32: "woaizhonggup" corrects to woaizhongguo (p->o), and
+        // the corrected phrase assembles — 我爱中国 is not one dictionary
+        // word, but 我爱 + 中国 is — so the phrase lands first, with the
+        // hint. (The v1.0.6-4.3 test pinned the old behaviour — 我爱 first,
+        // no hint — because the correction tier only ever added leading
+        // prefixes; that expectation was rewritten when phrase assembly
+        // landed. The old comment's claim that the corrected key "keeps
+        // the trailing p" was wrong: the correction replaces p with o.)
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("woaizhonggup")
-        assertEquals("我爱", c.candidates.first().text)
+        assertEquals("我爱中国", c.candidates.first().text)
+        assertEquals("woaizhonggup → woaizhongguo", c.correctionHint)
+    }
+
+    @Test fun phraseAssemblyCorrectInputs() {
+        // v1.0.32: phrases that are not one dictionary word assemble
+        // from their component words and land first — Probe132 A-group,
+        // all #1 on the real dictionary (was 0/10 before assembly).
+        for ((input, phrase) in listOf(
+            "woaizhongguo" to "我爱中国", "woaichifan" to "我爱吃饭",
+            "womenquchifan" to "我们去吃饭", "jintianhenhao" to "今天很好",
+            "chifanma" to "吃饭吗", "nizaiganma" to "你在干嘛",
+            "wozaigongzuo" to "我在工作", "tianqizenmeyang" to "天气怎么样",
+            "wananshuijiao" to "晚安睡觉", "zaodianxiu" to "早点修"
+        )) {
+            val top = top10(input)
+            assertEquals(phrase, top.first(), "$input: $top")
+        }
+    }
+
+    @Test fun phraseAssemblyTailTypos() {
+        // v1.0.32: a tail typo on a phrase still reaches the whole
+        // phrase first, with the hint naming the corrected input.
+        for ((input, phrase, hint) in listOf(
+            Triple("woaichifam", "我爱吃饭", "woaichifam → woaichifan"),
+            Triple("mingtianjiam", "明天见", "mingtianjiam → mingtianjian"),
+            Triple("xiexienim", "谢谢您", "xiexienim → xiexieni"),
+            Triple("zaijiam", "再见", "zaijiam → zaijia")
+        )) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertEquals(phrase, c.candidates.first().text, "$input: ${c.candidates.take(5).map { it.text }}")
+            assertEquals(hint, c.correctionHint, input)
+        }
+        // "buhaoyisj" is the documented miss: "buhaoyisi" is a j->i
+        // substitution, and j->i is a diagonal neighbour, not in the
+        // neighbour map — no one-edit correction exists, so the input
+        // stays raw with no hint. (A diagonal-neighbour extension is a
+        // separate design, not a one-line fix.)
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("buhaoyisj")
+        assertTrue("不好意思" !in c.candidates.take(12).map { it.text })
         assertNull(c.correctionHint)
+    }
+
+    @Test fun phraseAssemblyMidTypingNoPhrase() {
+        // v1.0.32: a phrase must not appear while the input is still
+        // being typed — "woaizhonggu" is 我爱 + an unfinished tail, not
+        // 我爱中国 (the 中古 reading is below the floor and all-singles
+        // is barred), and "woaichifa" is 我爱吃法 for one keystroke, not
+        // 我爱吃饭. Neither fires a hint.
+        for (input in listOf("woaizhonggu", "woaichifa")) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertTrue("我爱中国" !in c.candidates.take(12).map { it.text }, input)
+            assertTrue("我爱吃饭" !in c.candidates.take(12).map { it.text }, input)
+            assertNull(c.correctionHint, input)
+        }
+    }
+
+    @Test fun phraseAssemblyExactWordBeatsAssembly() {
+        // v1.0.32: when the dictionary already has a word for the full
+        // key, that word wins and no phrase is assembled — the assembly
+        // 很久每件 used to outrank the real word 很久没见 (freq 1445).
+        // "kaihuile" is the same gate from the other side: 开会了 is a
+        // ghost-level exact entry (freq 12) and still lands first.
+        assertEquals("很久没见", top10("henjiumeijian").first())
+        assertEquals("开会了", top10("kaihuile").first())
+        // "hebeishui" is the documented miss: per-chunk top words only
+        // (和/被), so 喝杯水 needs character-level disambiguation the
+        // assembler does not do — the user picks 喝杯 #2, then types shui.
+        assertTrue("喝杯水" !in top10("hebeishui"))
     }
 
     @Test fun correctionStrongNihakToNihai() {
