@@ -72,6 +72,11 @@ fun layoutFilePicker(
 @Composable
 fun dictionaryFilePicker(
     mainLocale: Locale?,
+    // v1.0.4 opt: called after a dictionary file was actually installed
+    // (NewDictionaryDialog confirmed), so the calling screen can rescan
+    // the dictionary directories once instead of on every recomposition.
+    // Not called on cancel or on a failed import.
+    onDictChanged: (() -> Unit)? = null,
     // M3E (v1.0.2, S21): import failures are reported to this callback
     // (error string res) so the calling screen can show a Snackbar with a
     // retry action; when null, the error dialog below is used as before.
@@ -118,6 +123,7 @@ fun dictionaryFilePicker(
             cachedDictionaryFile,
             mainLocale,
             onError = onImportError,
+            onImported = onDictChanged,
         )
 
     return picker

@@ -72,10 +72,21 @@ fun DictionaryScreen(
     onClickBack: () -> Unit,
 ) {
     val ctx = LocalContext.current
-    val enabledLanguages = SubtypeSettings.getEnabledSubtypes(true).map { it.locale().language }
-    val cachedDictFolders = DictionaryInfoUtils.getCacheDirectories(ctx).map { it.name }
-    val comparer = compareBy<Locale>({ it.language !in enabledLanguages }, { it.toLanguageTag() !in cachedDictFolders }, { it.displayName })
-    val dictionaryLocales = listOf<Locale?>(null) + getDictionaryLocales(ctx).sortedWith(comparer)
+    // v1.0.4 opt: the directory scan below (cache dirs + assets list + a
+    // per-locale listFiles) used to run on every recomposition — typing in the
+    // search box, switching tabs or filters, any snackbar — even though the
+    // directories only change when a dictionary is imported or deleted. Cache
+    // the scan and recompute only when dictsVersion bumps (import confirmed
+    // via dictionaryFilePicker, or the per-locale dialog dismissed after a
+    // possible delete/import). Enabled subtypes cannot change while this
+    // screen is open, so the sort inputs are stable within one composition.
+    var dictsVersion by remember { mutableStateOf(0) }
+    val dictionaryLocales = remember(dictsVersion) {
+        val enabledLanguages = SubtypeSettings.getEnabledSubtypes(true).map { it.locale().language }
+        val cachedDictFolders = DictionaryInfoUtils.getCacheDirectories(ctx).map { it.name }
+        val comparer = compareBy<Locale>({ it.language !in enabledLanguages }, { it.toLanguageTag() !in cachedDictFolders }, { it.displayName })
+        listOf<Locale?>(null) + getDictionaryLocales(ctx).sortedWith(comparer)
+    }
     var selectedLocale: Locale? by remember { mutableStateOf(null) }
     var showAddDictDialog by remember { mutableStateOf(false) }
     var selectedTab by rememberSaveable { mutableStateOf(0) }
@@ -84,8 +95,13 @@ fun DictionaryScreen(
     // "user" when a user-imported dictionary file exists for it. The add-new
     // row (null locale) is always shown.
     var dictFilter by rememberSaveable { mutableStateOf(0) } // 0 all, 1 system, 2 user
-    val localeDicts = dictionaryLocales.associateWith { loc ->
-        loc?.let { getUserAndInternalDictionaries(ctx, it) }
+    // Same cache: one scan per locale, reused by the filter and every row
+    // (DictionaryLocaleRow used to rescan its own locale on every
+    // recomposition, including LazyColumn scrolls).
+    val localeDicts = remember(dictionaryLocales, dictsVersion) {
+        dictionaryLocales.associateWith { loc ->
+            loc?.let { getUserAndInternalDictionaries(ctx, it) }
+        }
     }
     fun filterLocales(locales: List<Locale?>) = when (dictFilter) {
         1 -> locales.filter { it == null || localeDicts[it]?.second == true }
@@ -105,6 +121,7 @@ fun DictionaryScreen(
     val dictPickerHolder = remember { mutableStateOf<ManagedActivityResultLauncher<Intent, ActivityResult>?>(null) }
     val dictPicker = dictionaryFilePicker(
         selectedLocale,
+        onDictChanged = { dictsVersion++ },
         onImportError = { errorRes ->
             scope.launch {
                 val result = snackbarHostState.showSnackbar(ctx.getString(errorRes), actionLabel = retryMsg)
@@ -133,6 +150,7 @@ fun DictionaryScreen(
             itemContent = { locale ->
                 DictionaryLocaleRow(
                     locale,
+                    localeDicts[locale],
                     onAddDict = { showAddDictDialog = true },
                     onSelect = { selectedLocale = it }
                 )
@@ -184,6 +202,7 @@ fun DictionaryScreen(
                             items(filterLocales(dictionaryLocales)) { locale ->
                                 DictionaryLocaleRow(
                                     locale,
+                                    localeDicts[locale],
                                     onAddDict = { showAddDictDialog = true },
                                     onSelect = { selectedLocale = it }
                                 )
@@ -216,7 +235,9 @@ fun DictionaryScreen(
     }
     if (selectedLocale != null) {
         DictionaryDialog(
-            onDismissRequest = { selectedLocale = null },
+            // A dictionary may have been deleted or imported inside the
+            // dialog; rescan once on dismiss (see dictsVersion above).
+            onDismissRequest = { selectedLocale = null; dictsVersion++ },
             locale = selectedLocale!!
         )
     }
@@ -225,10 +246,12 @@ fun DictionaryScreen(
 @Composable
 private fun DictionaryLocaleRow(
     locale: Locale?,
+    // Precomputed by the caller (see localeDicts): the row used to rescan
+    // its own locale directory on every recomposition.
+    dictInfo: Pair<List<File>, Boolean>?,
     onAddDict: () -> Unit,
     onSelect: (Locale) -> Unit,
 ) {
-    val ctx = LocalContext.current
     if (locale == null) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -250,7 +273,7 @@ private fun DictionaryLocaleRow(
                 .padding(vertical = 6.dp, horizontal = 16.dp)
                 .fillMaxWidth()
         ) {
-            val (dicts, hasInternal) = getUserAndInternalDictionaries(ctx, locale)
+            val (dicts, hasInternal) = dictInfo ?: (emptyList<File>() to false)
             val types = dicts.mapTo(mutableListOf()) { it.name.substringBefore("_${DictionaryInfoUtils.USER_DICTIONARY_SUFFIX}") }
             if (hasInternal && !types.contains(Dictionary.TYPE_MAIN))
                 types.add(0, stringResource(R.string.internal_dictionary_summary))
