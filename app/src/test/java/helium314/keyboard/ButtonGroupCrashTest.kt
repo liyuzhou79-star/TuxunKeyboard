@@ -61,7 +61,14 @@ import kotlin.test.assertTrue
  * the real thing is reflection; `MultiContentMeasurePolicy.measure`
  * itself is public (it is a `MeasureScope` member, so it is called
  * inside `FakeMeasureScope().run {}` — the scope is the receiver,
- * never an argument). Fake `Measurable`s carry the real widths (4 capsules
+ * never an argument). One Kotlin gotcha, verified locally with
+ * kotlinc 2.4.0 before this round: `policy.measure(...)` with the
+ * policy as an explicit dispatch receiver does NOT resolve
+ * ("Unresolved reference 'measure'" / "receiver type mismatch") —
+ * the policy must be the implicit receiver via
+ * `with(policy) { measure(...) }`, exactly how Compose's own
+ * `MultiContentMeasurePolicyImpl` calls it. Do not "simplify" the
+ * `with(...)` away; CI run 48336785070 proved it breaks the build. Fake `Measurable`s carry the real widths (4 capsules
  * x 268 px = 1072 px, overflow indicator 48 px) and a fake `MeasureScope`
  * at density 1; `ButtonGroupDefaults.HorizontalArrangement` (spacedBy
  * 12.dp) and `ExpandedRatio` are the real defaults, so the arithmetic
@@ -99,7 +106,9 @@ class ButtonGroupCrashTest {
         val (items, overflow) = styleGroupMeasurables()
         val error = assertFailsWith<IllegalArgumentException> {
             FakeMeasureScope().run {
-                realButtonGroupMeasurePolicy().measure(listOf(items, overflow), crashConstraints)
+                with(realButtonGroupMeasurePolicy()) {
+                    measure(listOf(items, overflow), crashConstraints)
+                }
             }
         }
         val message = error.message ?: ""
@@ -115,7 +124,9 @@ class ButtonGroupCrashTest {
         assertEquals(0, safe.minWidth)
         val (items, overflow) = styleGroupMeasurables()
         val result = FakeMeasureScope().run {
-            realButtonGroupMeasurePolicy().measure(listOf(items, overflow), safe)
+            with(realButtonGroupMeasurePolicy()) {
+                measure(listOf(items, overflow), safe)
+            }
         }
         assertEquals(888, result.width)
     }
@@ -127,10 +138,12 @@ class ButtonGroupCrashTest {
         // never runs at all. All 4 capsules are laid out: 1072 + 12 x 3 = 1108 px.
         val (items, overflow) = styleGroupMeasurables()
         val result = FakeMeasureScope().run {
-            realButtonGroupMeasurePolicy().measure(
-                listOf(items, overflow),
-                Constraints(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = 0, maxHeight = 100),
-            )
+            with(realButtonGroupMeasurePolicy()) {
+                measure(
+                    listOf(items, overflow),
+                    Constraints(minWidth = 0, maxWidth = Constraints.Infinity, minHeight = 0, maxHeight = 100),
+                )
+            }
         }
         assertEquals(1108, result.width)
     }
