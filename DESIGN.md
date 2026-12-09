@@ -2318,3 +2318,43 @@
 - 打磨按类：A 组拼装类（机制见 v1.0.32-1）；B 组 3 条旧 MISS 里 2 条同属拼装类（xiangchishenme→想吃什么 [xiang chi][shen me]、kaihuile→开会了——key "kai hui le" 的 exact 只有 12，照样挡拼装、自己 #1；kaihuila→开会啦 [kai hui][la]，key 不同）。
 - 已知限度（不修）：hebeishui→喝杯水（逐块只取顶词：he 顶读是和、bei 顶读是被，拼不出喝杯水；须字级消歧／语言模型，超出本版机制；用户现成路径是选喝杯 #2 再打 shui）；buhaoyisj→不好意思（j→i 是斜邻键，不在邻键表里，无一编辑纠正；斜邻键放进邻键表是全局行为改动，须另立设计）；woele→我饿了仍 #2（我饿 3280 在 10k 线下，不拼；已在前 10）；zhg→中国（等他拍板，shg 出手工撞明令）。
 - 效率：拼装 DP 每键 O(n²) 查表、全走 exactCache；稳态仍 1–3ms／键，G 组逐键永不空（Probe132-v2：woaizhongguo 峰值 88ms、womenquchifan 64ms、tianqizenmeyang 70ms，均为首键 JIT／GC 噪声，与基线 112ms 同量级）。
+
+## 鲸鱼键盘 v1.0.33 设计卡（打字：斜邻键纠正）
+
+### v1.0.33-0. 总览／测量基线
+
+- 任务来源：用户 2026-12-10 02:22 亲令：语音降级，重点转打字体验／准确率／拼音识别／模糊拼音／书写 UI 和质量／识别效率和准确度；「100」持续模式。v1.0.32 已知限度 buhaoyisj→不好意思仍 MISS，本版修它；hebeishui→喝杯水不动（须字级消歧／语言模型，后续设计议题）；zhg→中国不动（等他拍板）；语音、回弹、?123、朋友圈一律不碰；书写 UI 三项等他放行一句話——若中途放行了也不併進本版，滾進 v1.0.34。
+- 基线（远端 main d236cb0c＝v1.0.32，kotlinc 2.5.0＋真词典 harness，全部实测，不凭空写排名）：核心单测 119 项全过；Probe110c／Probe131／Probe132 基线输出与 v1.0.32 的 v2 输出逐字一致（除毫秒噪声，0 处差异）。
+- 测量基线（Probe133，新探针，基线实测）：
+  - A 组斜邻打错 15 条全部 MISS：buhaoyisj／woainj／tianqj／zijj／lijj／yisj／xihkan／zhongvuo／xituan／henbao／mingtixn／mingtiaj／ganhei／dianbua／kafti。基线已有三处错提示（不是本版目标，但修完要看它们变没变对）：zhongvuo 提示 zhongvuo → zhongcuo（重挫 #1）、mingtixn 提示 mingtixn → mingtixun（插入 u）、dianbua 提示 dianbua → dianba（删 u 得点吧 #1）。
+  - B 组红线干净：qqq／zxw／shg 皆 dictWords=[]（只剩原串回显＋单字）；fan→方 #9、zhun→准 #1、nhao→你好 #1、nihap→你好 #1；shijiee→世界 #1＋提示 shijiee → shijie、实际不在列；shijiew／woaizhongguo／shijie 仍无提示；woaizhonggup→我爱中国 #1＋提示。
+- 定罪（buhaoyisj 一例，类不是一例一补丁）：整串 "buhaoyisj" 尾巴 "sj" 不是任何音节前缀，删字（删 j 得 buhaoyis、删 s 得 buhaoyij）与换位都到不了 buhaoyisi；唯一能到的是一编辑替换 j→i，而 j→i 是斜邻键（i 在 j 斜上方），不在邻键表里——correctChunk、correctSyllable、tailSubstitutionSegments 三条纠正路全用同一张邻键表，所以三条路全够不着它。斜邻键放进邻键表是全局行为改动，须另立设计卡（v1.0.32-2 已立此案）。
+
+### v1.0.33-1. 机制：斜邻键定义＋进邻键表（唯一生产码改动）
+
+- 定义：三行 QWERTY 当字符串，top "qwertyuiop"（0–9）、home "asdfghjkl"（0–8）、bottom "zxcvbnm"（0–6）。键 (r, i) 的斜邻＝相邻行、下标 ±1 的键：(r±1, i-1)、(r±1, i+1)，存在的才算。完整表（26 键，全列出来，改表时逐键核）：
+  - q:{s}、w:{a,d}、e:{s,f}、r:{d,g}、t:{f,h}、y:{g,j}、u:{h,k}、i:{j,l}、o:{k}、p:{l}
+  - a:{w,x}、s:{q,e,z,c}、d:{w,r,x,v}、f:{e,t,c,b}、g:{r,y,v,n}、h:{t,u,b,m}、j:{y,i,n}、k:{u,o,m}、l:{i,p}
+  - z:{s}、x:{a,d}、c:{s,f}、v:{d,g}、b:{f,h}、n:{g,j}、m:{h,j}
+  - 校核例：j 的斜邻是 y／i／n（i 在 j 斜上方，buhaoyisj 的案子）；k 的斜邻是 u／o／m（xihkan 的案子）；v 的斜邻是 d／g（zhongvuo 的案子）。
+- 落点：唯一改动点是 PinyinEngine.neighbors()（ChineseEngine.kt，约 481 行），在同行邻键、STRONG 直邻之后追加斜邻，顺序是［同行左、同行右、直邻上／下（STRONG 才有）、斜邻上左、上右、下左、下右］。correctChunk／correctSyllable／tailSubstitutionSegments 三处调用点一字不动——三条路共用这张表，一次改动同时打通（整串替换生出 buhaoyisi、尾巴门 j→i 使 buhaoyisi 整切、逐音节纠正同步受益）。
+- 档位决定（本卡最要紧的一句，老实写出张力）：斜邻进**两档**（STANDARD 默认档也进），直邻仍只留在 STRONG（v1.0.20 的决定，本版不翻案）。几何上斜邻比直邻远，按 v1.0.20 的逻辑本应更严——本版进两档的理由只有一条：默认档必须修好 buhaoyisj 这一类已报的真 miss，没有别的路。张力用验收量，不是用嘴说：红线探针（qqq／zxw／shg 零词典词、五例＋短语十例不许掉、Probe131／110c 与基线逐字一致）就是量尺；若红线破了，收回斜邻（revert）、buhaoyisj 回到已知限度，不硬撑。
+- 不动的：cap 16、CORRECTED_MIN_FREQ 10_000、CORRECTED_PENALTY 16、FUZZY_PENALTY／PREFIX_PENALTY／FLOOR_* 全不动；accept() 仍要求整串可切（斜邻替换生出的串须是真拼音才算纠正）；删除门、换位无门（v1.0.31／v1.0.32 已定）不动；拼装机制不动。
+- 扇出与效率：STANDARD 每位置 2 → 至多 6（同行 2＋斜邻至多 4），STRONG 4 → 至多 8；neighbors() 仍是 O(1) 查表（行串下标算），不新增词典查询；D 组效率探针重跑（逐键永不空＋ms／键，首键 JIT 噪声除外）。
+- 验收：
+  - [ ] A 组斜邻打错 15 条全部进前 10；主目标 buhaoyisj→不好意思 #1＋提示 buhaoyisj → buhaoyisi；对头词（我爱奴／天去／自居／李菊／一宿／中多／西元／吸软／很闹／明提恩／明提啊）一律排在目标词后面——对头反超就算 fail，不算「差不多」。
+  - [ ] 基线三处错提示变对：zhongvuo 提示 zhongvuo → zhongguo（中国 #1、重挫在后）、mingtixn 提示 mingtixn → mingtian（明天 #1）、dianbua 提示 dianbua → dianhua（电话 #1、点吧在后）。若提示仍是旧错串，说明纠正层没把斜邻纠正排到首位，同样算 fail。
+  - [ ] 红线：qqq／zxw／shg 仍 dictWords=[]；fan→方 #9、zhun→准 #1、nhao→你好 #1、nihap→你好 #1 不动；shijiee→世界 #1＋提示、实际不在列；shijiew／woaizhongguo／shijie 仍无提示；woaizhonggup→我爱中国 #1＋提示。
+  - [ ] 回归：Probe131 全表、Probe132 全表、Probe110c 与基线逐字一致（除 A 组目标变化与毫秒噪声）；核心单测 119＋新题全过。
+  - [ ] 新单测（ChineseComposerTest.kt，进仓库）：buhaoyisj→不好意思 #1＋提示（钉死，与 v1.0.32 的 woaizhonggup 钉同口径）；xihkan→喜欢、zhongvuo→中国、ganhei→干杯 三例排名钉。
+
+### v1.0.33-2. 探针 Probe133（本地 harness，不进仓库）
+
+- Probe133.kt：A 组斜邻打错 15 条（buhaoyisj／woainj／tianqj／zijj／lijj／yisj／xihkan／zhongvuo／xituan／henbao／mingtixn／mingtiaj／ganhei／dianbua／kafti，各带目标词与对头词）、B 组红线（qqq／zxw／shg、fan／zhun／nhao／nihap、shijiee 钉、hint-free 三条、woaizhonggup 钉）。进仓库的只有 ChineseEngine.kt／ChineseComposerTest.kt（ChineseComposer.kt 本版不动——三条路共用 neighbors()，不用改调用点）。
+
+### v1.0.33-3. 本版不做的
+
+- hebeishui→喝杯水（逐块只取顶词，须字级消歧／语言模型；后續設計議題）。
+- zhg→中国（等他拍板，shg 出手工撞明令）。
+- 语音；回弹／?123／朋友圈；书写 UI 三项（等他放行，若中途放行了也不併進本版，滾進 v1.0.34）。
+- 直邻进 STANDARD（v1.0.20 的决定不翻案）；不新设纠正档位、不改任何频度门与惩罚系数。
