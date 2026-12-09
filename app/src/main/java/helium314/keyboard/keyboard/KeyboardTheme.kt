@@ -49,7 +49,7 @@ private constructor(val themeId: Int, @JvmField val mStyleId: Int) {
         const val STYLE_HOLO = "Holo"
         const val STYLE_ROUNDED = "Rounded"
         // 鯨魚鍵盤 v1.0.1 (DESIGN.md v1.0.1-2.4): Gboard-style flat keys, no borders,
-        // small shapes.small corner, default style. Rounded / Material stay selectable.
+        // small shapes.extraSmall corner, default style. Rounded / Material stay selectable.
         const val STYLE_FLAT = "Flat"
 
         // new themes that are just colors
