@@ -55,6 +55,39 @@
             android:gravity="center_horizontal"
             android:hapticFeedbackEnabled="false"
             android:soundEffectsEnabled="false" />
+        <!-- 鯨魚鍵盤 v1.0.20-3: 語音錄音列（長在輸入法窗口裡，鍵盤保持彈著）；
+             平時 gone，錄音時取代候選條／工具列顯示，佔同一個位置。 -->
+        <LinearLayout
+            android:id="@+id/voice_recording_row"
+            android:orientation="horizontal"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:visibility="gone"
+            android:hapticFeedbackEnabled="false"
+            android:soundEffectsEnabled="false">
+            <ImageView
+                android:id="@+id/voice_recording_icon"
+                android:layout_width="24dp"
+                android:layout_height="24dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/voice" />
+            <TextView
+                android:id="@+id/voice_recording_status"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                style="?attr/suggestionWordStyle"
+                android:text="@string/voice_listening" />
+            <View
+                android:id="@+id/voice_recording_level"
+                android:layout_width="0dp"
+                android:layout_height="4dp"
+                android:layout_weight="1"
+                android:layout_marginStart="12dp"
+                android:layout_marginEnd="12dp" />
+        </LinearLayout>
         <LinearLayout
             android:id="@+id/pinned_keys"
             android:orientation="horizontal"

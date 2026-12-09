@@ -308,6 +308,9 @@
     <string name="voice_preparing">正在准备离线语音…</string>
     <string name="voice_listening">正在听，说完再点一下麦克风结束</string>
     <string name="voice_recognizing">正在识别…</string>
+    <!-- 鯨魚鍵盤 v1.0.20-3: 語音錄音列（長在輸入法窗口裡）的狀態文字 -->
+    <string name="voice_recording_status">正在录音 %1$s · 点麦克风停止</string>
+    <string name="voice_pending_text">已识别“%1$s”，回到输入框后自动填入</string>
     <string name="voice_no_permission">请允许麦克风权限，才能用语音输入</string>
     <string name="voice_not_heard">没听清，再试一次</string>
     <string name="voice_recognition_failed">语音识别失败，再试一次</string>

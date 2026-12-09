@@ -83,6 +83,10 @@ object OfflineVoiceInput {
     private var imeDestroyed = false
     private var imeRef: WeakReference<LatinIME>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    // 鯨魚鍵盤 v1.0.20-3: 在 IME 退下期間識別出的文字——不丟，LatinIME 下次 onStartInput
+    // 時自動提交進輸入框（見 consumePendingText）。
+    @Volatile
+    private var pendingText: String? = null
 
     /** Called from LatinIME when the voice key is pressed. Toggles recording. */
     fun onVoiceKeyPressed(latinIME: LatinIME) {
@@ -116,6 +120,24 @@ object OfflineVoiceInput {
     fun onImeDestroyed() {
         imeDestroyed = true
         stopRecording()
+    }
+
+    /**
+     * 鯨魚鍵盤 v1.0.20-3: the IME (re)appeared — refresh the reference and clear the
+     * destroyed flag, so a permission result that arrives after the IME hid and
+     * came back can still start a recording on the live instance.
+     * Called from LatinIME.onStartInputInternal on every input start.
+     */
+    fun onImeAlive(latinIME: LatinIME) {
+        imeRef = WeakReference(latinIME)
+        imeDestroyed = false
+    }
+
+    /** Text recognized while the IME was hidden; LatinIME commits it on the next input start. */
+    fun consumePendingText(): String? {
+        val text = pendingText
+        pendingText = null
+        return text
     }
 
     /**
@@ -222,7 +244,12 @@ object OfflineVoiceInput {
     }
 
     private fun startRecording(ime: LatinIME) {
-        if (imeDestroyed) return // the IME is gone; never start on it
+        if (imeDestroyed) {
+            // 鯨魚鍵盤 v1.0.20-3: 不再靜默 return——明示用戶再點一次麥克風
+            // （下一按會清掉 imeDestroyed 並正常起錄）。
+            toast(ime, R.string.voice_recognition_failed)
+            return
+        }
         if (state == State.RECORDING) return
         val descriptor = VoiceModels.getUsable(ime.applicationContext)
         if (descriptor == null) {
@@ -232,6 +259,8 @@ object OfflineVoiceInput {
         state = State.RECORDING
         stopRequested.set(false)
         toast(ime, R.string.voice_listening)
+        // 鯨魚鍵盤 v1.0.20-3: 錄音列長在輸入法窗口裡（SuggestionStripView），鍵盤保持彈著。
+        ime.showVoiceRecording()
         thread(name = "voice-recording") {
             runRecording(ime.applicationContext, descriptor)
         }
@@ -284,27 +313,8 @@ object OfflineVoiceInput {
         descriptor: VoiceModels.Descriptor,
         audioRecord: AudioRecord,
     ) {
-        val ime = imeRef?.get()
-        val engine = try {
-            if (offlineEngine == null || offlineModelId != descriptor.id) {
-                offlineEngine?.release()
-                offlineEngine = ParaformerVoiceEngine.create(appContext, VoiceModels.dir(appContext, descriptor))
-                offlineModelId = descriptor.id
-            }
-            offlineEngine
-        } catch (t: Throwable) {
-            // v1.0.9 crash fix: engine creation can fail with an Error
-            // (see ParaformerVoiceEngine.create) — log the state (which
-            // model, whether a previous engine was cached).
-            Log.e(TAG, "offline engine create failed (model=${descriptor.id}, hadCached=${offlineEngine != null})", t)
-            null
-        }
-        if (engine == null) {
-            audioRecord.release()
-            finishWithError(R.string.voice_recognition_failed)
-            return
-        }
-        engineInUse = true
+        // 鯨魚鍵盤 v1.0.20-3: 先錄音、後建引擎——以前先建 82MB 引擎（冷啟動數秒）才
+        // startRecording，開頭的話根本沒錄進去。離線解碼只需要整段錄音，不需要引擎在場。
         val chunks = ArrayList<FloatArray>()
         var totalSamples = 0
         var lastSpeechTime = System.currentTimeMillis()
@@ -321,10 +331,15 @@ object OfflineVoiceInput {
                 totalSamples += read
                 var sumSq = 0.0
                 for (s in samples) sumSq += s * s
-                if (sqrt(sumSq / read) > SPEECH_RMS_THRESHOLD) {
+                val rms = sqrt(sumSq / read).toFloat()
+                if (rms > SPEECH_RMS_THRESHOLD) {
                     lastSpeechTime = System.currentTimeMillis()
                 }
                 val now = System.currentTimeMillis()
+                // 鯨魚鍵盤 v1.0.20-3: 錄音列的秒數／音量條（長在輸入法窗口裡）。
+                // 每次取最新的 IME 引用，免得錄音中途 IME 重建後還去碰舊實例。
+                val seconds = ((now - startTime) / 1000).toInt()
+                mainHandler.post { imeRef?.get()?.updateVoiceRecording(seconds, rms) }
                 if (now - startTime > MAX_RECORD_MS) break
                 if (now - lastSpeechTime > SILENCE_TIMEOUT_MS) break
             }
@@ -346,7 +361,6 @@ object OfflineVoiceInput {
             audioRecord.release()
         }
         if (totalSamples == 0) {
-            engineInUse = false
             finishWithNoResult()
             return
         }
@@ -359,8 +373,30 @@ object OfflineVoiceInput {
         }
         mainHandler.post {
             state = State.RECOGNIZING
-            ime?.let { toast(it, R.string.voice_recognizing) }
+            imeRef?.get()?.let {
+                toast(it, R.string.voice_recognizing)
+                it.showVoiceRecognizing()
+            }
         }
+        val engine = try {
+            if (offlineEngine == null || offlineModelId != descriptor.id) {
+                offlineEngine?.release()
+                offlineEngine = ParaformerVoiceEngine.create(appContext, VoiceModels.dir(appContext, descriptor))
+                offlineModelId = descriptor.id
+            }
+            offlineEngine
+        } catch (t: Throwable) {
+            // v1.0.9 crash fix: engine creation can fail with an Error
+            // (see ParaformerVoiceEngine.create) — log the state (which
+            // model, whether a previous engine was cached).
+            Log.e(TAG, "offline engine create failed (model=${descriptor.id}, hadCached=${offlineEngine != null})", t)
+            null
+        }
+        if (engine == null) {
+            finishWithError(R.string.voice_recognition_failed)
+            return
+        }
+        engineInUse = true
         val text = try {
             engine.recognize(allSamples)
         } catch (t: Throwable) {
@@ -418,6 +454,12 @@ object OfflineVoiceInput {
                 if (read < 0) break
                 if (read == 0) continue
                 val samples = FloatArray(read) { shorts[it] / 32768f }
+                var sumSq = 0.0
+                for (s in samples) sumSq += s * s
+                val rms = sqrt(sumSq / read).toFloat()
+                // 鯨魚鍵盤 v1.0.20-3: 錄音列的秒數／音量條（長在輸入法窗口裡）。
+                val seconds = ((System.currentTimeMillis() - startTime) / 1000).toInt()
+                mainHandler.post { imeRef?.get()?.updateVoiceRecording(seconds, rms) }
                 val partial = try {
                     engine.decode(stream, samples)
                 } catch (t: Throwable) {
@@ -463,6 +505,7 @@ object OfflineVoiceInput {
         mainHandler.post {
             state = State.IDLE
             releaseEngineIfPending()
+            imeRef?.get()?.hideVoiceRecording()
             imeRef?.get()?.let { toast(it, R.string.voice_not_heard) }
             Haptics.error()
         }
@@ -472,13 +515,29 @@ object OfflineVoiceInput {
         mainHandler.post {
             state = State.IDLE
             releaseEngineIfPending()
-            val ic = imeRef?.get()?.currentInputConnection
+            val ime = imeRef?.get()
+            ime?.hideVoiceRecording()
+            val ic = ime?.currentInputConnection
             if (text.isNotEmpty()) {
-                ic?.commitText(text, 1)
-                Haptics.success()
+                if (ic != null) {
+                    ic.commitText(text, 1)
+                    Haptics.success()
+                } else {
+                    // 鯨魚鍵盤 v1.0.20-3: IME 退下去了，文字不丟——存起來，LatinIME 下次
+                    // onStartInput 時自動提交；同時 Toast 明示，不靜默吞。
+                    pendingText = text
+                    ime?.let {
+                        Toast.makeText(
+                            it.applicationContext,
+                            it.getString(R.string.voice_pending_text, text),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    Haptics.success()
+                }
             } else {
                 ic?.finishComposingText()
-                imeRef?.get()?.let { toast(it, R.string.voice_not_heard) }
+                ime?.let { toast(it, R.string.voice_not_heard) }
                 Haptics.error()
             }
         }
@@ -488,6 +547,7 @@ object OfflineVoiceInput {
         mainHandler.post {
             state = State.IDLE
             releaseEngineIfPending()
+            imeRef?.get()?.hideVoiceRecording()
             imeRef?.get()?.let { toast(it, messageRes) }
             Haptics.error()
         }

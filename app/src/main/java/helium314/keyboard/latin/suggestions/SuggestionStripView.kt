@@ -24,6 +24,7 @@ import android.view.View.OnLongClickListener
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityEvent
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
@@ -120,6 +121,12 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     private val pinnedKeys: ViewGroup = findViewById(R.id.pinned_keys)
     private val suggestionsStrip: ViewGroup = findViewById(R.id.suggestions_strip)
     private val toolbarExpandKey = findViewById<ImageButton>(R.id.suggestions_strip_toolbar_key)
+    // 鯨魚鍵盤 v1.0.20-3: 語音錄音列（長在輸入法窗口裡，鍵盤保持彈著）。
+    private val voiceRecordingRow: View = findViewById(R.id.voice_recording_row)
+    private val voiceRecordingStatus: TextView = findViewById(R.id.voice_recording_status)
+    private val voiceRecordingLevel: View = findViewById(R.id.voice_recording_level)
+    private var voiceRecordingVisible = false
+    private var lastVoiceSecond = -1
     private val incognitoIcon = KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.INCOGNITO.name, context)
     private val toolbarArrowIcon = KeyboardIconsSet.instance.getNewDrawable(KeyboardIconsSet.NAME_TOOLBAR_KEY, context)
     private val defaultToolbarBackground: Drawable = toolbarExpandKey.background
@@ -149,6 +156,17 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         enabledToolKeyBackground.colors = intArrayOf(color, Color.TRANSPARENT)
         enabledToolKeyBackground.gradientType = GradientDrawable.RADIAL_GRADIENT
         enabledToolKeyBackground.gradientRadius = resources.getDimensionPixelSize(R.dimen.config_suggestions_strip_height) / 2.1f
+
+        // 鯨魚鍵盤 v1.0.20-3: 語音錄音列——麥克風圖示＋狀態文字＋音量條；平時藏著，錄音時才出現。
+        voiceRecordingRow.isVisible = false
+        voiceRecordingLevel.pivotX = 0f // level grows from the left
+        voiceRecordingLevel.scaleX = 0f
+        voiceRecordingLevel.setBackgroundColor(colors.get(ColorType.TOOL_BAR_KEY))
+        voiceRecordingStatus.setTextColor(colors.get(ColorType.KEY_TEXT))
+        findViewById<ImageView>(R.id.voice_recording_icon)?.let {
+            it.setImageDrawable(KeyboardIconsSet.instance.getNewDrawable(ToolbarKey.VOICE.name, context))
+            colors.setColor(it, ColorType.TOOL_BAR_KEY)
+        }
 
         val mToolbarMode = if (isGone) ToolbarMode.HIDDEN else Settings.getValues().mToolbarMode
         if (mToolbarMode == ToolbarMode.TOOLBAR_KEYS) {
@@ -229,6 +247,8 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
     }
 
     fun setToolbarVisibility(toolbarVisible: Boolean) {
+        // 鯨魚鍵盤 v1.0.20-3: 錄音列顯示時不搶顯示狀態，免得 setSuggestions 把錄音列頂掉。
+        if (voiceRecordingVisible) return
         pinnedKeys.isVisible = !toolbarVisible
         suggestionsStrip.isVisible = !toolbarVisible
         toolbarContainer.isVisible = toolbarVisible
@@ -544,6 +564,51 @@ class SuggestionStripView(context: Context, attrs: AttributeSet?, defStyle: Int)
         val show = Settings.getValues().mShowsVoiceInputKey
         toolbar.findViewWithTag<View>(ToolbarKey.VOICE)?.isVisible = show
         pinnedKeys.findViewWithTag<View>(ToolbarKey.VOICE)?.isVisible = show
+    }
+
+    /** 鯨魚鍵盤 v1.0.20-3: 顯示語音錄音列（錄音中），取代候選條／工具列顯示。 */
+    fun showVoiceRecording() {
+        if (voiceRecordingVisible) return
+        voiceRecordingVisible = true
+        lastVoiceSecond = -1
+        suggestionsStrip.isVisible = false
+        toolbarContainer.isVisible = false
+        pinnedKeys.isVisible = false
+        voiceRecordingRow.alpha = 0f
+        voiceRecordingRow.isVisible = true
+        voiceRecordingRow.animate().alpha(1f).setDuration(150).start()
+        updateVoiceRecording(0, 0f)
+    }
+
+    /** 鯨魚鍵盤 v1.0.20-3: 錄音中的秒數／音量更新（約每 100ms 一次；秒數變了才改文字）。 */
+    fun updateVoiceRecording(seconds: Int, level: Float) {
+        if (!voiceRecordingVisible) return
+        voiceRecordingLevel.scaleX = level.coerceIn(0f, 1f)
+        if (seconds != lastVoiceSecond) {
+            lastVoiceSecond = seconds
+            voiceRecordingStatus.text = context.getString(
+                R.string.voice_recording_status, "%d:%02d".format(seconds / 60, seconds % 60)
+            )
+        }
+    }
+
+    /** 鯨魚鍵盤 v1.0.20-3: 錄音結束、識別中。 */
+    fun showVoiceRecognizing() {
+        if (!voiceRecordingVisible) return
+        voiceRecordingStatus.text = context.getString(R.string.voice_recognizing)
+        voiceRecordingLevel.scaleX = 1f
+    }
+
+    /** 鯨魚鍵盤 v1.0.20-3: 藏起錄音列，恢復候選條／工具列。 */
+    fun hideVoiceRecording() {
+        if (!voiceRecordingVisible) return
+        voiceRecordingVisible = false
+        voiceRecordingRow.isVisible = false
+        when (Settings.getValues().mToolbarMode) {
+            ToolbarMode.TOOLBAR_KEYS -> setToolbarVisibility(true)
+            ToolbarMode.EXPANDABLE -> setToolbarVisibility(suggestedWords.isEmpty())
+            else -> setToolbarVisibility(false)
+        }
     }
 
     private fun updateKeys() {

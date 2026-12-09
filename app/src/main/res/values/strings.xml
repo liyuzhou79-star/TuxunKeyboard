@@ -413,6 +413,9 @@
     <string name="voice_preparing">Preparing offline voice…</string>
     <string name="voice_listening">Listening… tap the mic again to finish</string>
     <string name="voice_recognizing">Recognizing…</string>
+    <!-- 鯨魚鍵盤 v1.0.20-3: 語音錄音列（長在輸入法窗口裡）的狀態文字 -->
+    <string name="voice_recording_status">Recording %1$s · tap the mic to stop</string>
+    <string name="voice_pending_text">Recognized “%1$s” — it will be entered when you return to the text field</string>
     <string name="voice_no_permission">Allow microphone permission to use voice input</string>
     <string name="voice_not_heard">Didn\'t catch that, try again</string>
     <string name="voice_recognition_failed">Voice recognition failed, try again</string>

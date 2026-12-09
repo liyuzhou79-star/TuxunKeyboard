@@ -842,6 +842,15 @@ public class LatinIME extends InputMethodService implements
             // found a better subtype using hint locales and saved-per-app subtype, that we should switch to.
             mHandler.postSwitchLanguage(subtypeForLocales);
         }
+
+        // 鯨魚鍵盤 v1.0.20-3: IME 回來了——刷新語音模組的 IME 引用，並把上一段錄音在
+        // IME 退下期間識別出的文字補提交進輸入框（super.onStartInput 已跑過，IC 已綁定）。
+        OfflineVoiceInput.INSTANCE.onImeAlive(this);
+        final String pendingVoiceText = OfflineVoiceInput.INSTANCE.consumePendingText();
+        if (pendingVoiceText != null && !pendingVoiceText.isEmpty()) {
+            final android.view.inputmethod.InputConnection ic = getCurrentInputConnection();
+            if (ic != null) ic.commitText(pendingVoiceText, 1);
+        }
     }
 
     void onStartInputViewInternal(EditorInfo editorInfo, boolean restarting) {
@@ -1425,6 +1434,23 @@ public class LatinIME extends InputMethodService implements
 
     public boolean hasSuggestionStripView() {
         return null != mSuggestionStripView;
+    }
+
+    // 鯨魚鍵盤 v1.0.20-3: 語音錄音列（長在輸入法窗口裡的 SuggestionStripView 上，鍵盤保持彈著）。
+    public void showVoiceRecording() {
+        if (hasSuggestionStripView()) mSuggestionStripView.showVoiceRecording();
+    }
+
+    public void updateVoiceRecording(final int seconds, final float level) {
+        if (hasSuggestionStripView()) mSuggestionStripView.updateVoiceRecording(seconds, level);
+    }
+
+    public void showVoiceRecognizing() {
+        if (hasSuggestionStripView()) mSuggestionStripView.showVoiceRecognizing();
+    }
+
+    public void hideVoiceRecording() {
+        if (hasSuggestionStripView()) mSuggestionStripView.hideVoiceRecording();
     }
 
     private void setSuggestedWords(SuggestedWords suggestedWords) {

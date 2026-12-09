@@ -592,6 +592,9 @@
     <string name="voice_preparing">正在準備離線語音…</string>
     <string name="voice_listening">正在聽，說完再點一下麥克風結束</string>
     <string name="voice_recognizing">正在辨識…</string>
+    <!-- 鯨魚鍵盤 v1.0.20-3: 語音錄音列（長在輸入法窗口裡）的狀態文字 -->
+    <string name="voice_recording_status">正在錄音 %1$s · 點麥克風停止</string>
+    <string name="voice_pending_text">已識別「%1$s」，回到輸入框後自動填入</string>
     <string name="voice_no_permission">請允許麥克風權限，才能用語音輸入</string>
     <string name="voice_not_heard">沒聽清，再試一次</string>
     <string name="voice_recognition_failed">語音辨識失敗，再試一次</string>
