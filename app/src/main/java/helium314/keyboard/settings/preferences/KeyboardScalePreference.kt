@@ -62,7 +62,7 @@ fun KeyboardScalePreference(
         if (defaults.size == 1.shl(dimensions.size)) defaults
         else {
             Log.w("KeyboardScalePreference", "defaults size ${defaults.size} does not match dimensions ${dimensions.size}, expected ${1.shl(dimensions.size)} — falling back to 1f")
-            FloatArray(1.shl(dimensions.size)) { 1f }
+            Array(1.shl(dimensions.size)) { 1f }
         }
     }
     var showDialog by remember { mutableStateOf(false) }
