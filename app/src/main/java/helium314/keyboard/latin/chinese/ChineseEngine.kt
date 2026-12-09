@@ -480,10 +480,13 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
 
         /**
          * Corrected forms of raw pinyin [raw] (apostrophes kept), best first.
-         * Standard: one letter replaced by a same-row QWERTY neighbour.
-         * Strong: also transposition of adjacent letters and deletion of one letter,
-         * plus neighbours in the row above/below. A correction only counts if the
-         * whole result is valid pinyin.
+         * Standard: one letter replaced by a same-row QWERTY neighbour,
+         * transposition of adjacent letters, or deletion of one letter
+         * (v1.0.31: the two most common touch-keyboard typos moved out of
+         * the strong tier — at the default tier "niaho" never corrected
+         * at all, and "shijiee" corrected to the wrong word).
+         * Strong: also neighbours in the row above/below. A correction
+         * only counts if the whole result is valid pinyin.
          */
         fun correctRaw(raw: String, strength: CorrectionStrength): List<String> {
             if (strength == CorrectionStrength.OFF) return emptyList()
@@ -515,11 +518,25 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                     if (out.size >= 16) return out
                 }
             }
-            if (strength == CorrectionStrength.STRONG) {
-                for (i in 0 until chunk.length - 1) { // transposition
-                    accept(chunk.substring(0, i) + chunk[i + 1] + chunk[i] + chunk.substring(i + 2))
-                    if (out.size >= 16) return out
-                }
+            // v1.0.31: transposition and deletion run at both tiers (see
+            // correctRaw): the most common touch typos must correct at the
+            // default tier. Order unchanged (after substitutions, before
+            // insertions) so the cap still admits them before insertions
+            // fill the list. Deletion alone is gated on the chunk
+            // containing a complete syllable: an unparseable Latin string
+            // ("hello") would otherwise "correct" to pinyin ("helo",
+            // deleting a doubled letter) and hijack the raw commit
+            // (caps-lock HELLO must stay HELLO). Transposition needs no
+            // such gate — it preserves the letters, so a foreign word one
+            // swap from pinyin is far rarer, and no worse than the
+            // substitution/insertion paths that already run ungated
+            // ("xiexei" has no complete syllable as segmented, yet its
+            // transposition to "xiexie" is exactly the fix).
+            for (i in 0 until chunk.length - 1) { // transposition
+                accept(chunk.substring(0, i) + chunk[i + 1] + chunk[i] + chunk.substring(i + 2))
+                if (out.size >= 16) return out
+            }
+            if (segmentPinyin(chunk).any { it.complete }) {
                 for (i in chunk.indices) { // deletion
                     accept(chunk.removeRange(i, i + 1))
                     if (out.size >= 16) return out

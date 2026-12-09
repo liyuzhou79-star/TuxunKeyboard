@@ -469,7 +469,19 @@ class ChineseComposer(val engine: ChineseEngine) {
                                     if (j == i) engine.dictKey(alt) else s.key
                                 }.joinToString(" ")
                                 for (e in exactCached(key).take(VARIANT_LIMIT))
-                                    put(e, e.freq.toLong() / CORRECTED_PENALTY)
+                                    // v1.0.31: a per-syllable correction must
+                                    // be a real, reasonably common word.
+                                    // Without the floor a ghost (金伊娜,
+                                    // freq 153, via "ti" -> "yi") enters
+                                    // the count-3 pass and, being 3
+                                    // characters long, blocks the
+                                    // whole-input correction's 今天 from
+                                    // the top slot ("jintina"). The
+                                    // battery's legitimate targets are all
+                                    // >= 100k, so 10k sits 65x above the
+                                    // observed ghost and 10x below them.
+                                    if (e.freq >= CORRECTED_MIN_FREQ)
+                                        put(e, e.freq.toLong() / CORRECTED_PENALTY)
                             }
                         }
                     }
@@ -851,6 +863,8 @@ class ChineseComposer(val engine: ChineseEngine) {
         private const val FUZZY_PREFIX_PENALTY = 16L
         /** Per-syllable correction penalty (v1.0.20): below fuzzy /8, so a typo only lowers the rank. */
         private const val CORRECTED_PENALTY = 16L
+        /** Minimum dictionary frequency a per-syllable correction may have (v1.0.31): see the loop. */
+        private const val CORRECTED_MIN_FREQ = 10_000
         /** Minimum dictionary frequency for the v1.0.20 completion rescue (fan -> 方, 347176). */
         private const val COMPLETION_RESCUE_MIN_FREQ = 300_000
         /** Top-10 window for the v1.0.3-4.1 fuzzy-exact floor (0-based index 9). */
