@@ -2382,3 +2382,181 @@
   - [x] 回归（实测）：核心单测 123/123（119 基线＋4 新题：correctionDiagonalBuhaoyisj／Xihkan／Vuojia／Katei；另改写两题钉：correctionStrongNihakToNihai 的 STANDARD 段——斜邻 k→o 使你好 #1＋提示，论证是你好比你还更可能是 nihak 的本意，STRONG 段不动；phraseAssemblyTailTypos 删已失效的 buhaoyisj「无候选」块）。Probe131 全表 want 全 #1，只剩 2–5 名洗牌（斜邻纠正的新词，如 jintina 的金伊娜 #2——见上条撤回的底）。Probe132 全表：buhaoyisj MISS→#1、xingqiji 回 #1（星期一 #2）、woele #2→#1，其余 want 全 #1（zaochen 仍 #2，与基线同）。Probe110c 与基线逐字一致。
 - 后续设计议题（不做，留给下一版）：① 纠正层幽灵词底——多优胜者把低频整 key 词也带进榜（jintina→金伊娜 153 频 #2）；须按词的音节数／频度另定底，10k 一刀切会杀明天见。② zhongvuo 中国 #10 再往前提（纠正层插位）。③ hebeishui→喝杯水（逐块只取顶词，须字级消歧／语言模型）。④ 小写 hello→黑（须英文词表或别的信号）。
 
+
+## 鲸鱼键盘 v1.0.34 设计卡（打字：纠正层幽灵词底＋纠正块重排）
+
+### v1.0.34-0. 总览／测量基线
+
+- 任务来源：用户 2026-12-10 02:22 亲令（打字体验／准确率／拼音识别／模糊拼音）；
+  「100」持续模式。v1.0.33 已知遗留两项，本版一次修完、一次设计（两处改动必须
+  一起上，见 v1.0.34-1 末尾）：① jintina 第二名是幽灵词金伊娜（频度 153）；
+  ② zhongvuo→中国只到 #10。语音、zhg→中国、hebeishui、书写 UI 三项一律不碰；
+  不升版、不跑 CI——本卡是设计卡，生产码由实装工人按卡施工。
+- 基线（远端 main a376cb04＝v1.0.33，kotlinc 2.5.0＋真词典 harness，全部实测，
+  不凭空写排名）：核心单测 123 项全过；Probe110c／Probe131／Probe132／Probe133
+  基线输出与 v1.0.33 交付记录一致（除毫秒噪声）。诊断探针 Probe134diag／diag2／
+  diag3（本地 harness，不进仓库；诊断过程见 `hidden/v134-work/design/NOTES.md`）。
+- 定罪（两件事，数字见 NOTES.md §1–§2）：
+  1. **金伊娜走的是整詞糾正層（多優勝者），不是逐音節糾正**：`correctSyllable("ti")`
+     確實生得出 `yi`（t→y 同行鄰鍵），但逐音節循環的 `CORRECTED_MIN_FREQ = 10_000`
+    （v1.0.31）已經把它攔住（153 < 10_000）；進口是 `correctRaw` 的第二條糾正
+     `jinyina`（bestFreq＝153），`addCorrected` 沒有任何頻度門，
+     金伊娜以「第二條糾正的整 key 詞」進榜 #2，吉妮娜（87）同理 #3。
+     今天 #1 是第一條糾正（501272），位置是對的，問題只在 #2／#3。
+  2. **10k 底殺明天見，是因為它卡的是「詞頻」不是「糾正」**：明天見頻度 4525，
+     是第一條糾正 `mingtianjian` 的整 key 詞（也是唯一非零的糾正），
+     只走整詞糾正層這一條路（主循環裡 `ming tian jian` 從來不是 typed key 的前綴，
+     拼裝也拼不出它）。v1.0.33 試過的糾正層 10k 底是按詞頻一刀切（4525 < 10_000），
+     連同金伊娜一起殺掉。**「糾正出來的候選」和「正常詞」在管線裡的區分不在詞本身——
+     明天見、金伊娜都是糾正層加進來的詞典詞；區分在糾正本身可不可信**：
+     明天見的糾正最好讀法就是它自己（4525）；金伊娜的糾正最好讀法也只有它自己（153）。
+     更進一步：詞頻本身分不出幽靈和真詞——幽靈在 32–369，合法罕見讀法在 1–999
+     （田契 240、果荚 321、洗换 655、黯黑 999、感荷 160，全是可信糾正的第 2 個以後的詞），
+     兩邊重疊。能分的只有**糾正的 bestFreq**：幽靈糾正最好讀法 ≤350，
+     合法糾正最好讀法 ≥2950（必須守的最低是明天見 4525）。
+  3. **中國 #10 的成因是塊內排序，不是插位**：`zhongvuo` 整串切不開（syl.size==1），
+     主循環是空的，榜上全部 12 個詞都來自糾正層。第 1 條糾正 `zhongduo`
+     （bestFreq 500365，只比中國 500000 多 365，0.07%——v→d 和 v→g 都是 v 的斜鄰，
+     幾何等價，眾多 #1 是硬幣正反面，接受）貢獻了眾多＋8 個 `zhong` 單字部分詞；
+     第 2 條糾正 `zhongguo` 的中國排在這 8 個單字之後，成了 #10。
+     塊內現在是「糾正名次優先」，而糾正層插進主列表用的卻是反過來的規則
+     （糾正塊插在短於 tier 的主列表詞前面，即「長的優先」）——塊內外規則不一致，
+     就是 #10 的成因。
+
+### v1.0.34-1. 机制：纠正 bestFreq 底＋纠正块内重排（两处改动，一起上）
+
+- **改动一（v1.0.34-1）：纠正层底——按「纠正的 bestFreq」卡整 key 词**。
+  落点：`ChineseComposer.kt` 整詞糾正層 counts 循環裡的**詞典**查表處
+  （`addCorrected(exactCached(key).take(VARIANT_LIMIT), count)`），只卡
+  `count == correctedSyl.size`（整 key 詞）的那一次查表；用戶詞查表處、拼裝短語處一律不卡。
+  規則：一條糾正（ranked 裡的 `(corrected, bestFreq)`）只有在其
+  `bestFreq >= CORRECTION_TIER_MIN_FREQ` 時，才貢獻整 key 詞典詞；
+  不足時該次整 key 查表跳過（`continue`，循環繼續跑更小的 count）。
+  部分詞（count < size）永遠不卡。
+  常數：`CORRECTION_TIER_MIN_FREQ = 1_000`（companion object，
+  挨著 `CORRECTED_MIN_FREQ` 放，注釋寫清缺口）。
+  憑據：擋住的最高 bestFreq 是 350（yanhei→烟黑），放行的最低是 2950
+  （ranhei→染黑）、必須守的最低是 4525（mingtianjian→明天见）——
+  1000 在缺口正中（距上 2.9 倍、距下 3.0 倍、距明天見 4.5 倍）。
+  為什麼不殺明天見：4525 ≥ 1000（v1.0.33 的 10k 死在 4525 < 10_000）。
+  為什麼能擋金伊娜：153 < 1000，整 key 查表跳過。為什麼不殺田契／果荚／洗换／
+  黯黑／感荷：它們是可信糾正的第 2 個以後的詞（糾正 bestFreq 全 ≥1000），
+  底卡的是糾正、不是詞——同一 key 內的詞全跟著糾正一起放行。
+  為什麼部分詞不卡：待定提升的確認詞可以是部分詞（shijiee 的確認詞是
+  zhijiee 的部分詞直接 501807，它的整 key 根本沒詞，bestFreq=0）；
+  卡部分詞會讓 shijiee 的待定提升永遠確認不了，提示丟失。
+  用戶詞與拼裝短語豁免：用戶詞是用戶自己的詞；糾正層拼出的短語（我爱中国）
+  走拼裝分支、不走 addCorrected。
+  對 zhongvuo 的影響：三條糾正 bestFreq 500365／500000／4370 全 ≥1000，
+  一個詞都不掉；中國的排名由改動二解決。
+- **改动二（v1.0.34-2）：纠正块内重排——长的在前（stable sort）**。
+  落點：糾正層循環結束後、`insertAt` 計算之前，對 `correctedResults` 做一次
+  穩定排序：按 `Candidate.syllables` 降序（`sortByDescending`，穩定排序，
+  同字數保持現有順序＝糾正名次、同一 key 內頻度）。
+  循環內的確認／丟棄／待定邏輯一字不動；`insertAt`／`tier`／`promotedShort`
+  的計算都在排序之後讀同一個塊（max／首項判定與順序無關）。
+  效果（zhongvuo）：塊從 `[众多, 中, 种, 重, 终, 众, 钟, 忠, 仲, 中国, 种过, 中过, 中果, 重挫]`
+  變成 `[众多, 中国, 种过, 中过, 中果, 重挫, 中, 种, 重, 终, 众, 钟, 忠, 仲]`，
+  中國 #10 → **#2**。眾多仍 #1（bestFreq 硬幣，接受）。
+  為什麼是「長的在前」而不是「整 key 詞在前」：兩者在電池裡等價，
+  但「長的在前」與糾正層既有的插位規則是同一條原則（`insertAt`：糾正塊插在
+  短於 tier 的主列表詞前面），塊內外終於一致。
+  對其他輸入的影響（實測修正：本卡初稿寫「只有 zhongvuo」是錯的，
+  驗證 diff 抓出來的，見 NOTES.md §5）：重排的原理是「整 key 詞／長詞在前、
+  部分詞／短詞在後」，凡是塊裡同時含第一條糾正的 count-1 單字部分詞和
+  後幾條糾正的整 key 雙字詞的輸入都會動——不只 zhongvuo，
+  還有首字母路徑的 nhao／jtian／mtian／xhuan／wmen／nmen／tmen、
+  以及 tianqj／vuojia。實測擴散（全是 #4 以後的替補格，want 詞與提示一字不動）：
+  nhao #5 你→那好；jtian #5 級→祭坛；mtian #4–#5 魔／莫→密探／密談；
+  xhuan #3–#5 轉／專／賺→西環／洗換／虛幻；wmen #2–#5 我／握／窩／臥→
+  阿門／屋門／午門／無門；nmen #2–#5 你／尼／泥／逆→納悶／哪門／俺們／暗門；
+  tmen #5 他→圖們；tainqi #5 天→談起；vuojia #4–#5 過／國→多家／多加。
+  方向與 zhongvuo 一致（雙字替代讀法比單字替補更貼合輸入長度），
+  不是另一種 bug；縮窄它只能加「主列表為空才排」這種沒原則的特判，
+  不予採納。meiyuo 的部分詞全被主列表去重、shijiee／xiexienim／zaijiam
+  的塊裡只有整 key 詞（或確認後被濾掉），這三組確實不動。
+  **種過／中过／中果留在 #3–#5 的理由（寫死，不算遺留問題）**：它們是第 2 條
+  可信糾正（zhongguo，bestFreq 500000）的同一 key 讀法，與田契／果荚同類——
+  按本卡原則就該留著。清掉它們的兩條路都已否掉（見 NOTES.md §4）：
+  詞頻底 >3855 會把明天見（4525）逼到只剩 17% 裕量；
+  「後幾條糾正只取首詞」會把再建／在建／煤油這些真替代讀法一起殺掉。
+- **兩處必須一起上**：只上改動一，中國仍是 #10（塊內順序沒變）；
+  只上改動二，金伊娜仍是 #2（進榜沒被攔）。**兩件任務的評分改動不許各改各的，
+  實裝時兩處同一個版本、同一輪探針驗收。**
+- 不动的：主循環（精確／前綴／模糊）、逐音節糾正（含 `CORRECTED_MIN_FREQ = 10_000`
+  與 32 倍比率上限）、拼裝（`ASSEMBLY_MIN_FREQ = 10_000`）、混合切分、
+  FLOOR_*／INITIALS_*／CONFIRM_*、全部懲罰係數（FUZZY／PREFIX／CORRECTED 16）、
+  提示文案與待定提升規則。`ranked` 的 bestFreq 排名本身不動；
+  底只決定「加不加詞」，不決定「糾正排第幾」——提示仍由第一條加詞的糾正命名
+  （zhongvuo 提示仍是 `zhongvuo → zhongduo`）。
+- 實裝注意（坑）：
+  - `ranked` 現在是 `corrected to bestFreq`，循環處要把 bestFreq 解構出來用
+    （`for ((corrected, corrBestFreq) in ranked)`），不要重算一次（exactCache 已有）。
+  - 底只加在詞典查表那一行之前，用 `continue` 跳過該次查表，不要動用戶詞那一行；
+    `confirmCommon`／`confirms` 的判定讀的是加進來的詞——被底攔掉的整 key 詞
+    不能確認待定提升（這是設計本意：幽靈詞不該確認提升），部分詞確認不受影響。
+  - 排序必須是穩定的（`sortByDescending` 是穩定排序；不要換成不穩定的手寫快排），
+    且只排一次、放在 `if (correctedResults.isNotEmpty())` 塊的最前面。
+  - composer 裡「shijier's 實際」那句注釋已過時（實測 `exact("shi ji er") = []`，
+    確認詞是 zhijiee 的部分詞直接），實裝時順手更正注釋，不改行為。
+  - v1.0.33 卡片兩處勘誤一併更正（只改卡片文字）：「meiyuo 沒有 #2」實測是 #4
+    （沒過／每過在前）；「實際 500916 確認 shijiee」實測確認詞是直接。
+    詳見 NOTES.md §6。
+
+### v1.0.34-2. 验收标准（写死）＋必守清单＋新单测
+
+- 驗收（實裝工人按此跑，全部實測、不凭空写排名）：
+  - [ ] jintina：今天 #1＋提示 `jintina → jintian` 不變；**金伊娜、吉妮娜不出榜**
+    （不在前 12，最好完全不在候選裡）；top5 不再有幽靈詞。
+  - [ ] zhongvuo：中國 **#2**（眾多 #1，接受）；提示仍是 `zhongvuo → zhongduo`；
+    种过／中过／中果在 #3–#5（寫死，見 v1.0.34-1，不算 fail）。
+  - [ ] mingtianjiam：明天见 #1＋提示 `mingtianjiam → mingtianjian` 不變；
+    mingtianjian（正確輸入）明天见 #1、無提示。
+  - [ ] 必守清單（全部 #1，除註明外；提示欄一併核）：
+    明天見（mingtianjiam／mingtianjian）、星期幾 #1／星期一 #2（xingqiji）、
+    你好（nihao／nihap）、世界 #1＋提示（shijiee，實際不在列）、
+    喜歡（xihuan／xihuna／xituan）、天氣（tianqi／tainqi）、我爱中国 #1
+    （woaizhongguo／woaizhonggup＋提示）、再见 #1（zaijiam＋提示）、
+    谢谢您 #1（xiexienim＋提示）、不好意思 #1（buhaoyisj＋提示）、
+    咖啡 #1（katei）、干杯 #3（ganhei）、意思 #3（yisj）、國家 #1（vuojia）。
+  - [ ] 舊探針全綠：Probe110c 與基線逐字一致（50 條全是單音節有效輸入，
+    糾正層不跑，兩處改動碰不到它）；
+    Probe131 各組 want 全在預期名次（rank 一字不動，mtian 明天 #2 不動）；
+    top5 有 9 行預期變化，
+    全是 #3 以後的替補格（雙字替代讀法提到單字替補前面，見 v1.0.34-1
+    改動二「對其他輸入的影響」）：jintina 金伊娜／吉妮娜消失、
+    nhao #5 那好、jtian #5 祭坛、mtian #4–#5 密探／密談、xhuan #3–#5
+    西環／洗換／虛幻、wmen #2–#5 阿門／屋門／午門／無門、
+    nmen #2–#5 納悶／哪門／俺們／暗門、tmen #5 圖們、tainqi #5 談起；
+    除此 9 行外與基線逐字一致；
+    Probe132 各組 want 全 #1（zaochen 仍 #2，與基線同），只有 nhao #5 變那好；
+    Probe133 A 組 15 條全部進前 10（tianqj 田契 #4、vuojia 果荚 #3 必須還在——
+    它們是改動一「按糾正卡」的活證據；預期變化另有 3 行：vuojia #4–#5
+    多家／多加、zhongvuo 中國 #2、nhao #5 那好）、B 組紅線：qqq／zxw／shg 仍零候選、
+    fan→方 #9、zhun→准 #1、nhao→你好 #1、nihap→你好 #1、
+    shijiee→世界 #1＋提示、實際不在列、shijiew／woaizhongguo／shijie 仍無提示、
+    woaizhonggup→我爱中国 #1＋提示。
+  - [ ] 核心單測：123 項基線全過＋新增（見下）；CI 打包＋單測綠；包驗過（包名、
+    versionCode／versionName、測試鑰證書、圖標 sha 不變）。
+  - [ ] 效率：D 組逐鍵永不空＋ms／鍵與基線同量級（首鍵 JIT 噪聲除外）；
+    糾正層每鍵只多一次整數比較＋一次穩定排序（塊 ≤40），不新增詞典查詢。
+- 新单测（ChineseComposerTest.kt，進倉庫）：
+  - [ ] `correctionTierGhostFloorJintina`：jintina→今天 #1＋提示；
+    金伊娜、吉妮娜不在前 12（最好斷言完全不在候選裡）。
+  - [ ] `correctionTierBlockOrderZhongvuo`：zhongvuo→中國 #2、眾多 #1、
+    提示 `zhongvuo → zhongduo`；种过／中过在榜（#3–#5 寫死不斷言具體名次，
+    只斷言在前 10——名次是同一 key 內頻度排的結果，不是設計承諾）。
+  - [ ] `correctionTierFloorKeepsMingtianjian`：mingtianjiam→明天见 #1＋提示
+    （與 phraseAssemblyTailTypos 的現有斷言同口徑，釘死「底不殺首條糾正的整 key 詞」）。
+  - [ ] `correctionTierFloorKeepsRareReadings`：tianqj→田契在前 10、
+    vuojia→果荚在前 10（釘死「按糾正卡、不是按詞卡」）。
+- 本版不做的：hebeishui→喝杯水（逐塊只取頂詞，須字級消歧／語言模型）；
+  zhg→中国（等他拍板，shg 出手工撞明令）；語音；回彈／?123／朋友圈；
+  書寫 UI 三項（等他放行，若中途放行了也不併進本版，滾進 v1.0.35）；
+  小寫 hello→黑（須英文詞表）；直邻进 STANDARD（v1.0.20 的決定不翻案）。
+- 後續設計議題（不做，留給下一版）：① 眾多 vs 中國的 365 之差——
+  沒有幾何／頻度上的有原則分法，接受眾多 #1；若用戶點名要中國 #1，
+  再議（可能的方向：糾正可信度加權、用戶點選學習，都超出本版機制）。
+  ② 糾正層 hint 命名：提示仍由第一條加詞的糾正命名，與 #1 候選不一定是同一條糾正
+  （zhongvuo 提示 zhongduo、#1 是眾多，是一致的；將來若出現提示與 #1 衝突的輸入，
+  另立設計）。
