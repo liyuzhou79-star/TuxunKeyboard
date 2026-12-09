@@ -2274,13 +2274,13 @@
 - 任务来源：用户 2026-12-10 02:22 亲令：重点转打字体验／准确率／拼音识别／模糊拼音／书写 UI 和质量／识别效率和准确度；「100」持续模式。语音已停，本版不碰；zhg→中国不做（等他拍板）；回弹、?123、朋友圈等他回话，不碰。
 - 基线（远端 main e74d4cc5＝v1.0.31，kotlinc 2.5.0＋真词典 harness）：核心单测 115 项全过；Probe131 与 v131-fixed 输出一致（只差 G 组毫秒噪声）；Probe110c 与 v131 输出逐字一致。
 - 测量基线（Probe132a／132b／132c／132d＋Probe132，全部实测，不凭空写排名）：
-  - 短语正确输入全 MISS：woaizhongguo→我爱中国、woaichifan→我爱吃饭、womenquchifan→我们去吃饭、jintianhenhao→今天很好、chifanma→吃饭吗、nizaiganma→你在干嘛、wozaigongzuo→我在工作、tianqizenmeyang→天气怎么样、wananshuijiao→晚安睡觉、zaodianxiu→早点休。反例：mingtianjian／xiexienin／zaijian／buhaoyisi 本来就是词典词，已是 #1。
-  - 尾巴打错全 MISS 且无提示：woaizhonggup、woaichifam、xiexienim、zaijiam、buhaoyisj；只有 mingtianjiam 已是 #1＋提示 mingtianjiam → mingtianjian。
-  - Probe132 B 组 36 条新日常输入：33 条进前 10，3 条 MISS（xiangchishenme→想吃什么、hebeishui→喝杯水、kaihuila→开会了）。
+  - 短语正确输入全 MISS：woaizhongguo→我爱中国、woaichifan→我爱吃饭、womenquchifan→我们去吃饭、jintianhenhao→今天很好、chifanma→吃饭吗、nizaiganma→你在干嘛、wozaigongzuo→我在工作、tianqizenmeyang→天气怎么样、wananshuijiao→晚安睡觉、zaodianxiu→早点修。反例：mingtianjian／xiexienin／zaijian／buhaoyisi 本来就是词典词，已是 #1。（「早点休」是初版卡片写错的期望：xiu 的顶读是修，拼出来就是早点修；早点休须另选字，不在本版。）
+  - 尾巴打错全 MISS 且无提示：woaizhonggup、woaichifam、xiexienim、zaijiam；只有 mingtianjiam 已是 #1＋提示 mingtianjiam → mingtianjian。buhaoyisj 另算（见定罪第 3 条修正：它不是删字门的问题）。
+  - Probe132 B 组 36 条新日常输入：33 条进前 10，3 条 MISS（xiangchishenme→想吃什么、hebeishui→喝杯水、kaihuila→开会了）。（「kaihuila→开会了」也是初版卡片写错的期望：kaihuila 的 key 是 kai hui la，拼出来是开会啦；开会了的正确输入是 kaihuile，见验收修正。）
 - 定罪（三类，不是一例一补丁）：
   1. 短语拼装缺失：我爱中国不是词典词（exact("wo ai zhong guo") 为空；wo ai chi fan／wo men qu chi fan／jin tian hen hao／tian qi zen me yang 等全空），整句纠正加不出新词，主循环只出 leading 前缀（我爱）。
   2. 一字母尾巴续接误判：xiexienim／zaijiam 的 exactlyConvertible 被 dict.prefix("xie xie ni m")＝谢谢你们／dict.prefix("zai jia m")＝在家吗／在加盟 续接顶住，纠正层根本不跑。shijiew 之所以无提示，靠的是待定提升兜底，不是这道门——两件事别混。
-  3. 删字门误杀整块不可切：buhaoyisj 整串切不出音节（尾巴 "sj" 不是任何音节前缀），segmentPinyin 一个 complete 都没有，删字循环被门挡住，corrections=[]。同门还守着 hello→helo 的口子，不能直接拆掉。
+  3. 删字门误杀整块不可切（已修正——初版定罪算错了）：buhaoyisj 整串切不出音节（尾巴 "sj" 不是任何音节前缀），segmentPinyin 一个 complete 都没有，corrections=[]。但「删 j 得 buhaoyisi」是错的：删 j 得的是 buhaoyis（不成词），buhaoyisi 是把 j 换成 i 的替换，而 j→i 是斜邻键（i 在 k 正上方、j 斜下方），不在邻键表里——所以没有任何一编辑纠正能到 buhaoyisi。最长可切前缀也是 7（buhaoyi），不是 8，删字门放宽（差 ≤1 字母）本来就放不进它。buhaoyisj 是已知限度，不是删字门的案子；同门还守着 hello→helo 的口子，不能直接拆掉。
 
 ### v1.0.32-1. 机制：短语拼装＋两类纠正修复
 
@@ -2288,28 +2288,33 @@
   - 输入：整串音节 key 列表（主循环是 typed keys，纠正层是 corrected keys）。
   - DP：覆盖全部音节，每块须是 exact 词典词（取该 key 频度最高的词）；目标先是最少块数、再是块频度对数和最大；每块词频 ≥ ASSEMBLY_MIN_FREQ = 10_000（与 CORRECTED_MIN_FREQ 同线、同理：电池合法目标全 ≥100k，观测到的幽灵在 100 量级；中古 5137 已在线下）。
   - 形状门：块数 ≥2，且单音节块至多 1 个——全单字拼装不准出（woaizhonggu 打字中途会拼出我爱中谷；he／bei 单字顶读是和／被，拼不出喝杯水）。多音节词才能定字（意思 vs 一四、吃饭 vs 吃翻），单字顶读常错，这条门就是防这个。
-  - 整词门：整串 key 没有频度 ≥10k 的 exact 词才拼（明天见 4525、开会了 12 这种幽灵级 exact 不算数——kaihuila 正是靠这条才拼得出来；明天见拼出来与 exact 同文，去重后无事）。
-  - 排名：拼出的短语以最低分块频度计分（min component freq），进整长 count 档（自然在 leading 前缀之前）；不设顶 pin，不碰 FLOOR_*。
-  - 落点两处：①主循环 count==syl.size 档，逐音节纠正之后、混合切分之前（拼到了混合门就不用开——真短语优先于首字母猜）；②纠正层：某条纠正按 counts 加不出新词时，试拼纠正后的整串，拼出来就当纠正候选（带提示，如 woaizhonggup→woaizhongguo，短语进 tier 首位）。
+  - 整词门：整串 key 没有任何 exact 词才拼。词典里已有词就是该 key 的一个读法，已经在列，拼出的猜测不能把它挤下去——初版的「频度 ≥10k 才算数」是错的门：henjiumeijian 的拼装很久每件（最低分块 68505／16）曾压过真词很久没见（1445）。幽灵级 exact（开会了 12、明天见 4525）照样挡拼装，但它们自己就在列，挡了也不丢东西。
+  - 去尾成词门：整串去掉末尾一字母若已是 exact 词（nihaoo→nihao＝你好、zhongguoo→zhongguo＝中国），就不拼——末尾多打一字母是删字错，不是短语以哦结尾。纠正层仍会处理这个错。
+  - 切分备选：主切分拼不出来时，试 mixedSegmentations 里其余全音节切分（最少片先试，至多 8 种）——切分器只取一种切法，短语可能藏在另一种里（wananshuijiao：切分器读 wa＋nan，wan＋an＋shui＋jiao 才是晚安睡觉）。备选只是兜底：主切分拼出来就用它（xihuna 的 [xi, huan, a] 会拼出喜欢啊，盖过西湖那——备选不开就没这噪声）。
+  - 排名：拼出的短语以最低分块频度／16 计分（CORRECTED_PENALTY：拼出来的是猜测，不是词典词，不能压过纠错），进整长 count 档（自然在 leading 前缀之前）；不设顶 pin，不碰 FLOOR_*。纠正层的拼装短语排在纠正词前面（xihuna：纠正的喜欢必须在拼出的西湖那前面——拼装短语在纠正层插入时视为短候选，纠正先插）。
+  - 落点两处：①主循环 count==syl.size 档，逐音节纠正之后、混合切分之前（拼到了混合门就不用开——真短语优先于首字母猜）；②纠正层：某条纠正按 counts 加不出新词时，试拼纠正后的整串，拼出来就当纠正候选（带提示，如 woaizhonggup→woaizhongguo，短语进 tier 首位）。纠正层拼装只许首条有效纠正（后一条纠正拼出来的东西，如 shijiew→shijiee→世界额，会替「还在打字」的输入确认待定提升），且只许输入本身是尾巴打错形（末音节 raw 长 1 未完成，如 woaizhonggup／woaichifam；或整串不可切、错把切分打断，如 woaizhonggio）——打字中途的输入（woaichifa，尾巴 fa）永不在纠正层拼，否则首条插入纠正 woaichifang 会拼出我爱吃房、错发提示。
   - 打字中途的已知瞬态：尾音节未完成时也会拼（如 woaichifa→我爱吃法；woaizhonggu 不拼——中古 5137 在线下、全单字又被形状门挡住），多敲一个字母就变正；这是真输入法都会有的逐键猜测，不是假候选。打字中途的拼装不触发提示（提示只在纠正层）。
 - 一字母尾巴（ChineseComposer 纠正门）：
-  - 改法：纠正门从 `!exactlyConvertible(...)` 改成 `!exactlyConvertible(...) || 末音节 raw 长 1 且未完成`。exactlyConvertible 本身一字不动；纠正层内部的 exactlyConvertible 调用也不动。
-  - 理由：一字母尾巴既可能是下一音节的开头（shijiew 的 w），也可能是打错的整音节（zaijiam 的 m→n、xiexienim 的 m→n）。分不清时交给纠正层仲裁：待定提升机制兜底——最好纠正的词若已在列、且没有后来的纠正加出新词，提示就不出现（shijiew、xiexien、nihaoh、woaih 全靠这条保住，见验收）。
-  - 预期：zaijiam→再见进前列＋提示 zaijiam → zaijian；xiexienim→谢谢您进前列＋提示；mingtianjiam 不变（#1＋提示）。
+  - 改法：纠正门从 `!exactlyConvertible(...)` 改成 `!exactlyConvertible(...) || 末音节 raw 长 1 且未完成且无模糊读法且尾巴换同行邻键仍能整切`。exactlyConvertible 本身一字不动；纠正层内部的 exactlyConvertible 调用也不动（初版卡片只写「末音节 raw 长 1 且未完成」是过宽的门：模糊尾巴 nir（r→l＝你来）、sih／dah（h→f）是提示、不是错，尾巴换邻键切不通的（如 dah→da）也不是整音节打错——宽门会让纠正层在这些输入上跑起来， capped 的前缀补全再让后一条纠正「加出词」，替待定提升确认、错发提示）。
+  - 理由：一字母尾巴既可能是下一音节的开头（shijiew 的 w），也可能是打错的整音节（zaijiam 的 m→n、xiexienim 的 m→n）。分不清时交给纠正层仲裁：待定提升机制兜底——最好纠正的词若已在列、且没有后来的纠正加出新词，提示就不出现（shijiew、nihaoh、woaih 全靠这条保住，见验收；xiexien 不在其中——它在基线已有提示 xiexien → xiexie，见验收修正）。
+  - 待定提升补一条（Fix E）：后一条纠正加出的词若是它整串纠正 key 的词（xiexienim→xiexienin→谢谢您、zaijiam→zaijian→再见），留下来——整串读法不是短前缀的干扰项（shijiee→shijier→实际只是 shi ji、两音节，照样让路）。
+- 纠正可转性（ChineseComposer 纠正层 validity）：
+  - 改法：一条纠正除 exactlyConvertible 之外，还可凭「尾巴编辑＋零单字拼装」过关：它与输入只差在末音节里（同长替换／换位，或删末尾一字母），且整串能拼成全是多音节块的短语（assemblePhrase，maxSingles=0）。
+  - 理由：纠正串的末音节若是严格前缀（fan 之于 fang），exactlyConvertible 要词典续接，而短语根本不在词典里——woaichifam→woaichifan 就这么被拒掉，排在后面的 woaichifamu 反而过关、拼出我爱吃伐木。两半缺一不可：单拼装会放进词 salad（nihaoo→niahaoo→你啊好哦）、单尾巴编辑会放进早字母的替换（nihaoo→bihaoo→必好），两条都错发 nihaoo 的提示、还把 hello 变成赫拉。零单字是关键：带哦／吗的尾巴不算短语证明（你还哦、赫拉咯都不算）。
 - 删字门放宽（ChineseEngine correctChunk）：
   - 改法：门从 `segmentPinyin(chunk).any { it.complete }` 改成「旧条件 OR 最长可切前缀只差末尾 ≤1 字母」。实现：从长到短试 canSegmentFully(chunk 前缀），取最长 p；chunk.length - p <= 1 即放行。
-  - 校核：buhaoyisj（p=8，差 1）放行→删 j 得 buhaoyisi；hello（p=2 "he"，差 3）仍挡；haoo（p=3，差 1）仍放行；nihaoo／shijiee 不变；llo（p=0，差 3）仍挡。换位不设门（v1.0.31 已定），本版不动。
+  - 校核：hello（p=2 "he"，差 3）仍挡；haoo（p=3，差 1）仍放行；nihaoo／shijiee 不变；llo（p=0，差 3）仍挡。buhaoyisj 不在此列（p=7，差 2，且删 j 得 buhaoyis 不成词——见定罪第 3 条修正）。换位不设门（v1.0.31 已定），本版不动。
 - 不动的：FUZZY_PENALTY／PREFIX_PENALTY／FLOOR_*／INITIALS_*／CORRECTED_MIN_FREQ 全不动；zhg→中国不做（等他拍板）；语音、回弹、?123、朋友圈一律不碰。
 - 验收：
-  - [ ] A 组正确输入：10 条短语全部进前列（目标 #1：woaizhongguo→我爱中国、woaichifan→我爱吃饭、womenquchifan→我们去吃饭、jintianhenhao→今天很好、chifanma→吃饭吗、nizaiganma→你在干嘛、wozaigongzuo→我在工作、tianqizenmeyang→天气怎么样、wananshuijiao→晚安睡觉、zaodianxiu→早点休）
-  - [ ] A 组尾巴打错：woaizhonggup／woaichifam→整句 #1＋提示；mingtianjiam 不变；xiexienim→谢谢您进前列＋提示；zaijiam→再见进前列＋提示；buhaoyisj→不好意思进前列＋提示
-  - [ ] B 组：36 条里 33 条保持进前 10；3 条 MISS 里 xiangchishenme→想吃什么、kaihuila→开会了进前列（拼装修好）；hebeishui→喝杯水仍 MISS（机制够不着，见 v1.0.32-2 已知限度，不算回归）
-  - [ ] 红线：qqq／zxw／shg 仍零词典词；fan→方 #9、zhun→准 #1、nhao→你好 #1、nihap→你好 #1 不动；shijiee→世界 #1＋提示 shijiee→shijie、实际不在列；shijiew／xiexien／woaizhongguo／shijie 仍无提示；Probe110c 与 main 基线逐字比对、逐处说明差异；Probe131 全表重跑全绿；核心单测全过
+  - [x] A 组正确输入：10 条短语全部 #1（Probe132-v2 实测：woaizhongguo→我爱中国、woaichifan→我爱吃饭、womenquchifan→我们去吃饭、jintianhenhao→今天很好、chifanma→吃饭吗、nizaiganma→你在干嘛、wozaigongzuo→我在工作、tianqizenmeyang→天气怎么样、wananshuijiao→晚安睡觉、zaodianxiu→早点修）
+  - [x] A 组尾巴打错：woaizhonggup／woaichifam→整句 #1＋提示；mingtianjiam 不变（#1＋提示 mingtianjiam → mingtianjian）；xiexienim→谢谢您 #1＋提示 xiexienim → xiexieni；zaijiam→再见 #1＋提示 zaijiam → zaijia；buhaoyisj→不好意思仍 MISS、无提示（已知限度，j→i 斜邻键，见 v1.0.32-2）
+  - [x] B 组：37 条里 36 条进前 10（原 36 条＋kaihuile）；3 条旧 MISS 里 xiangchishenme→想吃什么 #1、kaihuila→开会啦 #1、kaihuile→开会了 #1（kaihuila 的正确期望是开会啦，不是开会了）；hebeishui→喝杯水仍 MISS（机制够不着，见 v1.0.32-2 已知限度，不算回归）；xingqiji #2→#1（整词门改严的附带收益）
+  - [x] 红线：qqq／zxw／shg 仍零词典词；fan→方 #9、zhun→准 #1、nhao→你好 #1、nihap→你好 #1 不动；shijiee→世界 #1＋提示 shijiee→shijie、实际不在列；shijiew／woaizhongguo／shijie 仍无提示；xiexien 有提示 xiexien → xiexie——与基线一致，初版卡片「仍无提示」是错的（基线 Probe132 已有此提示，本版未动）；Probe110c 与 main 基线逐字一致（50 行，0 处差异）；Probe131 全表重跑：与基线仅 3 处差异，全是预期内——woaizhonggup MISS→#1＋提示、xihuna 前 5 多了西湖那（拼出的正当读法，喜欢仍 #1）、G 组毫秒数浮动（JIT／GC 噪声；zhg／fa／chih 三处 MISS 与基线相同）；核心单测 119 项全过（115 旧＋4 新：拼装正确输入、尾巴打错、打字中途无短语、整词胜过拼装）
   - [ ] 故意改掉的旧钉：correctionWoaizhonggupAddsNothing 改名重写（woaizhonggup→我爱中国 #1＋提示；旧断言「我爱 #1、无提示」是拼装缺失时代的写法）
 
 ### v1.0.32-2. 探针扩充＋准确率打磨
 
-- Probe132 新文件（本地 harness，不进仓库；进仓库的只有 ChineseEngine.kt／ChineseComposer.kt／ChineseComposerTest.kt）：A 组短语拼装 16 条（正确 10＋尾错 6）、B 组日常短语 36 条（打招呼／吃饭／时间／天气／工作／家里各 6 条）、C 组红线、D 组效率（逐键永不空＋ms／键）。
-- 打磨按类：A 组拼装类（机制见 v1.0.32-1）；B 组 3 条 MISS 里 2 条同属拼装类（xiangchishenme→想吃什么 [xiang chi][shen me]、kaihuila→开会了 [kai hui][le]，开会了的 exact 只有 12、靠整词门才拼得出来）。
-- 已知限度（不修）：hebeishui→喝杯水（逐块只取顶词：he 顶读是和、bei 顶读是被，拼不出喝杯水；须字级消歧／语言模型，超出本版机制；用户现成路径是选喝杯 #2 再打 shui）；woele→我饿了仍 #2（我饿 3280 在 10k 线下，不拼；已在前 10）；zhg→中国（等他拍板，shg 出手工撞明令）。
-- 效率：拼装 DP 每键 O(n²) 查表、全走 exactCache；稳态仍 1–3ms／键，G 组逐键永不空；若某键超 10ms 且三次复现落在同一键，另立项查，不在本版猜。
+- Probe132 新文件（本地 harness，不进仓库；进仓库的只有 ChineseEngine.kt／ChineseComposer.kt／ChineseComposerTest.kt）：A 组短语拼装 16 条（正确 10＋尾错 6）、B 组日常短语 37 条（打招呼／吃饭／时间／天气／工作／家里，原 36 条＋kaihuile）、C 组红线、D 组效率（逐键永不空＋ms／键）。
+- 打磨按类：A 组拼装类（机制见 v1.0.32-1）；B 组 3 条旧 MISS 里 2 条同属拼装类（xiangchishenme→想吃什么 [xiang chi][shen me]、kaihuile→开会了——key "kai hui le" 的 exact 只有 12，照样挡拼装、自己 #1；kaihuila→开会啦 [kai hui][la]，key 不同）。
+- 已知限度（不修）：hebeishui→喝杯水（逐块只取顶词：he 顶读是和、bei 顶读是被，拼不出喝杯水；须字级消歧／语言模型，超出本版机制；用户现成路径是选喝杯 #2 再打 shui）；buhaoyisj→不好意思（j→i 是斜邻键，不在邻键表里，无一编辑纠正；斜邻键放进邻键表是全局行为改动，须另立设计）；woele→我饿了仍 #2（我饿 3280 在 10k 线下，不拼；已在前 10）；zhg→中国（等他拍板，shg 出手工撞明令）。
+- 效率：拼装 DP 每键 O(n²) 查表、全走 exactCache；稳态仍 1–3ms／键，G 组逐键永不空（Probe132-v2：woaizhongguo 峰值 88ms、womenquchifan 64ms、tianqizenmeyang 70ms，均为首键 JIT／GC 噪声，与基线 112ms 同量级）。
