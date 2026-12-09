@@ -1684,17 +1684,30 @@
 - 打錯一字母：主迴圈無匹配 → 只有 correction 兜底；correction 要求整串糾正後「完全可轉換」，糾正不出來就全空；computeCandidates 沒有永不為空的兜底層。
 - 排序是分數混合（精確 freq、模糊 freq/8、前綴 freq/2、模糊前綴 freq/16）：超高頻模糊詞可壓過中頻精確詞——zhun→中 #1 就是這樣來的（中是 zhong，un→ong 模糊變體，freq 500k／8 仍壓過準／尊）。fan→方 #14：方是 fang，前綴補全 freq/2，排在 13 個更高分之後。
 
-重做設計：
+排序設計（2026-12-09 頻率實測後修訂——**嚴格全域分層是錯的，作廢**）：
 
-1. 混合切分列舉：新函數 `mixedSegmentations(raw)`：把輸入切成若干段，每段是「完整音節」或「單個首字母」（首字母可出現在任何位置：全拼＋首字母、首字母＋全拼、首字母＋首字母、全拼＋全拼、三字以上混搭）；列舉上限 64 種，按「完整音節多、段數少」排序。
-2. 查字典：每種切分做 DFS 展開（首字母段展開為所有以該字母開頭的音節），每層用 `dict.hasPrefix` 剪枝（沿用現有 initials DFS 的剪枝法，推廣到一般切分）；命中詞進 exact 層；同音節數前綴補全進 prefix 層。
-3. 容錯：每音節允許一處錯（換／多／少／換位一個字母，QWERTY 相鄰鍵加權）＋模糊音；沿用現有 fuzzyAlternates／correctChunk 機制，但改為「逐音節」產生變體、併入查字典迴圈，而非只在整串糾正兜底。打錯只降層級，絕不清空候選框。
-4. 嚴格分層排序（取代分數混合）：第 0 層精確全匹配（詞頻降序）→ 第 1 層精確前綴補全（詞頻降序）→ 第 2 層模糊變體（詞頻降序）→ 第 3 層糾正（詞頻降序）→ 第 4 層永不為空兜底。層內只按詞頻排，靜態詞頻使每敲一鍵前幾名不洗牌。floor 救援（v1.0.3-4.1／v1.0.10-2.1）在分層下不再需要——模糊層本來就排在精確層之後——移除，相關測試隨之改寫（見測試節）。
-5. 永不為空：第 4 層——原字母本身、首字母最佳單字、最長可轉換前綴的詞；三者皆無時至少顯示原字母。打字過程中候選條絕不為空。
-6. fan→方／zhun→中在本重做內解決，不寫「不動」：zhun→中隨分層自然解決（中是模糊層，排在全部精確 zhun 詞之後）；fan→方：方是第 1 層前綴補全，層內按詞頻——驗收標準為方進前 10；若層內詞頻仍把方壓在 10 名外，允許對「完整音節的前綴補全」給予一次性的層內加權（須在測試中證明不擾動 Probe110c 其餘輸入的前 3 名）。
-7. 現成引擎評估（用戶問）：rime／librime 與 Fcitx5 libime 皆 C++、須 NDK 接入，以週計、包體大增，不是隨手可換；現有字典已是 rime-ice 好字典，弱的是自家匹配邏輯——先重做 Kotlin 匹配器。實作中若找到可直接用的 JVM／Kotlin 拼音解碼器且授權合規可評估，但不許停下等它。
+最初設想「精確＞模糊嚴格分層」已被頻率實測推翻：si→是 #1 靠的是模糊（是＝shi，s→sh，freq 31,422,712／8＝3,927,839），嚴格分層會把 是 壓到全部精確 si 詞之後，破壞 `fuzzyExactFloorLeavesSiAlone` 測試與用戶已習慣的行為；floor 救援（v1.0.3-4.1／v1.0.10-2.1）也在分數混合空間裡工作，沙／蜡／杭／司／亨的救援全靠它。最終設計是「混合評分不動＋兩處精準手術」：
 
-效能護欄：列舉上限 64 種切分；每鍵 dict 查詢沿用現有限制（prefix 40、variant 8、scanLimit 30000）；單元測試整套（含新類別探針）須在 CI 合理時間內跑完（現有測試任務已在 CI 跑，新增不得使其超時；本地先量一次）。
+1. **主清單保持分數混合**：精確（freq）＋前綴補全（freq/2）＋聲母模糊（freq/8，聲母變了的變體：z~zh、s~sh、n~l、f~h 等）＋模糊前綴（freq/16）＋尾部變體＋雙換＋混合切分＋逐音節糾正（見下），全部進同一 scored map 按分數排。這保住 si→是 #1、保住全部 floor 救援、保住 `fuzzyTail*`、`correction*`、`initials*` 測試不動。**不加精確層 freq 門檻**：分數混合本來就把鬼字（zhun 的 窀 41／衠 10／屯 1／𬘯 1）壓到 #17 之後（聲母模糊詞 總／宗／尊／縱／蹤 分數都比它們高），不需要過濾。
+2. **尾音模糊另起一層**：變體鍵裡「每個變了的音節都只變了韻母、聲母不變」（an~ang、en~eng、in~ing、un~ong）的，稱為 FINAL_ONLY；它的精確匹配不進 scored，另建一張 finalFuzzy 清單（詞頻降序），在 floor 跑完之後接在 taken 後面。zhun→中 由此解決：中（zhong，un→ong，純韻母變）排在全部主清單之後（約 #20），不在前 3；准仍 #1、尊（zun，聲母變）仍在主清單前 10。分類用字串比對（拆聲母／韻母逐音節比），不需改引擎。雙變（zhun→zong：聲母＋韻母都變）與聲母變體留在混合層。
+3. **完整音節前綴補全救援**（fan→方）：floor 之前、taken 建好後，掃描第 11–20 名：找「來自前綴補全迴圈、freq ≥ 300,000」的詞，取頻率最高的一個，移到第 9 名（index 8）。實測：方 347,176 是 fan 唯一符合的（番 223,306 是精確詞不算補全、未達門檻），移後 floor 再把 杭 救到第 10 名，兩測試都過。門檻 300,000 約為詞頻前 1500 詞；Probe110c 會驗證沒有別的輸入被誤觸。
+4. **floor 救援原樣保留**（只看 taken、不看 finalFuzzy 層）：final 層的詞不在 floor 考慮範圍（它們不是被分數混合埋掉的，是按設計排在後面）；沙／蜡／杭／司／亨救援不變。順序固定：補全救援（→#9）先、floor（→#10）後。
+
+重做其餘部分：
+
+5. 混合切分列舉（取代 initials DFS）：新引擎函數 `mixedSegmentations(raw)`（ChineseEngine 介面預設空清單、PinyinEngine 實作；Segment(key, isInitial)）：把輸入切成若干段，每段是「完整音節」或「單個首字母」（首字母可出現在任何位置：全拼＋首字母、首字母＋全拼、首字母＋首字母、全拼＋全拼、三字以上混搭）；去 apostrophe 後 DFS 列舉，上限 64 種，按「完整音節多、段數少」排序。每種切分做 DFS 展開（首字母段展開為所有以該字母開頭的音節，`syllablesStartingWith`），每層用 `dict.hasPrefix` 剪枝；展開鍵一律用 `dict.prefix(expandedKey, INITIALS_PER_KEY)`（末段 Full 時 prefix==exact；末段 Initial 時 prefix 才能命中補全，如 nha→你好）。沿用現有 initials 閘門（exact／variants／fullPrefix／scored 全空＋模糊開啟＋字母 2..4）與限制（INITIALS_MIN_FREQ 100,000、INITIALS_LIMIT 8、首字 1.6 加權、commonSingleChars 前 5）。
+6. 容錯：逐音節一處錯——新引擎函數 `PinyinEngine.correctSyllable(syllable, strength)`（包住 correctChunk＋新增「插入一字母」——現有 correctRaw／correctChunk 沒有插入，zhonguo 缺 g 糾不出來）：換（QWERTY 鄰鍵，STRONG 再加上下行）→ 換位 → 刪 → 插，順序如此，每音節上限 ~16 個變體；只在全長 pass、只糾正完整音節（不完整尾音節走現有前綴＋correctRaw）；correction＝OFF 時跳過。命中詞以 freq/16 進 scored（低於模糊 /8）。整串 correctRaw 兜底保留不動。
+7. 永不為空：第 4 層——computeCandidates 結束前（correction 區塊之後、return 之前），result 仍空且 syl 非空時：加原字母本身（`Candidate(engine.rawText(raw), syl.size)`）＋首字母最佳單字至多 3 個（commonSingleChars）＋最長可轉換前綴的部分候選。syl 為空仍回空清單（無輸入時顯示工具列）。
+8. fan→方／zhun→中在本重做內解決，不寫「不動」：fan→方靠第 3 條救援（方進前 10）；zhun→中靠第 2 條分層（中不在前 3）。
+9. 現成引擎評估（用戶問）：rime／librime 與 Fcitx5 libime 皆 C++、須 NDK 接入，以週計、包體大增，不是隨手可換；現有字典已是 rime-ice 好字典，弱的是自家匹配邏輯——先重做 Kotlin 匹配器。實作中若找到可直接用的 JVM／Kotlin 拼音解碼器且授權合規可評估，但不許停下等它。
+
+引擎 API 新增（ChineseEngine.kt／PinyinEngine.kt）：
+
+- `fun isSyllable(key: String): Boolean`（介面預設 false；PinyinEngine 以 SYLLABLES 實作）——供 composer 判斷「完整音節」。
+- `fun mixedSegmentations(raw: String): List<List<Segment>>`（介面預設 emptyList；PinyinEngine 實作；`data class Segment(val key: String, val isInitial: Boolean)` 放 ChineseEngine.kt）。
+- `fun correctSyllable(syllable: String, strength: CorrectionStrength): List<String>`（PinyinEngine companion 公開；correctChunk 保持 private）。
+
+效能護欄：切分列舉上限 64 種；每鍵 dict 查詢沿用現有限制（prefix 40、variant 8、scanLimit 30000）；單元測試整套（含新類別探針）須在 CI 合理時間內跑完（現有測試任務已在 CI 跑，新增不得使其超時；本地先量一次）。
 
 測試（ChineseComposerTest.kt 新增，類別探針，不只例子）：
 
@@ -1702,9 +1715,10 @@
 - 三字以上混搭：如 nhx→你好想（首＋首＋全）、nxh 類組合至少 5 組。
 - 容錯：10 個常用詞 × 每一位置各打錯一字母（鄰鍵換字、刪一字母、換位），候選框非空且目標詞在前 10。
 - 前後鼻音全套：an／ang、en／eng、in／ing、un／ong 正反向全測（沿用現有 nasal 測試再擴）。
-- 永不為空：亂串（zxqw、qqq、nihap 等）候選條非空（顯示原字母／單字／部分候選）；注意：現有 `initialsGibberishStaysEmpty` 與 `woaizhonggupAddsNothing` 預期「空／無新增」——分層兜底下改寫為「無字典詞、但顯示原字母」，不是刪測試了事。
-- fan→方進前 10；zhun→中不在前 3（精確層 準／尊／諄等在前）；Probe110c 50 輸入重跑：預期輸出會變（分層所致），每處變動逐項人工核對、只接受「變好或不變」的變動，變壞的一律修到不變壞；核心測試 105／105 全過。
+- 永不為空：亂串（zxqw、qqq、nihap 等）候選條非空（顯示原字母／單字／部分候選）；注意：現有 `initialsGibberishStaysEmpty` 與 `woaizhonggupAddsNothing` 預期「空／無新增」——兜底層下改寫為「無字典詞、但顯示原字母」，不是刪測試了事。
+- fan→方進前 10；zhun→中不在前 3（精確層 準在前、尊在前 10）；Probe110c 50 輸入重跑：每處變動逐項人工核對、只接受「變好或不變」的變動，變壞的一律修到不變壞；核心測試 105／105 全過。
 - 排序穩定：同一輸入連敲（n→ni→nih→niha→nihao）前 3 名不洗牌。
+- **必須改寫的測試**（設計卡批准）：`fuzzyExactFloorMinScoreZhunKeepsZun`（舊預期 中 #1 且 尊恰好 #10——新預期：准 #1、中不在前 3、尊在前 10、噂不在前 10）。其餘 floor／tail／correction／initials／nasal 測試預期不動——任何一處動了先停下核對是不是設計要的。
 
 ## v1.0.20-6. 第九件：工具欄瘦身（照 Gboard）
 
