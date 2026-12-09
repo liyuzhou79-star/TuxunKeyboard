@@ -2016,3 +2016,115 @@
 - [ ] 進外觀頁不閃退；切換風格／主題模式／糾正強度不閃退
 - [ ] 設定→語音模型頁有麥克風權限列；點「允許」授權後，麥克風鍵不再彈對話框
 - [ ] v1.0.20 九件仍在（外觀不閃退、語音權限框不搶焦點、候選字 24dp、工具欄 5 個、fan 方前 10、zhun 中約第 10）
+
+## 鯨魚鍵盤 v1.0.26 設計卡（2026-12-09，100 持續模式，零新功能）
+
+範圍：只做優化／體驗／M3E UI／準確性。v1.0.25 的語音鍵閃退修復已在包裡，等用戶真機回話；本版不憑猜改任何他未回話的項（回彈 150ms／3.5、?123 圓盤、朋友圈重喚起、語音接線一律不動）。
+
+## v1.0.26-0. 版本資訊
+
+| 項目 | 內容 |
+| --- | --- |
+| versionName | `1.0.26` |
+| versionCode | `10026` |
+| 簽名 | 測試簽名（debug），不動正式簽名密鑰 |
+| 基線 | 遠端 main 12b4caeb（v1.0.25 完成態）；BOM 2026.11.01、material3 1.5.0、Compose 1.13.0、Kotlin 2.4.0、compileSdk 37.1、minSdk 24（不降版） |
+
+## v1.0.26-1. 中文化補齊：繁體缺 67 條的定罪＋補 35 條（體驗，生產碼改動）
+
+**定罪（遠端 main 實測，values/strings.xml 729 條為準）：**zh-rTW 662 條，缺 67 條；其中 34 條 zh-rCN 有譯（簡→繁可搬）、33 條兩套都缺。67 條分三類：
+
+- **補（35 條，見下表）：**34 條簡→繁搬運＋1 條兩套同補（`chinese_more_candidates`，中文候選「更多」按鈕的 TalkBack 描述，兩套都缺英文原文，簡／繁同字「更多候選詞」）。
+- **不補（7 條）：**值本身就是 `@string／@android:string` 引用的鍵（popup_keys_language、paste、copy、cut、numpad、dpad、select_all）——fallback 解析結果相同，補了也沒用。
+- **不補（25 條）：**Emoji Kitchen／Signal emoji 全部鍵——v1.0.0 已刪入口、v1.0.1 定為暫不可達，功能恢復時再翻；本版不為已刪功能補字串。
+
+**繁體補 35 條（簡→繁按檔案既有慣例：數據→數據、鍵→按鍵、库→庫；專名不翻）：**
+
+| key | 繁體（寫進 values-zh-rTW） | 來源／備註 |
+| --- | --- | --- |
+| spell_checker_service_name | 拼寫檢查 | 簡體同款短式（不直譯英文全名，與簡體一致）；系統拼寫檢查器列表顯示 |
+| item_description | 描述：%s | 剪貼簿條目明細 |
+| item_type | 類型：%s | 剪貼簿條目明細 |
+| load_gesture_library_summary | 提供本地庫以啟用滑行輸入 | 簡體「提供本地库以启用滑行输入」 |
+| more_keys_strip_description | 更多按鍵 | 候選條 TalkBack 描述 |
+| prefs_narrow_key_gaps | 縮小按鍵間距 | 偏好設定頁 |
+| recent_emojis_cleared | 已清除最近使用的表情符號 | 清除最近表情提示 |
+| subtype_mns | 曼西語 | 語言名 |
+| subtype_xdq | 凱塔格語 | 語言名 |
+| subtype_dag | 達巴尼語 | 語言名 |
+| subtype_st | 索托語 | 語言名 |
+| subtype_dru | 達爾格瓦語 (Urakhi) | 語言名 |
+| subtype_mhr | 東馬里語 | 語言名 |
+| subtype_tok | Toki Pona | 專名不翻 |
+| subtype_with_layout_generic | %1$s（%2$s） | 全形括號同簡體 |
+| subtype_generic_extended | %s（擴展） | |
+| subtype_generic_4row | %s（4 行） | |
+| subtype_akkhor_bn_BD | %s (Akkhor) | 專名不翻 |
+| subtype_probhat_bn_BD | %s (Probhat) | 專名不翻 |
+| subtype_baishakhi_bn_IN | %s (Baishakhi) | 專名不翻 |
+| subtype_khipro_bn | %s (Khipro) | 專名不翻 |
+| subtype_generic_phonetic | %s（注音） | |
+| subtype_generic_sebeolsik_390 | %s (Sebeolsik 390) | 專名不翻 |
+| subtype_generic_sebeolsik_final | %s (Sebeolsik Final) | 專名不翻 |
+| subtype_generic_student | %s (Student) | 專名不翻 |
+| label_language_switch_key | 語言切換 | 英文值是引用，簡體已寫死字面，繁體跟進 |
+| emoji_search_title | 搜尋表情符號 | 表情搜尋頁標題 |
+| ask_later | 稍後詢問 | 手勢數據收集對話框按鈕 |
+| gesture_data_delete_data | 清除滑行輸入數據 | |
+| gesture_data_delete_dialog_confirm | 您確定嗎？這將刪除 %s 個字詞。請確保您已提交共享數據！ | |
+| gesture_data_many_not_shared_words | 您有超過 %s 個字詞等待提交 | |
+| gesture_data_promotion_message | 您好！\n 既然您已經安裝了滑行輸入庫，您或許會對 HeliBoard 的完全開源滑行輸入庫項目感興趣。您可以貢獻滑行輸入數據來提供幫助。如需了解詳情，請訪問滑行輸入數據收集界面。 | 長句，`\n` 轉義原樣保留；HeliBoard 名不改（簡體與既有繁體手勢字串同款） |
+| gesture_data_reminder_message | 您好！\n 您之前使用過滑行輸入數據收集功能，但已經很久沒有添加數據了。要再次貢獻數據嗎？ | 長句，`\n` 轉義原樣保留 |
+| gesture_data_take_me_there | 前往查看 | |
+| chinese_more_candidates | 更多候選詞 | 兩套同補的新翻 |
+
+**簡體補 5 條（v1.0.25 落下的簡體缺口＋同補）：**
+
+| key | 簡體（寫進 values-zh-rCN） | 來源／備註 |
+| --- | --- | --- |
+| voice_mic_permission_title | 麦克风权限 | v1.0.25 語音模型頁麥克風權限列只補了繁體，簡體漏了 |
+| voice_mic_permission_granted | 已授权，点麦克风键可直接开始录音，不用离开键盘。 | 同上 |
+| voice_mic_permission_not_granted | 尚未授权，在这里允许一次，之后点麦克风键可直接录音，不用离开键盘。 | 同上 |
+| voice_mic_permission_grant | 允许 | 同上 |
+| chinese_more_candidates | 更多候选词 | 與繁體同補 |
+
+**寫法：**只加字串，不動任何程式碼引用；插入位置與另一套同一位（沿用 v1.0.25 toast_msg_clipboard_copy 的做法）；`%s／%1$s／%2$d` 佔位符與英文原文逐條對過才寫；寫完 XML 解析＋重名檢查＋佔位符檢查三項全過才推。
+
+**驗收：**補完後 zh-rTW 697 條（662＋35），剩下的 32 條缺口全是不補的兩類（7 引用＋25 已刪功能）；zh-rCN 697 條（692＋5），剩下的 32 條同理；aapt2 驗繁體版無英文洩漏（專名除外）；CI 單測全綠。
+
+## v1.0.26-2. ButtonGroup 全倉掃蕩（v1.0.25 閃退的收尾，零改動）
+
+- 全倉 grep：`ButtonGroup(` 呼叫點全 App 只有一處——AppearanceScreen.kt:165 外觀風格組，v1.0.25 已包 NarrowSafeRow；其餘 `ButtonGroup` 命中只有 ButtonGroupSafe.kt 本身與測試。兩組 SingleChoiceSegmentedButtonRow 走 Row＋SegmentedButtonContentMeasurePolicy，沒有 ButtonGroup.kt:712 那行 copy，不會這樣崩。
+- 結論：沒有第二處要包的，本版零改動；v1.0.25 的防崩覆蓋已是全倉。
+
+## v1.0.26-3. 準確性：fan→方釘測試（測試碼，其餘不動）
+
+- v1.0.20 核准：打 fan，方在前 10（#9）。既有 ChineseComposerTest 已釘 zhun→中不在前 3／准首位／尊在前 10、fan→杭在前 10；本版只加一題 `fanKeepsFangInTop10`：打 fan 斷言方在前 10，與杭同款結構，不動引擎、不動既有測試、不調任何閾值。
+- 驗收：單測 CI 全綠（題數 330＋1）；fan／zhun 排名不退化。
+
+## v1.0.26-4. CI 提速：只量數字
+
+- workflow 零改動（除非找到安全的新提速做法），只量綠輪 BUILD 時間，與 v1.0.8–v1.0.25 對照；Gradle 緩存恢復 400 如實記錄；不砍測試步驟。
+
+## v1.0.26-5. 優化：基線重驗
+
+- v1.0.25 APK 基線重驗（sha256、entries、憑證、voice-model 三檔、.so 單 ABI、pinyin dict、method.xml）。107MB 無安全壓法結論再核一次；有安全壓法才動碼，無則零改動。
+
+## v1.0.26-6. M3E UI：關鍵檔核對
+
+- 7 個關鍵檔 blob 與 v1.0.25 記錄逐一核對；S01–S31 在位；S15／S19-其餘／S21／S25 仍不做（等於新功能）。驗收：遠端 tree 全量核對，truncated false。
+
+## v1.0.26-7. 不動的東西
+
+- 回彈 150ms／3.5 不動（等用戶回話）；?123 圓盤不憑猜改（等真機截圖）；朋友圈重喚起等復現抓日誌；語音接線不動；fan／zhun 以外引擎閾值不動；Emoji Kitchen／Signal emoji 功能不恢復。
+
+## v1.0.26-8. 驗收（用戶真機要驗的）
+
+- [ ] 裝得上，從 v1.0.25 正常覆蓋升級，不用卸載重裝
+- [ ] v1.0.20 九件仍在：外觀不閃退、語音權限框不搶焦點、候選字 24dp、工具欄 5 個、fan 方前 10、zhun 中約第 10
+- [ ] 點麥克風鍵 → 鍵盤保持彈著 → 錄音列出現 → 說話 → 文字進輸入框
+- [ ] 打 nihao 候選首位仍是 你好，空格上屏
+- [ ] 回彈手感與 v1.0.25 一致（150ms／3.5 未動，等他回話再調）
+- [ ] ?123 鍵外觀若仍有問題，請發真機截圖（不要只說「圓盤」）
+- [ ] 系統拼寫檢查器列表、剪貼簿條目明細、表情搜尋頁標題顯示中文，不再是英文
+- [ ] 若 v1.0.20／v1.0.21／v1.0.22／v1.0.23／v1.0.24／v1.0.25 有閃退復現，請給步驟＋日誌（按 CHECKPOINT.md §4）
