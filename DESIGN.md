@@ -4956,3 +4956,482 @@ SherpaVoiceEngine(OnlineRecognizer(null, config))
 - 紅線 qqq／zxw／shg 零候選、fan→方 #9；E 組 27 條／F 組 6 項
   （CHECKPOINT v1.0.44／v1.0.45 節）。
 - 階段日誌五點（v1.0.27-5，`OfflineVoiceInput.kt`）。
+
+# v1.0.47 設計卡：語音崩潰落盤——進程死了，診斷還在
+
+設計工人：v1.0.47-0。**本路只寫設計卡，不動生產碼、不寫實裝測試。**
+實裝由下一路按此卡執行；卡裡寫死的檔案、行號、參數、預期，實裝路逐項核對，
+對不上的停下回報，不許自行改卡。
+
+任務來源：用戶 2026-12-11 02:53 真機親報兩件：「語音還是一樣。日誌好像
+不統計語音輸入的崩潰。」——v1.0.46 的 H1 修復在 CI 模擬器上 T2／T3a 出字、
+不再死，三路第一輪綠，但 CI 修好 ≠ 真機修好；native 崩是進程直接死掉，
+App 自己的日誌來不及寫，所以語音崩在日誌裡沒留痕。本版不修崩，只讓崩
+留痕：每一步先寫進手機裡的診斷檔再往下走，進程死了檔案還在，下次打開
+設置就能看到死在哪一步、把檔發出來。
+
+## §0 基線與範圍
+
+- 基線：遠端 main **`9604e6f`**＝v1.0.46（commit 訊息「v1.0.46: H1 fix —
+  pass null assetManager at both recognizer create sites」，
+  2026-12-10T17:58:55Z；DESIGN.md **4958 行**，565,824 B，blob
+  `80e64aa70c26fd087e171932bee75fd2d9e56116`；實裝路先取回核對行數）。
+- H1 修復現況（實查 main `9604e6f`，兩處都在）：
+  - `ParaformerVoiceEngine.kt` L226：
+    `ParaformerVoiceEngine(OfflineRecognizer(null, config))`
+    （v1.0.45 時是 L223，v1.0.46 加了註解行，檔 271→274 行）。
+  - `SherpaVoiceEngine.kt` L85：
+    `SherpaVoiceEngine(OnlineRecognizer(null, config))`
+    （v1.0.45 時是 L82，檔 129→132 行）。
+  - 呼叫方 `OfflineVoiceInput.kt` L450／L491 行號與 v1.0.46 卡一致，
+    該檔在 v1.0.46 一行沒動（blob 與 v1.0.46 卡附錄相同）。
+- 本版只加兩件東西（§4、§5），其餘生產碼一行不動——特別是語音行為
+  （錄音、建引擎、辨識、提交、狀態機）一行不動。
+
+## §1 目標與非目標
+
+### 目標（本版交付三件，缺一件不算做完）
+
+1. **語音階段落盤**（§3、§4）：每一步寫進手機裡的診斷檔再往下走，
+   每步 fsync；create 之前先寫，recognize 之前先寫；進程死在 native
+   裡，檔案還在，最後一行就是死在哪一步的證據。
+2. **日誌入口**（§5）：關於頁「偵錯」組加一行「語音診斷」，點開能看
+   最後 40 行、能匯出成 txt 發出來；不新增頁、不新增路由。
+3. **驗收＋回報**（§7、§8）：T1／T2／T3a 再驗、本地核心單測、探針
+   與 v1.0.45 基線一致、紅線與 E／F 組不掉；報告按 §8 擇一口徑，
+   不許混寫。
+
+### 非目標（本版一律不做）
+
+- 不修崩潰本身：H1 已修、真機還崩的原因要拿著本版的診斷檔再定罪，
+  不許在本版憑猜改引擎、改接線、改模型。
+- 不換 Vosk、不換模型、不拆語音鍵；相對路徑備援不做；zhg→中國別修；
+  書寫 UI 三項、rime-ice 重生成路一概不碰；不要繞過系統執行風險檢查。
+- 不加崩潰上報 SDK、不聯網傳診斷（檔只留在手機上，用戶自己匯出
+  才發）；不改 SAVE_LOG、不改 logcat 過濾、不改現有階段日誌的
+  `Log.i` 行（只在旁邊加落盤）。
+
+## §2 為什麼日誌裡沒有語音崩潰（三條原因，皆實查原文）
+
+### 原因一：App 自己的日誌只活在內存裡，進程死就跟著死
+
+`app/src/main/java/helium314/keyboard/latin/utils/Log.kt`
+（blob `3a6ea2b041d26ffa389ef1dcc476a097cfa72872`，98 行）：
+
+- L12：`object Log`；L81：`private val logLines: MutableList<LogLine> =
+  ArrayList(2000)`——一個內存列表，沒有檔案、沒有落盤、沒有 flush。
+- L74–78：`log()` 只往列表裡加，滿 12000 行清掉最舊 2000 行。
+- L84：`fun getLog(...)` 只是把列表拷一份出來。
+- 進程一死，這個列表就沒了。v1.0.27-5 的階段日誌寫得再全，也只活在
+  進程活著的時候。
+
+### 原因二：native 的死法繞過所有 Java 攔截
+
+- sherpa 的 `exit(-1)`（H1 那條路，`csrc/file-utils.cc` ReadFile 開不到
+  檔）和 native 段錯誤（SIGSEGV）都是進程級死亡：`catch (Throwable)`
+  攔不到、`Log.e` 來不及跑、連 finally 都不保證跑。
+  `ParaformerVoiceEngine.create`／`recognize` 裡的 `catch (Throwable)`
+  （v1.0.9 修復）攔的是 OOM／UnsatisfiedLinkError，攔不到 `exit(-1)`。
+- 全倉沒有任何兜底：實查整棵樹（2034 項）——沒有
+  `UncaughtExceptionHandler`、沒有 ACRA／Crashlytics／Firebase／
+  Sentry／BugSnag、沒有 Application 子類（只有 `app/src/main/jni/
+  Application.mk`，那是 NDK 的檔名）。Java 崩都沒人接，更別說 native 崩。
+
+### 原因三：唯一現成的匯出是手動的，還把 Info 過濾掉了
+
+`app/src/main/java/helium314/keyboard/latin/settings/screens/AboutScreen.kt`
+（blob `92524953a9b70bc4c3367dfe1bc47b3c0cb2f521`，349 行），
+SAVE_LOG（L296–310）：
+
+- L308：匯出時跑的是 `logcat -d -b all *:W`——只抓 Warning 以上。
+  五個階段點全是 `Log.i`（Info），**全被 `*:W` 濾掉**，匯出的 logcat
+  裡根本沒有它們。
+- L309：`Log.getLog()` 是原因一那個內存列表——崩後重開 App 再按匯出，
+  列表裡只剩新進程的日誌，崩前那幾行早跟著舊進程死了。
+- 還是手動的：崩了之後用戶得自己進設置 → 關於 → 偵錯 → 儲存日誌；
+  不及時按，logcat 環形緩衝區（通常 256KB–1MB 一個 buffer）就輪轉掉。
+- 所以用戶說「日誌好像不統計語音輸入的崩潰」是對的：不是他沒找對
+  地方，是這三條加起來，語音崩注定留不下痕。
+
+### 附註：任務單寫的「7 個階段日誌點」與卡裡的「五點」
+
+- 實查 main `9604e6f` 的 `OfflineVoiceInput.kt`：`Log.i` 共 **7 行**——
+  L300 `voice recording started`、L406 `voice recording stopped`、
+  L446 `voice creating engine`、L477 `voice recognized`、L592
+  `voice text committed`、L598 `voice text pending`、L610
+  `voice no text recognized`。
+- 其中 **5 個是 v1.0.27-5 的階段錨點**（v1.0.45 卡 §6.4、v1.0.46 卡尾
+  皆寫「五點」）：started／stopped／creating-engine／recognized／
+  committed；另 2 行（pending／no-text）是 `finishWithText` 的分支
+  結果，不是階段。
+- 本卡以實查為準：5 錨點＋2 分支，§3 的落盤表把 7 行全列進去，一行不漏。
+
+## §3 語音流程呼叫鏈與落盤點
+
+### §3.1 呼叫鏈（遠端 main `9604e6f` 實查，行號是該 blob 的行號）
+
+檔案：`app/src/main/java/helium314/keyboard/latin/voice/OfflineVoiceInput.kt`
+（blob `9a2937f74446484f353ee826ce69b3305bf13af1`，632 行）。
+本地舊倉 `~/workspace/tuxun-keyboard-project/` 是 v1.0.0 舊版快照，
+以下一律以遠端 main blob 為準。
+
+```
+麥克風鍵 → LatinIME.onEvent(VOICE_INPUT)
+  → OfflineVoiceInput.onVoiceKeyPressed          L124（IDLE 才起，RECORDING 點了停，PREPARING／RECOGNIZING 點了沒反應）
+    → start()                                    L224
+      → 無可用模型：voice-model-prepare 執行緒 → VoiceModelDownload.prepare（拷貝 82MB）
+      → startAfterModelCheck（權限：沒授權走 VoicePermissionActivity）
+    → startRecording()                           L278（state=RECORDING，錄音列出現，Log.i L300）
+      → voice-recording 執行緒 → runRecording()  L306（建 AudioRecord）
+        → OFFLINE：runRecordingOffline()         L354（先錄音、後建引擎；3 秒靜音或 60 秒上限停）
+          → decodeOfflineSamples()              L426（state=RECOGNIZING，Log.i L446）
+            → ParaformerVoiceEngine.create()     L450 → 建引擎（H1 修復點，L226 傳 null）
+            → engine.recognize(allSamples)      （整段解碼，一次出字）
+          → finishWithText()                    L582（commitText 進輸入框，Log.i L592；無輸入連接時存 pendingText）
+        → ONLINE：runRecordingOnline()           L482（串流模型：建引擎 L491 → createStream → 邊錄邊 decode）
+          → finishWithText()                    L582
+```
+
+今天的盲區正在 `decodeOfflineSamples` 裡：L446 `voice creating engine`
+是死前最後一行，L477 `voice recognized` 是活著回來才有的一行——死在
+建引擎還是死在解碼裡，兩行之間沒有任何標記。本版在中間補兩行
+（`engine-created`、`recognizing`），死在哪一段就一目了然。
+
+### §3.2 落盤點表（10 個寫點，緊貼現有 Log.i／Log.e 行，不改流程）
+
+寫點的寫法見 §4.3。步驟名用英文小寫加連字號，與現有 Log.i 的訊息
+前綴一一對應；參數只記階段和字數，**絕不記辨識出的文字內容**
+（v1.0.27-5 的規矩）。
+
+| # | 步驟名 | 寫在哪（OfflineVoiceInput.kt） | 寫在什麼之前／之後 | 關鍵參數 |
+|---|--------|-------------------------------|-------------------|----------|
+| 1 | `session-start`（新增） | `onVoiceKeyPressed` L124，IDLE 分支 | `start()` 之前 | `model=<id>`、`state=IDLE` |
+| 2 | `prepare-start`／`prepare-done`（新增） | `start()` L224，`voice-model-prepare` 執行緒前後 | prepare 呼叫前／回來後 | `ready=true/false`、`ms=<耗時>` |
+| 3 | `recording-started` | `startRecording` L278，現有 Log.i L300 同處 | 錄音執行緒起後 | `model=<id>` |
+| 4 | `recording-stopped` | `runRecordingOffline`，現有 Log.i L406 同處 | 拼整段音訊之前 | `model=<id>`、`samples=<總幀數>`、`ms=<錄音耗時>` |
+| 5 | `creating-engine` | `decodeOfflineSamples` L426，現有 Log.i L446 同處 | **`ParaformerVoiceEngine.create` 之前，先寫** | `model=<id>`、`dir=voice-model` |
+| 6 | `engine-created`（新增） | `decodeOfflineSamples`，`create` 回來非 null 後 | create 回來之後、recognize 之前 | `model=<id>`、`ms=<建引擎耗時>` |
+| 7 | `recognizing`（新增） | `decodeOfflineSamples`，`engine.recognize` 之前 | **recognize 之前，先寫** | `model=<id>`、`samples=<總幀數>` |
+| 8 | `recognized` | `decodeOfflineSamples`，現有 Log.i L477 同處 | recognize 回來之後 | `model=<id>`、`chars=<字數>`（不記文字） |
+| 9 | `committed`／`pending`／`no-text` | `finishWithText` L582，現有 Log.i L592／L598／L610 同處 | commit／存 pending／判空之後 | `chars=<字數>` |
+| 10 | 錯誤分支（8 條，各寫一行） | 各 `catch` 裡 Log.e 同處：prepare-failed L242、audiorecord-failed L334、offline-recording-failed L396、offline-engine-create-failed L458、offline-recognize-failed L472、online-engine-create-failed L496、online-stream-create-failed L507、online-decode-failed L534、online-recording-failed L552 | 寫在 Log.e 同處，`error=` 後跟異常類名（不記完整堆疊，堆疊還在 Log.e 的內存日誌裡） | `model=<id>`、`error=<異常類名>` |
+
+讀檔口訣（給用戶和下一路）：診斷檔最後一行就是死前最後一步——
+停在 `creating-engine`＝死在建引擎；停在 `recognizing`＝死在解碼裡；
+停在 `recording-started`＝死在錄音裡；走到 `committed`＝沒死，出字了。
+
+### §3.3 串流模型（ONLINE 路）同款覆蓋
+
+- ONLINE 路的建引擎在 `runRecordingOnline` L482，呼叫點 L491
+  `SherpaVoiceEngine.create(appContext, descriptor)`（H1 第二處，
+  L85 傳 null）。落盤點與 OFFLINE 路同表：`creating-engine` 寫在
+  L491 之前，`engine-created` 寫在回來之後；`recognizing` 對應每次
+  `decode` 迴圈太吵不寫，只寫 `stream-created`（`createStream`
+  回來後，L507 附近）與 `finished`（`engine.finish` 回來後）。
+- 下載中心不動：`VoiceModelDownloader` 只管下載、驗證、寫進
+  `filesDir/voice-models/<id>`，它不建引擎（v1.0.46 卡 §4 實查結論）；
+  兩條引擎路都走 `OfflineVoiceInput`，§3.2 的表即覆蓋全部模型，
+  含已下載的與將來下載的。
+
+## §4 診斷檔：放哪、叫什麼、長什麼樣、怎麼寫
+
+### §4.1 決策一：放 `noBackupFilesDir`，不放 `filesDir`
+
+檔名：**`voice-diagnostic.log`**，輪轉檔 **`voice-diagnostic.log.1`**。
+完整路徑：`/data/user/0/com.tuxun.keyboard/no_backup/voice-diagnostic.log`
+（`context.noBackupFilesDir`，包名 `com.tuxun.keyboard`）。
+
+選 `noBackupFilesDir` 的四條理由（缺一條都不算想清楚）：
+
+1. **filesDir 會跟著上雲。** `AndroidManifest.xml` L35–36：
+   `android:allowBackup="true"`＋`fullBackupContent="@xml/backup_rules"`；
+   `backup_rules.xml`（blob `ab767e0f2e17563944ea7661364897fd76f0a9b6`）
+   只排除了 `emoji_kitchen/` 和 `signal_emoji/`——診斷檔放 filesDir，
+   預設就會進 Auto Backup，上傳到用戶的 Google 備份裡。
+   `noBackupFilesDir` 是平台保證不備份的目錄（`no_backup` domain
+   永遠不進備份），不用改 backup_rules、不靠人記得排除。
+2. **診斷是裝置專屬、可再生的數據，不該上雲。** 它只在這台手機、
+   這次崩潰有意義；換台手機還原一份舊診斷檔除了佔備份額度，
+   沒有任何用。診斷不上雲、不佔額度、不進別台手機。
+3. **與模型分開，互不干擾。** 模型住在 `filesDir/voice-model`
+   （`VoiceModels.dir` L147–148＝`File(context.filesDir, descriptor.dirName)`，
+   內置 `BUILTIN_DIR_NAME = "voice-model"` L43）；診斷檔另住
+   `no_backup`，`isModelInstalled` 的大小檢查、下載中心的目錄
+   列表永遠看不到它，不會被誤當模型檔。
+4. **零新權限。** 私有目錄本來就能讀寫；不加
+   `READ_EXTERNAL_STORAGE`、不加任何新權限。
+
+誠實說明（實裝路寫進回報，不許含糊）：**清除資料會連 `no_backup`
+一起清掉**——診斷檔只保證「進程死後還在」，不保證「清資料後還在」。
+這是可接受的：它的任務是扛住進程死，不是扛住清資料；要長期留著
+就按 §5 匯出成 txt，匯出的檔在用戶手裡，不在 App 私有目錄裡。
+
+### §4.2 格式：一行一條，時間戳＋版本＋步驟＋參數
+
+```
+2026-12-11T02:53:07+08:00 [1.0.47/10047] session-start model=builtin
+2026-12-11T02:53:07+08:00 [1.0.47/10047] recording-started model=builtin
+2026-12-11T02:53:12+08:00 [1.0.47/10047] recording-stopped model=builtin samples=80000 ms=5012
+2026-12-11T02:53:12+08:00 [1.0.47/10047] creating-engine model=builtin dir=voice-model
+2026-12-11T02:53:18+08:00 [1.0.47/10047] engine-created model=builtin ms=6238
+2026-12-11T02:53:18+08:00 [1.0.47/10047] recognizing model=builtin samples=80000
+2026-12-11T02:53:19+08:00 [1.0.47/10047] recognized model=builtin chars=29
+2026-12-11T02:53:19+08:00 [1.0.47/10047] committed chars=29
+```
+
+- 時間戳：ISO-8601 本地時間＋時區偏移（`+08:00`），不用 `LogLine`
+  那套無時區的 `LocalDateTime.now()`——診斷要能對上用戶說的
+  「02:53 那次」。
+- 版本：`[versionName/versionCode]`，每行都帶——用戶可能先崩、
+  後升級、再來看檔，沒版本號就分不清是哪一版留下的行。
+- 步驟名：§3.2 的表，一字不差。
+- 參數：`key=value`，空格分隔；只記階段、模型、字數、耗時、錯誤類名。
+  **絕不寫辨識出的文字內容、絕不寫音訊、絕不寫完整堆疊**——診斷檔
+  是用戶要發出來的東西，裡面不能有他說的話。
+- 一行一條，`\n` 結尾，純文字 UTF-8，不用 JSON、不壓縮——用戶在
+  手機上用任何文字 App 都能直接打開看。
+
+### §4.3 寫法：每次都 open → 寫 → flush → fsync → close
+
+- 新檔：`VoiceDiagnosticLog`，放在 `voice` 包（與 `OfflineVoiceInput`
+  同包，約 60 行）。函數簽名收一個 `File`——生產傳
+  `File(context.noBackupFilesDir, "voice-diagnostic.log")`，測試傳
+  暫存檔；寫入器本身不碰 `Context`，純 JVM 可測。
+- 每次寫一行都是一次完整的 open（append 模式）→ 寫 → `flush()` →
+  `FileDescriptor.sync()`（fsync）→ close；**不跨呼叫緩衝**。
+  進程死在 native 裡時，沒 fsync 的行可能還在內核緩衝區裡——
+  fsync 是「進程死了檔案還在」這句話成立的唯一保證。
+- `synchronized` 單鎖：voice-recording 執行緒和主執行緒（`finishWithText`
+  經 `mainHandler.post` 回主執行緒）不會把兩行寫交錯。
+- **永不拋**：寫入器全程 `runCatching` 包住，磁碟滿了、目錄沒了、
+  權限怪了，一律靜默吞掉——診斷絕不能拖垮語音本身。寫失敗不彈
+  Toast、不記 Log.e（Log.e 自己也是內存日誌，寫了也沒用）。
+- 成本：一次語音約 10–15 行，每行一次小 fsync；主執行緒上只有
+  2 行（`session-start` 在按鍵時、`committed` 在回主執行緒時），
+  每次一毫秒級——不為這點成本另開執行緒寫，簡單就是可靠。
+- 寫入器不管 `Log.i`：現有 7 行 `Log.i` 原地不動，落盤是並排多寫
+  一行，不是取代。
+
+### §4.4 輪轉／大小上限：絕不無限長
+
+- 寫入前檢查大小：現檔 **>256KB** 時，把現檔 rename 成
+  `voice-diagnostic.log.1`（舊 `.1` 先刪），重開新檔。
+- 總上限 **512KB**（現檔 256KB＋輪轉檔 256KB）。一行約 120 字節，
+  256KB 約 2000 行，一次語音 10–15 行——夠存上百次語音，
+  同時永遠不會把磁碟寫爆。
+- 輪轉只在寫入前發生，不另開清理執行緒、不設定時任務。
+- 匯出（§5）時現檔＋`.1` 一起寫出去，`.1` 在前、現檔在後，中間
+  一行 `--- rotated ---` 分段，免得用戶以為順序亂了。
+
+## §5 日誌入口：接哪、長什麼樣
+
+### §5.1 決策二：接在關於頁「偵錯」組，SAVE_LOG 下一行
+
+位置：`AboutScreen.kt` 的 `SettingsGroup(title =
+stringResource(R.string.settings_group_about_debug))`（字串 "Debug"，
+L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
+下面，成為該組第二行。
+
+為什麼接這裡（三條理由）：
+
+1. **用戶已知的習慣就在這裡。** 「存日誌」本來就在關於 → 偵錯；
+   語音診斷是另一種日誌，放同一個組，用戶不用學新路徑。
+2. **不新增頁、不新增路由。** 對話框開在 AboutScreen 裡面，
+   `SettingsRoutes`（blob `c23ecf343ab09fc421bbc2aa188f4712268059f6`）
+   一行不動——v1.0.9 的路由驗證教訓（未知路由會讓整個設置頁
+   啟動即崩）碰都不碰。
+3. **現成匯出寫法可抄。** SAVE_LOG 的 SAF 匯出（L296–310，
+   `ACTION_CREATE_DOCUMENT`＋`openOutputStream`）就是本行匯出
+   的樣板，連檔名日期格式（`yyyy-MM-dd_HH-mm-ss`）都照抄。
+
+為什麼不選另外兩個地方：
+
+- **不選 DebugScreen**（`DebugScreen.kt`，blob
+  `b03505a999512780bc0198ebcee6888504f074b6`）：它是藏起來的頁——
+  要在關於頁版本號上連點 5 下（`AboutScreen.kt` L206–210，
+  `PREF_SHOW_DEBUG_SETTINGS`）才出現，用戶找不著；且那頁是開關頁
+  （偵錯模式、建議資訊開關），不是看日誌的地方。
+- **不選 VoiceModelScreen**（`VoiceModelScreen.kt`，blob
+  `fc3a0e7d0b84fe2b419069308d37e0fe5dc8a4bf`）：那是下載中心；
+  它的「關於」組三行全是靜態說明（`onClick = { }` 的死行），
+  不是放功能的 pattern；日誌只放一個地方，不拆兩處。
+
+### §5.2 決策三：Preference 行＋對話框，長這樣
+
+- **行**：照 M3E 分組卡走，與 SAVE_LOG 同款 `Preference` 行——
+  左圖示、標題、副標題，點了有反饋。圖示用
+  `sym_keyboard_voice_rounded`（麥克風），與 SAVE_LOG 的
+  `ic_settings_about_log` 區分開，一眼看出這行是語音的。
+  標題／副標題見 §5.3。
+- **對話框**：點行之後彈 M3E `AlertDialog`，內容是診斷檔最後
+  **40 行**（唯讀、等寬字、可捲動到底、長行換行）；檔是空的
+  （一次語音都沒跑過）就顯示 `voice_diagnostic_empty` 的文案，
+  不彈空框。按鈕兩個：**[匯出]**、**[關閉]**（M3E TextButton）。
+- **匯出**：沿用 SAVE_LOG 的 SAF 寫法（`ACTION_CREATE_DOCUMENT`，
+  `text/plain`），檔名
+  `<App名>_voice_diagnostic_<yyyy-MM-dd_HH-mm-ss>.txt`
+  （App 名空格轉底線，與 SAVE_LOG 同式）；內容＝現檔＋`.1`（§4.4
+  的分段寫法）。匯出的 txt 就是用戶在聊天裡發給我的那個檔——
+  「能看、能匯出、能發給我」三件事，一行全辦了。
+- **不另建「日誌頁」**：40 行對話框夠看最後一次語音的全過程；
+  要看更早的，匯出的 txt 裡全有。一個新頁面是多餘的重量。
+
+### §5.3 字串（res/values/strings.xml，英文，沿用現有慣例）
+
+`strings.xml`（blob `cdc7bdd2520d78a7b1f923ec919ccce408f67bb4`，
+1534 行）裡的現有語音字串全是英文（`voice_listening`、
+`voice_recognizing`、`save_log` = "Save log"），新字串同樣寫英文；
+翻譯走現有流程，不手寫中文。
+
+- `voice_diagnostic_title`："Voice diagnostic"
+- `voice_diagnostic_summary`："Last voice run, step by step — still here after a crash"
+- `voice_diagnostic_empty`："No voice run recorded yet"
+- `voice_diagnostic_export`："Export diagnostic"
+
+## §6 實裝步驟（按順序做）
+
+1. 取回遠端 main `9604e6f`，核對 DESIGN.md 行數（4958）與本卡錨點；
+   升版 versionCode **10047**／versionName **1.0.47**。
+2. 新增 `VoiceDiagnosticLog`（voice 包）＋單測（§7.1）：格式一行一條、
+   輪轉 256KB→`.1`、永不拋、雙執行緒不交錯。
+3. `OfflineVoiceInput` 加 §3.2 的 10 個寫點：每寫點緊貼現有
+   `Log.i`／`Log.e` 行，`creating-engine` 與 `recognizing` 務必寫在
+   呼叫**之前**；不改流程、不改狀態機、不改簽名。
+4. `AboutScreen` 偵錯組加一行＋對話框（最後 40 行）＋SAF 匯出；
+   字串 4 條（§5.3）；`SettingsRoutes` 不動。
+5. 跑 §7 的驗收：新單測 → 本地核心單測 → host 探針 → CI voice-e2e
+   （T1→T2→T3a，沿用 v1.0.46 的跑法：`bash tools/voice/run_e2e.sh`，
+   workflow `.github/workflows/voice-e2e-test.yml` 不動）。
+6. 回歸（§7）＋出貨 APK 守線（arm64-v8a only、wav 不進 APK、
+   啟動器圖標 sha 不變）。
+7. 寫驗證報告＋回報，按 §8 擇一口徑。生產碼語音行為一行沒動，
+   交付第一句寫清「這版沒動語音行為，只加了語音診斷落盤」，
+   再說能不能裝、等不等真機。
+
+## §7 驗收（本版必過，缺一項不算做完）
+
+1. **新單測（寫入器，純 JVM，傳暫存檔）：** 格式一行一條（時間戳＋
+   `[1.0.47/10047]`＋步驟名＋參數，正則核對）；寫滿 256KB 觸發輪轉，
+   現檔 ≤256KB 且 `.1` 存在、最新一行在現檔裡；磁碟寫失敗（傳一個
+   不可寫的 File）不拋、不崩；雙執行緒各寫 100 行，檔裡 200 行
+   一行不交錯、不丟。
+2. **接線單測（Robolectric，沿用 `VoiceKeyFlowTest` 的假音訊＋假辨識）：**
+   按一次語音鍵，診斷檔裡的步驟按順序出現——`session-start` →
+   `recording-started` → `recording-stopped` → `creating-engine` →
+   `engine-created` → `recognizing` → `recognized` → `committed`；
+   假辨識拋錯時檔尾是 `recognize-failed`；假辨識回空字時檔尾是
+   `no-text`。
+3. **T1／T2／T3a 再驗**（CI voice-e2e，`run_e2e.sh`，沿用 v1.0.46
+   第九輪跑法）：T1 綠、T2 出字（trim 後非空且 ≥10 字元）、T3a 綠；
+   三段耗時印進報告。加一項本版專屬斷言：T2 跑完（無論死活），
+   診斷檔最後一行必須是 `creating-engine` 或 `engine-created`——
+   進程死也留痕的證據鏈，不許只在活著的時候驗。
+4. **Host 探針兩段 wav 再跑一遍。** `tools/voice/host_paraformer_probe.py`，
+   0.wav／1.wav 都出字；sherpa-onnx 2.0.1、ORT 版本印出作記錄。
+5. **本地核心單測全綠。** `./gradlew testRunTestsUnitTest` 全綠，
+   含語音三檔測試與核心單測 147/147＋新增。
+6. **空池對照逐字一致。** Probe110c／131／132／133／135 與
+   v1.0.45 基線（`hidden/v145-work/logs/probe*-145.log`）逐字一致，
+   除毫秒噪聲外零差異。本版不動打字碼，任一差異＝污染，停下回報。
+7. **紅線：** qqq／zxw／shg 零候選、fan→方 #9 全守。
+8. **E 組／F 組不動：** E 組 27 條、F 組 6 項與 v1.0.45 基線一致。
+9. **出貨 APK 守線：** 不帶 `-PvoiceTestX86` 的 `assembleDebug`
+   仍只有 arm64-v8a 的 .so（`unzip -l` 核對）；wav 不進 APK；
+   啟動器圖標 sha 與 v1.0.46 一致。
+10. **真機驗收（等你真機看看）：** 點麥克風、說話 10 秒——兩種結果
+    都可診斷：(a) 出字進輸入框 → 診斷檔尾行是 `committed`；
+    (b) 還是崩 → 重新開 App → 設置 → 關於 → 偵錯 → 語音診斷 →
+    看最後一行停在哪一步 → 匯出 → 把 txt 發到聊天裡。CI 綠、包能裝
+    都不能代替他真機驗收。
+
+## §8 兩種可能結論的回報口徑（實裝路按實測擇一，不許混寫）
+
+- **結論一——崩沒了（診斷檔尾行是 `committed`）：**
+  用戶口徑：「點麥克風不崩了，說的話能變成字進輸入框；診斷檔
+  最後一行是 committed。」技術句：「T2／T3a 出字、診斷檔全程
+  落盤、尾行 committed；T1 照常綠；回歸與 v1.0.45 基線一致。」
+  再補一句：本版的功勞只是「看得見」，修崩的功勞是 v1.0.46 的 H1。
+- **結論二——崩還在，但看得見（診斷檔尾行停在某一步）：**
+  用戶口徑：「還是崩，但這次知道死在哪一步了：診斷檔最後一行是
+  ……（照貼）。」技術句：貼檔尾最後 5 行＋模型＋版本，寫清停步
+  （建引擎／解碼／錄音／提交）；不許寫「已修復」「已優化」。
+- **本版無論如何不許寫「修好了語音」。** 本版只加診斷，修崩是
+  下一版拿著診斷檔做的事；寫「修好了」就是說假話。
+- 跑者側／網絡側失敗重跑才綠的，如實寫「跑者那邊斷了，重跑綠的」，
+  不許記成「修好了 CI」；本地全過、CI 紅了，如實寫
+  「本地全過、CI 紅在編譯／某步」，不許說「沒問題」。
+
+## §9 誠實邊界／不許做的事
+
+- 本版是加診斷，不是修引擎：引擎、模型、config、拷貝、狀態機、
+  下載中心全不動；修不好就按 §8 結論二說，不許把「加了日誌」
+  寫成「修好了語音」——v1.0.46 的教訓就是「只加了日誌不算修好」。
+- 不許用假辨識冒充真引擎出字；不許把「本地／host 綠」寫成
+  「手機上修好了」；他真機沒回話之前一律寫「等你真機看看」。
+- 診斷檔裡絕不出現他說的話（§4.2）：只記階段、字數、耗時、
+  錯誤類名；寫錯一行含文字內容的，就是隱私事故。
+- 不碰：Vosk、換模型、拆語音鍵、相對路徑備援、zhg→中國、
+  書寫 UI 三項、rime-ice 重生成路；不要繞過系統執行風險檢查。
+
+## 附錄：數字索引（每個數字出處）
+
+- main `9604e6f`（v1.0.46；本卡 §0；遠端 ref 實查 2026-12-11）。
+- DESIGN.md 4958 行、565,824 B，blob
+  `80e64aa70c26fd087e171932bee75fd2d9e56116`（gh_api 實查）。
+- 使用者回報：2026-12-11 02:53，「語音還是一樣。日誌好像不統計
+  語音輸入的崩潰。」
+- H1 兩處現況：`ParaformerVoiceEngine.kt`
+  `a463fe4a35516b609ed6d62fbf4defb275c57e4e`（274 行；create L207、
+  兇手行 L226）；`SherpaVoiceEngine.kt`
+  `674177bda1cd61cb6cdf0e71e40ad3faac3bb860`（132 行；create L52、
+  兇手行 L85）；`OfflineVoiceInput.kt`
+  `9a2937f74446484f353ee826ce69b3305bf13af1`（632 行；呼叫方 L450／L491）。
+- 日誌三原因原文：`Log.kt`
+  `3a6ea2b041d26ffa389ef1dcc476a097cfa72872`（98 行；L12／L74–78／
+  L81／L84）；`AboutScreen.kt`
+  `92524953a9b70bc4c3367dfe1bc47b3c0cb2f521`（349 行；SAVE_LOG
+  L296–310，`logcat -d -b all *:W` L308；版本號五連點 L206–210）；
+  全倉無崩潰上報（樹實查 2034 項，無 UncaughtExceptionHandler／
+  ACRA／Crashlytics／Firebase／Sentry／BugSnag／Application 子類）。
+- 階段日誌：`OfflineVoiceInput.kt` 的 `Log.i` 7 行（L300／L406／
+  L446／L477／L592／L598／L610），其中 v1.0.27-5 錨點 5 個
+  （started／stopped／creating-engine／recognized／committed；
+  v1.0.45 卡 §6.4、v1.0.46 卡尾）。
+- 診斷檔決策：`AndroidManifest.xml`
+  `464cbebd6a021fc1fc50efdf78727baebaa00cd8`（196 行；allowBackup
+  L35–36）；`backup_rules.xml`
+  `ab767e0f2e17563944ea7661364897fd76f0a9b6`（只排除
+  emoji_kitchen／signal_emoji）；`VoiceModels.kt`
+  `b6ca25cdf14a1596317bc58cd735070faf76e841`（181 行；`dir` L147–148，
+  `BUILTIN_DIR_NAME` L43）。
+- 入口決策：`DebugScreen.kt`
+  `b03505a999512780bc0198ebcee6888504f074b6`（180 行）；
+  `VoiceModelScreen.kt`
+  `fc3a0e7d0b84fe2b419069308d37e0fe5dc8a4bf`（374 行）；
+  `SettingsRoutes.kt`
+  `c23ecf343ab09fc421bbc2aa188f4712268059f6`（48 行）；
+  `strings.xml`
+  `cdc7bdd2520d78a7b1f923ec919ccce408f67bb4`（1534 行；
+  `save_log` L963、`settings_group_about_debug` L125、
+  `settings_screen_about` L949）。
+- 診斷檔：`voice-diagnostic.log`＋`.1`，各 256KB、總上限 512KB，
+  一行約 120 字節，一次語音約 10–15 行。
+- T1 第九輪：prepare-copy 1546ms、engine-create 6238ms、0.wav
+  781ms 29 字、1.wav 780ms 26 字、done 7826ms
+  （`hidden/v145-work/report.md` §2、`impl/voice-logs-9/voice145-t1.log`）。
+- T2 兩次坐實、T3a 兩次同款死（第八、九輪；
+  `impl/voice-logs-8/`、`voice-logs-9/` 的 `t2.log`／`t3a.log`）。
+- Host 探針第九輪：engine-create 911ms、0.wav 78ms 29 字、1.wav
+  71ms 26 字（sherpa-onnx 2.0.1、ORT 1.28.2）。
+- 模型：model.int8.onnx 81,828,675 B、tokens.txt 75,352 B
+  （`ParaformerVoiceEngine.kt` 檔頭＋v1.0.45 報告 §5）。
+- 官方預期輸出 0.wav 30 字、1.wav 24 字（sherpa 官方文件；
+  v1.0.45 卡 §4）。
+- 核心單測 147/147；探針基線檔
+  `hidden/v145-work/logs/probe*-145.log`
+  （Probe135 A–D failures=0）。
+- 紅線 qqq／zxw／shg 零候選、fan→方 #9；E 組 27 條／F 組 6 項
+  （CHECKPOINT v1.0.44／v1.0.45 節）。
+- voice-e2e：`.github/workflows/voice-e2e-test.yml`
+  `fa7c660b16582f72185e6ef80e6c837ed26f7699`（144 行；
+  `bash tools/voice/run_e2e.sh`）。
