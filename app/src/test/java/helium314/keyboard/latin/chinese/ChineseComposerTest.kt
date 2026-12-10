@@ -1140,18 +1140,20 @@ class ChineseComposerTest {
     }
 
     @Test fun correctionTierWeakAssemblyShengwanfan() {
-        // v1.0.37-0: same shape — 生晚饭 is a weak assembly (weakest
-        // chunk 晚饭 75725 < 160k), so the partial chengwanfan block
-        // (six single characters, each 1/3) inserts at 0 and 成 is #1
-        // again. The intended 盛碗饭 is still MISS — this test pins
-        // the #1 slot, not the intent.
+        // v1.0.40-0: superseded by the supplement — 盛碗饭 is now a
+        // product-decided dictionary entry (DESIGN.md v1.0.40 card,
+        // freq 20000), so shengwanfan is exactly convertible: the
+        // whole-key word takes #1 and the correction tier stays off
+        // (hint NONE), same as the chidianfan hint disappearance in
+        // the same card. The v1.0.37 pin (成 #1 via the chengwanfan
+        // block, 盛碗饭 MISS) only held while 盛碗饭 was absent from
+        // the dictionary; the weak 生晚饭 assembly no longer surfaces
+        // at all once the exact word exists.
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("shengwanfan")
         val top = c.candidates.take(12).map { it.text }
-        assertEquals("成", top[0], "shengwanfan: $top")
-        assertTrue(top.indexOf("生晚饭") > 0, "shengwanfan: $top")
-        assertTrue("盛碗饭" !in top, "shengwanfan: $top")
-        assertEquals("shengwanfan → chengwanfan", c.correctionHint)
+        assertEquals("盛碗饭", top[0], "shengwanfan: $top")
+        assertNull(c.correctionHint)
     }
 
     @Test fun correctionTierCompleteBlockXihuna() {

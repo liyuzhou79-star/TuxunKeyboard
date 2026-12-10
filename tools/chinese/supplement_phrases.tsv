@@ -1,0 +1,40 @@
+# TuxunKeyboard supplement phrases — product-decided dictionary entries.
+# Format: <pinyin key, syllables separated by single spaces>\t<word>\t<freq>
+# Source of truth for these 24 entries; merged into pinyin_simp.dict by
+# tools/chinese/build_dicts.py (supplement overrides on (key, word) conflict).
+# NOT from rime-ice: each line is a deliberate product decision from the
+# v1.0.38 design card (DESIGN.md, v1.0.38-2), E-group 27 phrase check.
+# Freq 20000 uniform: inside the existing whole-phrase range
+# (卖月饼 139 ... 接电话 37965, 坐地铁 7355), level with the same-family
+# seam words 杯水 20065 / 杯酒 20170, 2x above the 10k assembly /
+# correction floors so the words also serve as assembly chunks and
+# correction targets, and low enough that mid-typing completions (F/2)
+# never bury a high-frequency word (see design card §v1.0.38-1).
+# Excluded by design (see card): 买点东西 / 买点菜 (buy-vs-sell needs
+# corpus verification, v1.0.36 NOTES §6 standing rule) and 坐地铁
+# (already in the dictionary under its correct key; the defect is
+# segmentation, fixed by the separate cut-tie-backtrack design).
+he bei jiu	喝杯酒	20000
+liang bei jiu	两杯酒	20000
+gan bei jiu	干杯酒	20000
+duan bei shui	端杯水	20000
+duan bei jiu	端杯酒	20000
+shao bei shui	烧杯水	20000
+chi dian fan	吃点饭	20000
+zuo dian fan	做点饭	20000
+he bei nai cha	喝杯奶茶	20000
+he bei ka fei	喝杯咖啡	20000
+liang bei cha	两杯茶	20000
+dao bei jiu	倒杯酒	20000
+jie bei shui	借杯水	20000
+jie bei jiu	借杯酒	20000
+jie dian hua	借电话	20000
+mai yue bing	买月饼	20000
+na bei shui	拿杯水	20000
+si bei shui	四杯水	20000
+he zao cha	喝早茶	20000
+he bai jiu	喝白酒	20000
+shao wan fan	烧晚饭	20000
+chi jian bing	吃煎饼	20000
+he wan tang	喝碗汤	20000
+sheng wan fan	盛碗饭	20000

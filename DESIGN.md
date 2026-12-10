@@ -3412,3 +3412,97 @@ E 组 27 条（写清每条预期名次；shengwanfan 写「胜者 成、意向 
 ③ `AdvancedTypo` 系统性韵母内换位与 `xh` 换位（需读 libime `pinyindata.cpp` 源码原文再定规则，不凭报告一句话补）。
 ④ 前后鼻音“韵母对只对完整音节生效”若实装后探针或真机反馈某对在前缀路径上污染首选，再单独给该对加门（v1.0.39-5 的留口子）。
 ⑤ Rime `spelling_correction` 合法异写（`nue=nve、gun=guen、gui=guei、jiu=jiou`）是否纳入（与 K6 方向冲突，需先定方向规则）。
+
+## 鲸鱼键盘 v1.0.40 设计卡（打字：E 组 24 条补表）
+
+## v1.0.40-0. 总览／测量基线
+
+- 任务：E 组 27 条核查收尾——24 条进词典补表，3 条不补。只做设计卡，不动生产码、不升版、不派 CI（实装另派路）。
+- 核查来源：v1.0.38 设计工作（`hidden/v138-work/design/NOTES.md` §1–§3，远端 main v1.0.37 代码＋真词典实测）；模拟验证：本版在 v1.0.39 代码上重跑并补全（`hidden/v140-work/design/NOTES.md`，Probe140sim）。
+- 基线（实测＋API 取回原文，行号皆指远端 main `226dbc6a`＝v1.0.39）：DESIGN.md 3414 行；`build.gradle.kts` versionCode 10039／versionName 1.0.39；核心单测 135 题全过（`hidden/v140-work/design/core-base140.log`）；本地旧仓 `~/workspace/tuxun-keyboard-project/` 是 v1.0.0 旧版快照，本卡不以它为准，所有数字皆以远端 main blob 与本地 harness 实测为准。
+- 现状（远端 main 原文，已核对）：
+  - 词典：`app/src/main/assets/chinese/pinyin_simp.dict`，437,111 条，14,160,807 B，blob `f6faf5bf392bf5a973b91ed122e6ec1bf1388e01`（v1.0.39 没动词典，与 v1.0.37 同一 blob）。
+  - 词典生成：`tools/chinese/build_dicts.py`（rime-ice @927e1cf → `pinyin_simp.dict`；`--rime-ice`／`--chewing-data`／`--out` 三参），**没有 `--supplement` 选项**；`app/src/main/assets/chinese/README.md` 只有两行来源（rime-ice／libchewing-data）。
+  - 机制（v138 NOTES §1，读码定罪，本版未重翻、只重验）：整 key 有词典词 → 整词门开，拼装不跑，该词直接进全长 pass 计分（分數＝頻度）；全長 pass 裡剩下的競爭者只有模糊音變體（／8，final-only 有 cap）與逐音節糾正（／16，`CORRECTED_MIN_FREQ` 10k 底）；糾正層在整 key 可轉換時不開火（`exactlyConvertible`）。v138 的殘留底線實測（27 條全數 F>0、模糊音變體 exact 命中 0 條、逐音節糾正 ≥10k 0 條）是補表能拿 #1 的依據，本版模擬逐條證實（見 v1.0.40-2）。
+  - v1.0.39 代码变化（本版 harness 已同步，见 NOTES §1）：`ChineseEngine.kt` 加 ian/iang、uan/uang 两对模糊音＋Rime 式 key_correction K1–K11；`PinyinOptions.kt` 加 `IAN_IANG`／`UAN_UANG`；其余四档与 v1.0.37 一字不差。Probe110c／131／132／133 在 v1.0.39 代码上与 v136 基线 diff 只有毫秒噪声（110c／133 逐字一致），v1.0.39 的引擎改动没扰动任何一条旧探针行为。
+
+## v1.0.40-1. 补表 24 条＋频度依据＋防假阳性
+
+- 补表文件（新档）：`tools/chinese/supplement_phrases.tsv`，格式 `key\tword\tfreq`（key 音节间单空格）。24 条如下，频度统一 20000：
+
+| key | 词 | key | 词 |
+|---|---|---|---|
+| he bei jiu | 喝杯酒 | jie dian hua | 借电话 |
+| liang bei jiu | 两杯酒 | mai yue bing | 买月饼 |
+| gan bei jiu | 干杯酒 | na bei shui | 拿杯水 |
+| duan bei shui | 端杯水 | si bei shui | 四杯水 |
+| duan bei jiu | 端杯酒 | he zao cha | 喝早茶 |
+| shao bei shui | 烧杯水 | he bai jiu | 喝白酒 |
+| chi dian fan | 吃点饭 | shao wan fan | 烧晚饭 |
+| zuo dian fan | 做点饭 | chi jian bing | 吃煎饼 |
+| he bei nai cha | 喝杯奶茶 | he wan tang | 喝碗汤 |
+| he bei ka fei | 喝杯咖啡 | sheng wan fan | 盛碗饭 |
+| liang bei cha | 两杯茶 | dao bei jiu | 倒杯酒 |
+| jie bei shui | 借杯水 | jie bei jiu | 借杯酒 |
+
+- 频度 20000 的依据（四条，缺一不可）：① 落在现有整短语条目区间中段（卖月饼 139 … 接电话 37965，坐地铁 7355）；② 与同系接缝词同量级（杯水 20065／杯酒 20170）；③ ≥10k，新词能当拼装块（更长输入如喝杯酒了）与纠正目标（`CORRECTED_MIN_FREQ` 10k、`CORRECTION_TIER_MIN_FREQ` 1k 两道底都过）；④ 中途前缀 F/2=10000 不埋高频补全（`daobeij` 到北京 63150 仍守 #1，见 v1.0.40-2 G 组）。**不写百万级频度——没有语料数字撑腰的高频度就是编造。**
+- 防假阳性（逐项写死，实装路照此自查）：
+  1. `jiedianhua → 借电话` 只拿 **#2**，不是 #1：接电话 37965 是真实高频短语，守 #1；F 超过它等于无凭据断言借电话＞接电话。MISS→#2 已是真实改进。
+  2. `maiyuebing → 买月饼` 拿 #1 只因卖月饼 139 是词典自己的极低权重（rime-ice 语料里罕见）；卖月饼退 #2、仍可见。买月饼是日常高频短语，卖月饼是摊贩语境，#1 合理，写清不藏。
+  3. 红线不动：qqq／zxw／shg 必须零候选（模拟已验，见 v1.0.40-2 C 组）；fan 方 #9 不动。
+  4. 中途前缀不埋高频词：`duanbeish` 端杯水 #1（F/2=10000＞断背山 7060，断背山退 #2）；`daobeij` 倒杯酒 #2（到北京守 #1）；打到 `duanbeisha` 断背山回 #1。
+  5. hint 消失是预期、不是回归：补表后 chidianfan／shengwanfan 的输入变成精确可转换，纠正层按设计不開火，hint `→ chixianfan`／`→ chengwanfan` 隨之消失；吃閒飯／成的正確拼寫仍能打出，不是不見了。
+  6. 24 条 (key, word) 全是追加、無一撞現有條目（生成腳本內 assert）；supplement 在 (key, word) 衝突時勝出是寫給未來的規則，本次無衝突可勝。
+  7. 新詞 ≥10k 會同時成為拼裝塊與糾正目標是設計意圖，不是副作用；同款機制早已對杯水／杯酒等詞生效，不新開口子。
+- 不补的 3 条（写死，不许硬编）：
+  - `maidiandongxi` 买点东西／`maidiancai` 买点菜：**不補**。v136 笔记 §6 的长期规则：须语料实测买＞卖，否则不许上表。整 key 条目一上，整词门关掉拼装——卖点东西／卖点菜（真实短语）会整条消失（不只是退 #2）。三方比较没有真数，凭感觉选边就是编造。留待语料实测。
+  - `zuodiantie` 坐地铁：**不補**。坐地鐵已在詞典裡（`exact("zuo di tie") = [坐地铁:7355]`），缺的是切分（segment 給 [zuo, dian, tie]，把 di 吞了），不是條目。拿錯拼寫 key（`zuo dian tie`→坐地鐵）硬塞是污染詞典。真修是備選 B 切分平手回溯（v136 筆記 §9），另立設計（見「後續設計議題」②）。
+
+## v1.0.40-2. 验收探针表（写死）
+
+探针：Probe140sim（`hidden/v140-work/harness/.../chinese/Probe140sim.kt`；A–D 照抄 Probe135，E 组写死预期，F 组 v1.0.39 key_correction 钉，G 组中途前缀）。**在实产词典上重跑，门如下；模拟词典上的结果（`hidden/v140-work/design/probe140sim.log`）不能冒充实产词典的结果。**
+
+- A 固定 3 条（#1＋hint NONE）：hebeishui→喝杯水、liangbeishui→两杯水、sanbeishui→三杯水。
+- B 守护 2 条（#1）：hewanshui→喝完水、tingdiantai→听电台。
+- C 红线：qqq／zxw／shg 零候选（只许原串＋单字）；fan 方 #9；shijiee 世界 #1＋实际 MISS＋hint；shijiew／woaizhongguo／shijie hint NONE；woaizhonggup 我爱中国 #1＋hint。
+- D 效率：woaizhongguo／womenquchifan／tianqizenmeyang／hebeishui 逐键 never-empty。
+- E 组 24 条：23 条 **#1**，`jiedianhua → 借电话` **#2**（模拟实测 24/24，见 NOTES §3 全表）；排除 3 条仍 **MISS**（maidiandongxi／maidiancai／zuodiantie）；chidianfan／shengwanfan hint 必须 NONE（预期消失，见 v1.0.40-1 第 5 条）。
+- G 中途前缀：`duanbeish` 端杯水 #1；`daobeij` 倒杯酒 #2。
+- F 组（v1.0.39 key_correction 钉，21 项＋去重 1 项）：**本版只记录、不设门**。模拟实测 15 项过、6 项不过（nizho→你周／你中、tain→天、dain→点在全候选表里缺席；zhau→抓 #17、zeh→这 #20 在 12 条之外）；6 项在原词典上逐行相同，是 v1.0.39 代码本来的行为（定罪见 NOTES §6：K 规则产出了纠正拼音，但 `exactlyConvertible` 门没让纠正层开火——tain 切成 [ta, yin] 有他因 22240、dain 切成 [da, yin] 有打印 500344、nizho 靠泥中 5780 的前缀续接、zeh 靠则会 110305 的前缀续接）。**不许把 F 组写成 v1.0.40 修好了，也不许在本版顺手修门**——修门是作曲器层设计决策，另案（见「後續設計議題」①）。
+- 回归：Probe110c／131／132／133 在实产词典上重跑，与 `probe*-base140.log`（v1.0.39 代码＋原词典）diff 只许毫秒噪声；核心单测 135/135。
+- 模拟结论（已驗，未發）：Probe140sim 在模擬詞典上 failures=6（全在 F 組）；E 組 24/24、A–D 0 失敗、G 2/2；對照組（原詞典）failures=34，diff 只有 E 組翻轉＋hint 消失＋毫秒噪聲；舊四組探針模擬詞典 vs 原詞典只有毫秒噪聲。
+
+## v1.0.40-3. 实作路（两条路＋交叉验证）
+
+1. 新档 `tools/chinese/supplement_phrases.tsv`：即 `hidden/v140-work/design/supplement_phrases.tsv`，24 条原样入仓（文件头注释保留：来源、频度依据、排除项）。
+2. `tools/chinese/build_dicts.py` 加 `--supplement`：读 TSV 合并进 pinyin 词条——supplement 在 (key, word) 冲突时胜出，否则追加；写档排序逻辑（key 字节序／频度降序／词）一字不动；其余参数（`--rime-ice`／`--chewing-data`／`--out`／`--pinyin-min-weight`）不动。
+3. `app/src/main/assets/chinese/README.md` 加一行补表来源：`supplement_phrases.tsv` 是产品决定的 24 条（非 rime-ice），频度 20000，见 DESIGN.md v1.0.40 卡。
+4. 下载 rime-ice @927e1cf（README 钉死的版本），`build_dicts.py --supplement` 重新生成 `pinyin_simp.dict`；提交新二进制（约＋795 B，可忽略）。
+5. 交叉验证（必须做，不许跳过）：**二進制補丁路**（`hidden/v140-work/design/supplement_dict.py` 的變換：解析 HBZD→加 24 條→同款排序重寫）產物必須與 --supplement 路**逐條比對一致**（entry multiset 相等）；不一致就停下報上來，不許靜默手改二進制。
+6. 备援：rime-ice 下不下來時，二進制補丁路可單獨用，但必須有 VERIFY OK（after == before + 24 條）＋實產二進制上重跑 Probe140sim 全過（v1.0.40-2 的門）。
+7. 版本：versionCode 10040、versionName 1.0.40；跑 CI；交付按「100」規矩報（生產碼沒動要先寫清：這版只改詞典二進制＋生成腳本＋README，不動作曲器代碼）。
+
+### 誠實邊界（寫進卡，不許刪）
+
+- 本版是设计卡＋模拟验证，不是实测结论：卡里所有「会怎样」在实产词典上重跑探针之前，不许写成「已验证」；模拟词典（`pinyin_simp140.dict`）的 VERIFY OK 只证明变换本身精确，不证明实产流程走对了。
+- 频度 20000 是产品决定，不是语料数字：卡里不许写「借电话比接电话常见」之外的任何频率断言；jiedianhua #2 就是这句话的写法。
+- 买／卖两条与坐地铁不补的原因是「没数／不是条目问题」，不是「不重要」；卡里不许把它们写成「已修好」或「下一版顺手补」。
+- F 组 6 项是 v1.0.39 的遗留缺口，不是 v1.0.40 的回归，也不是 v1.0.40 的修复范围；交付汇报里要有一句「v1.0.39 key_correction 6 项仍未进候选条，见已知限度」，不许只报 E 组全过就当整版全过。
+
+## v1.0.40-4. 不碰清单＋已知限度
+
+- 不碰清单：语音；`zhg→中国`（仍等他一句話，shg 出手工算不算假陽性未定）；書寫 UI 三項；任何作曲器／引擎生產碼；任何開關預設；`zhuyin_trad.dict`；遠端 DESIGN.md 除本卡外的任何行。
+- 已知限度（交付时照实报）：
+  1. 买点东西／买点菜／坐地铁仍 MISS（原因见 v1.0.40-1）。
+  2. 借电话 #2（设计如此）。
+  3. chidianfan／shengwanfan 的 hint 消失（设计如此）。
+  4. v1.0.39 key_correction 6 项仍未进候选条（nizho→你周／你中、tain→天、dain→点缺席；zhau→抓 #17、zeh→这 #20 在条外；另 zhau 的 hint 指去 `zhu` 不是 `zhua`）。定罪与全候选表见 NOTES §6。
+  5. 本卡只驗到模擬詞典；實產詞典的 Probe140sim 是實作路的門，沒跑完不許說「已驗證」。
+  6. zhg→中國、書寫 UI 三項、語音崩潰仍是上一版留下的待定項，本版一概不動。
+
+### 後續設計議題（不做，留給下一版）
+
+① 整词纠正层的 `exactlyConvertible` 门：tain／dain／nizho／zeh 四条因切分＋前缀续接被判「已可转换」，K 规则产出的纠正拼音进不了候选表。修门要先定：续接检查要不要频度底（泥中 5780 也挡得住是否合理）、单音节纠正要不要绕过整词门、hint 的 pending-confirmation 规则动不动——这是作曲器层设计，另立卡，不在本版词典卡里顺手改。
+② 坐地铁切分平手回溯（v136 笔记 §9 备选 B）：`zuo dian tie` vs `zuo di tie` 的切分平手处理。
+③ 买／卖语料实测：拿到真数之前，买点东西／买点菜不上表（v136 §6 长期规则）。
+④ `pin→ping` 类 in 尾漏 g（v1.0.39 后续议题 ②，原样带过来）。
