@@ -296,12 +296,17 @@ class ChineseComposer(val engine: ChineseEngine) {
      * as a convertibility proof for a correction — a trailing particle
      * like 哦 must not prove a phrase).
      * An all-singles split is just concatenation guessing ("woaizhonggu"
-     * mid-typing would read 我爱中谷; "he bei shui" cannot reach 喝杯水
-     * at all, since 和/被 are the top readings of he/bei — that input
-     * stays a documented miss). The caller also gates on the full key
+     * mid-typing would read 我爱中谷). The caller also gates on the full key
      * having no exact word at all: a real word for the key is already
      * shown in the pass, and a composed guess must not displace it
      * ("henjiumeijian": 很久每件 outranked the real word 很久没见).
+     *
+     * After the split is rebuilt, [rerankAssemblyChunks] may swap a
+     * multi-syllable chunk's top word for a lower-frequency one when the
+     * two-character word across the seam is a real dictionary word
+     * (v1.0.35: "he bei shui" reaches 喝杯水 because 杯水 is a word and
+     * 北水 is not). The split itself never changes, and single-syllable
+     * chunks always keep their top word.
      */
     private fun assemblePhrase(keys: List<String>, exact: (String) -> List<ConversionDictionary.Entry>, maxSingles: Int = 1): Pair<String, Long>? {
         val n = keys.size
@@ -343,8 +348,96 @@ class ChineseComposer(val engine: ChineseEngine) {
             i = j
         }
         if (words.size < 2) return null
+        val rankedWords = rerankAssemblyChunks(keys, chunkLengths, words, exact)
         if (chunkLengths.count { it == 1 } > maxSingles) return null
-        return words.joinToString("") { it.word } to words.minOf { it.freq }.toLong()
+        return rankedWords.joinToString("") { it.word } to rankedWords.minOf { it.freq }.toLong()
+    }
+
+    /**
+     * Re-ranks the DP split's per-chunk words (v1.0.35): the split from
+     * [assemblePhrase] stands, but each multi-syllable chunk may trade
+     * its top word for one of its top [ASSEMBLY_TOP_WORDS] words (still
+     * at or above [ASSEMBLY_MIN_FREQ]). A combination scores
+     * sum(ln(chunk word freq)) + sum(ln(boundary word freq)), where a
+     * boundary word is the two-character word spelled by the last
+     * character of one chunk and the first character of the next
+     * ("he bei shui" -> 喝杯 + 水: the seam 杯+水 spells 杯水, a real
+     * word, while 河北 + 水 spells 北水, which is not). A boundary word
+     * counts only at or above [ASSEMBLY_MIN_FREQ]; the seam key is the
+     * two syllables around the seam, looked up with the same [exact].
+     * Single-syllable chunks keep their top word — a lone character's
+     * reading is set by frequency, not by its neighbour — so the
+     * re-rank is word-level disambiguation, not character guessing.
+     * The DP top-word combination is enumerated first and only a
+     * strictly better score displaces it, so ties keep the DP result;
+     * with no boundary word at all the top-word combination wins
+     * outright (its per-chunk log sum is maximal), and the re-rank is
+     * then a no-op. Over [ASSEMBLY_MAX_COMBOS] combinations the DP
+     * words are returned unchanged (deterministic fallback).
+     */
+    private fun rerankAssemblyChunks(
+        keys: List<String>,
+        chunkLengths: List<Int>,
+        words: List<ConversionDictionary.Entry>,
+        exact: (String) -> List<ConversionDictionary.Entry>
+    ): List<ConversionDictionary.Entry> {
+        // Per-chunk candidate tables, dictionary order (top word first);
+        // the all-zero combination is the DP top-word combination.
+        val tables = ArrayList<List<ConversionDictionary.Entry>>(words.size)
+        var pos = 0
+        for ((index, length) in chunkLengths.withIndex()) {
+            val key = keys.subList(pos, pos + length).joinToString(" ")
+            tables.add(
+                if (length >= 2) exact(key).take(ASSEMBLY_TOP_WORDS).filter { it.freq >= ASSEMBLY_MIN_FREQ }
+                else listOf(words[index])
+            )
+            pos += length
+        }
+        var totalCombos = 1L
+        for (table in tables) {
+            totalCombos *= table.size
+            if (totalCombos > ASSEMBLY_MAX_COMBOS) return words
+        }
+        // Chunk start offsets, for the seam syllable of each boundary.
+        val starts = IntArray(chunkLengths.size)
+        var at = 0
+        for (i in chunkLengths.indices) {
+            starts[i] = at
+            at += chunkLengths[i]
+        }
+        // One boundary bonus lookup per (boundary, last char, first char).
+        val bonusCache = HashMap<Triple<Int, String, String>, Double>()
+        fun boundaryBonus(boundary: Int, lastChar: String, firstChar: String): Double =
+            bonusCache.getOrPut(Triple(boundary, lastChar, firstChar)) {
+                val seamKey = keys[starts[boundary] + chunkLengths[boundary] - 1] + " " + keys[starts[boundary + 1]]
+                val boundaryWord = lastChar + firstChar
+                val entry = exact(seamKey).firstOrNull { it.word == boundaryWord }
+                if (entry != null && entry.freq >= ASSEMBLY_MIN_FREQ) ln(entry.freq.toDouble()) else 0.0
+            }
+        val picks = IntArray(tables.size)
+        var bestCombo: List<ConversionDictionary.Entry> = words
+        var bestScore = Double.NEGATIVE_INFINITY
+        while (true) {
+            val combo = List(tables.size) { i -> tables[i][picks[i]] }
+            var score = 0.0
+            for (entry in combo) score += ln(entry.freq.toDouble())
+            for (b in 0 until combo.size - 1) {
+                score += boundaryBonus(b, combo[b].word.last().toString(), combo[b + 1].word.first().toString())
+            }
+            if (score > bestScore) {
+                bestScore = score
+                bestCombo = combo
+            }
+            var p = tables.size - 1
+            while (p >= 0) {
+                picks[p]++
+                if (picks[p] < tables[p].size) break
+                picks[p] = 0
+                p--
+            }
+            if (p < 0) break
+        }
+        return bestCombo
     }
 
     /**
@@ -1282,6 +1375,10 @@ class ChineseComposer(val engine: ChineseEngine) {
          * as CORRECTED_MIN_FREQ, same rationale — the battery's legitimate components are all >= 100k,
          * the observed ghosts sit in the 100s (中古 5137 is already below the line). */
         private const val ASSEMBLY_MIN_FREQ = 10_000
+        /** How many top words of a multi-syllable chunk the v1.0.35 re-rank tries (喝杯 is #2). */
+        private const val ASSEMBLY_TOP_WORDS = 4
+        /** Combination cap for the v1.0.35 re-rank; over it the DP top-word combination stands. */
+        private const val ASSEMBLY_MAX_COMBOS = 256
         /** Minimum dictionary frequency for the v1.0.20 completion rescue (fan -> 方, 347176). */
         private const val COMPLETION_RESCUE_MIN_FREQ = 300_000
         /** Top-10 window for the v1.0.3-4.1 fuzzy-exact floor (0-based index 9). */
