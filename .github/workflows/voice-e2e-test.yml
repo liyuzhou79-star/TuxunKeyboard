@@ -93,8 +93,13 @@ jobs:
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096
           script: |
-            # Sanity: the connected task for testBuildType=runTests.
-            ./gradlew tasks --all | grep -q connectedRunTestsAndroidTest || { echo "TASK NAME MISMATCH: connectedRunTestsAndroidTest not found"; ./gradlew tasks --all | grep -i connected; exit 1; }
+            # NOTE: do NOT probe the task name with `./gradlew tasks --all`
+            # first — it realizes every task in every subproject, including
+            # the lazily-registered `:tools:make-emoji-keys:makeEmoji`, which
+            # sets JavaExec `main` (removed in Gradle 9) and fails task
+            # creation. That is a pre-existing repo issue, unrelated to
+            # voice. The connected task below fails loudly on its own if the
+            # name is wrong ("Task 'connectedRunTestsAndroidTest' not found").
 
             # T1 control + T3a app path. Must pass: the engine produces text.
             # A failure here is recorded and fails the job at the end — but
