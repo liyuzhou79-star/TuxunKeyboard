@@ -79,7 +79,10 @@ class SherpaVoiceEngine private constructor(
                     featConfig = featConfig,
                     modelConfig = modelConfig,
                 )
-                SherpaVoiceEngine(OnlineRecognizer(context.assets, config))
+                // sherpa-onnx #2562: absolute paths in filesDir + non-null assetManager
+                // makes native ReadFile call AAssetManager_open on an absolute path,
+                // which always returns NULL and ends in exit(-1). Pass null here.
+                SherpaVoiceEngine(OnlineRecognizer(null, config))
             } catch (t: Throwable) {
                 // v1.0.9 crash fix: creating the recognizer loads up to
                 // 237 MB of model (streaming Paraformer encoder + decoder)

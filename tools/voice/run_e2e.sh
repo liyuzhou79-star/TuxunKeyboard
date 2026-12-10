@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Voice e2e runner (v1.0.45) — runs INSIDE the emulator step of
+# Voice e2e runner (v1.0.46) — runs INSIDE the emulator step of
 # .github/workflows/voice-e2e-test.yml.
 #
 # Why a file, not inline YAML: reactivecircus/android-emulator-runner
@@ -25,13 +25,11 @@
 #
 # Order: T1 control alone (must pass — it is the only on-device proof
 # the engine decodes when assetManager is null), then T3a alone (uses
-# the app's own call shape, so under H1 it is expected to die at engine
-# creation with the same FATAL — that death corroborates, it does not
-# fail the job), then T2 discrimination alone (its verdict comes from
-# logcat, not its exit code — if H1 holds, the process _Exit(-1)s and
-# the instrumentation reports a crash, which is EXPECTED). T3b is cut
-# after attempt 1 (see below). Exit 1 iff T1 failed; T2's verdict and
-# T3a's expected death are printed + logged either way.
+# the app's own call shape, so since the v1.0.46 H1 fix it is expected
+# to decode — a failure here fails the job), then T2 discrimination
+# alone (direct sherpa, the app's new call shape: assetManager=null;
+# pass = it decodes, death in engine creation = fail). T3b is cut
+# after attempt 1 (see below). Exit 1 iff T1, T3a or T2 failed.
 #
 # APKs (runTests variant, no applicationIdSuffix — app id is
 # com.tuxun.keyboard, test id com.tuxun.keyboard.test, default runner
@@ -96,7 +94,7 @@ run_group() {
   local label="$1"; shift
   local class_arg="$1"; shift
   echo "$label am instrument start $(date -u +%H:%M:%S)"
-  timeout 600 adb shell am instrument -w -e class "$class_arg" "$TEST_PKG/$RUNNER" || echo "$label instrument exit=$? (non-zero is expected for T2 if H1 holds)"
+  timeout 600 adb shell am instrument -w -e class "$class_arg" "$TEST_PKG/$RUNNER" || echo "$label instrument exit=$? (non-zero fails the group)"
   echo "$label am instrument done $(date -u +%H:%M:%S)"
 }
 
@@ -116,28 +114,33 @@ else
   T1T3A_STATUS=fail
 fi
 
-# T3a uses the app's own call shape, so under H1 it is EXPECTED to die
-# at engine creation with the same FATAL as T2 — that death is the
-# corroboration, not a job failure. The job fails only if T1 fails.
+# T3a uses the app's own call shape — since the v1.0.46 H1 fix
+# (assetManager=null in ParaformerVoiceEngine.create) it is EXPECTED to
+# decode. A failure here fails the job.
 run_group "T3a" "helium314.keyboard.latin.voice.VoiceRealEngineTest#appEngineDecodes"
 adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t3a.log || true
 cat voice145-t3a.log
 if grep -q "VOICE145 appEngineDecodes.*last=done" voice145-t3a.log; then
-  echo "T3a PASSED (unexpected under H1 — app path decoded)"
+  echo "T3a PASSED (app path decoded — H1 fix verified end to end)"
 else
-  echo "T3a FAILED (expected under H1 if the log shows the same FATAL; see voice145-t3a.log)"
+  echo "T3a FAILED (app path did not decode; see voice145-t3a.log)"
+  T1T3A_STATUS=fail
 fi
 
-# T2 discrimination, alone, last.
-run_group "T2" "helium314.keyboard.latin.voice.VoiceRealEngineTest#appShapeDiesOrDecodes"
+# T2 discrimination, alone, last. Since v1.0.46 the app shape is
+# assetManager=null: pass = it decodes; death in engine creation
+# (the old H1 signature) = the fix did not take, fail the job.
+run_group "T2" "helium314.keyboard.latin.voice.VoiceRealEngineTest#appShapeDecodes"
 adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t2.log || true
 cat voice145-t2.log
-if grep -q "Read binary file: Load" voice145-t2.log && grep -q "You are using an absolute path" voice145-t2.log; then
-  echo "T2 VERDICT: H1 CONFIRMED — absolute-path warnings + FATAL in logcat, process died in engine creation"
-elif grep -q "appShapeDiesOrDecodes SURVIVED" voice145-t2.log; then
-  echo "T2 VERDICT: H1 FALSIFIED — engine creation with assetManager=assets survived and decoded"
+if grep -q "VOICE145 appShapeDecodes DECODED" voice145-t2.log; then
+  echo "T2 PASSED (new app shape decodes — H1 fix verified)"
+elif grep -q "Read binary file: Load" voice145-t2.log && grep -q "You are using an absolute path" voice145-t2.log; then
+  echo "T2 FAILED — absolute-path warnings + FATAL in logcat, process died in engine creation (fix did not take)"
+  T1T3A_STATUS=fail
 else
-  echo "T2 VERDICT: UNCLEAR — neither the H1 signature nor a survival line in logcat; read voice145-t2.log"
+  echo "T2 VERDICT: UNCLEAR — neither a decode line nor the H1 signature in logcat; read voice145-t2.log"
+  T1T3A_STATUS=fail
 fi
 
 # T3b CUT after attempt 1 (design card §6.3 allows cutting after two
@@ -147,15 +150,15 @@ fi
 # process com.tuxun.keyboard.test" — the activity lives in the test APK's
 # manifest, so it runs in the test process while the instrumentation runs
 # in the app process. Fixing that needs the activity moved to a runTests
-# manifest overlay, and even fixed, T3b's voice path dies at the same
-# H1 engine-creation step T2/T3a already proved — no new information.
+# manifest overlay, and even fixed, T3b would only re-prove what T3a
+# already proves on the same app path — no new information.
 # The full-flow proof is therefore not attempted again in this version.
 echo "T3b CUT (attempt 1 failed on activity-process mismatch; H1 already confirmed, outcome determined)"
 adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t3b.log || true
 cat voice145-t3b.log
 
 if [ "$T1T3A_STATUS" = "fail" ]; then
-  echo "T1 failed — failing the job (T2 diagnosis above still stands)"
+  echo "T1, T3a or T2 failed — failing the job (see verdicts above)"
   exit 1
 fi
-echo "VOICE145 e2e script done (T1 passed; T2 verdict above)"
+echo "VOICE145 e2e script done (T1, T3a and T2 all passed)"

@@ -19,7 +19,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Voice end-to-end test (v1.0.45) — REAL sherpa-onnx engine + REAL wav on an
+ * Voice end-to-end test (v1.0.46) — REAL sherpa-onnx engine + REAL wav on an
  * x86_64 emulator. No fakes: no `recognizeOverride`, no silence, no synthetic
  * noise. The wav files (tarball `test_wavs/0.wav` + `1.wav`, real recorded
  * speech) ride in the TEST apk's assets only — never in the repo, never in
@@ -37,12 +37,13 @@ import kotlin.test.assertTrue
  * - T3a [appEngineDecodes]: the app's own path — prepareModelFromAssets →
  *   ParaformerVoiceEngine.create → recognize(wav). Green = the app's engine
  *   wrapper produces text on Android.
- * - T2 [appShapeDiesOrDecodes]: direct sherpa, assetManager=assets — the
- *   exact call shape the app uses (absolute paths + non-null assetManager).
- *   If H1 holds, the process `_Exit(-1)`s inside engine creation and this
- *   test never returns; diagnose from logcat (three absolute-path warnings
- *   + `Read binary file: Load ... failed` FATAL). If it returns with text,
- *   H1 is falsified and the culprit is elsewhere.
+ * - T2 [appShapeDecodes]: direct sherpa, assetManager=null — the exact
+ *   call shape the app uses since v1.0.46 (absolute paths + null
+ *   assetManager; H1 fix, sherpa-onnx #2562). Pass = it returns with text;
+ *   death in engine creation = fail (the H1 signature: three absolute-path
+ *   warnings + `Read binary file: Load ... failed` FATAL, then `_Exit(-1)`).
+ *   Before v1.0.46 this test was `appShapeDiesOrDecodes` with
+ *   assetManager=assets, and death was the H1-confirmed signal.
  *
  * "Decodes" means the trimmed text is non-empty and >= 10 characters
  * (design card §6.2: 0.wav is ~7 s of speech, official expectation 30
@@ -151,24 +152,24 @@ class VoiceRealEngineTest {
     }
 
     /**
-     * T2 — discrimination: direct sherpa, assetManager=assets, absolute
-     * paths — the exact call shape the app uses. RUN LAST, ALONE:
+     * T2 — discrimination: direct sherpa, assetManager=null, absolute
+     * paths — the exact call shape the app uses since the v1.0.46 H1 fix
+     * (sherpa-onnx #2562). RUN LAST, ALONE:
      * `./gradlew connectedRunTestsAndroidTest --tests
-     * "*VoiceRealEngineTest.appShapeDiesOrDecodes*"`.
+     * "*VoiceRealEngineTest.appShapeDecodes*"`.
      *
-     * If H1 holds, the native side prints the three absolute-path warnings
-     * + `Read binary file: Load ... failed` FATAL and `_Exit(-1)`s inside
-     * engine creation — this test never returns and the instrumentation
-     * process dies. That is the H1-confirmed signal (read it off logcat,
-     * not off the test result). If it returns with text, H1 is falsified.
+     * Pass = engine creation returns and 0.wav decodes (>= MIN_CHARS).
+     * If the process `_Exit(-1)`s inside engine creation (three
+     * absolute-path warnings + `Read binary file: Load ... failed` FATAL
+     * in logcat), the fix did not take and the test fails.
      */
     @Test(timeout = 120_000)
-    fun appShapeDiesOrDecodes() {
+    fun appShapeDecodes() {
         val dir = modelDir()
         val t0 = SystemClock.elapsedRealtime()
-        Log.i(TAG, "VOICE145 appShapeDiesOrDecodes creating engine with assetManager=assets (app call shape)")
-        val recognizer = OfflineRecognizer(assetManager = appContext.assets, config = buildConfig(dir))
-        log("appShapeDiesOrDecodes", "engine-create", SystemClock.elapsedRealtime() - t0)
+        Log.i(TAG, "VOICE145 appShapeDecodes creating engine with assetManager=null (app call shape)")
+        val recognizer = OfflineRecognizer(assetManager = null, config = buildConfig(dir))
+        log("appShapeDecodes", "engine-create", SystemClock.elapsedRealtime() - t0)
         try {
             val samples = VoiceTestUtil.readWav("0.wav")
             val d0 = SystemClock.elapsedRealtime()
@@ -177,16 +178,16 @@ class VoiceRealEngineTest {
                 stream.acceptWaveform(samples, SAMPLE_RATE)
                 recognizer.decode(stream)
                 val text = recognizer.getResult(stream).text.trim()
-                log("appShapeDiesOrDecodes", "decode", SystemClock.elapsedRealtime() - d0)
-                Log.i(TAG, "VOICE145 appShapeDiesOrDecodes SURVIVED wav=0.wav text=$text")
+                log("appShapeDecodes", "decode", SystemClock.elapsedRealtime() - d0)
+                Log.i(TAG, "VOICE145 appShapeDecodes DECODED wav=0.wav text=$text")
                 assertTrue(
                     text.length >= MIN_CHARS,
-                    "survived engine creation but decoded only ${text.length} chars: '$text'",
+                    "decoded only ${text.length} chars: '$text'",
                 )
             } finally {
                 stream.release()
             }
-            log("appShapeDiesOrDecodes", "done", SystemClock.elapsedRealtime() - t0, "done")
+            log("appShapeDecodes", "done", SystemClock.elapsedRealtime() - t0, "done")
         } finally {
             recognizer.release()
         }

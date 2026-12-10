@@ -220,7 +220,10 @@ class ParaformerVoiceEngine private constructor(
                     featConfig = featConfig,
                     modelConfig = modelConfig,
                 )
-                ParaformerVoiceEngine(OfflineRecognizer(context.assets, config))
+                // sherpa-onnx #2562: absolute paths in filesDir + non-null assetManager
+                // makes native ReadFile call AAssetManager_open on an absolute path,
+                // which always returns NULL and ends in exit(-1). Pass null here.
+                ParaformerVoiceEngine(OfflineRecognizer(null, config))
             } catch (t: Throwable) {
                 // v1.0.9 crash fix: loading the 82 MB model can fail with an
                 // Error, not just an Exception (OutOfMemoryError, or
