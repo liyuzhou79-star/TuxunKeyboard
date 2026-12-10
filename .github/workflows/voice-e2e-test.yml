@@ -18,7 +18,12 @@ jobs:
   voice-e2e:
 
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Round 5 hit the 30-min limit: the first connected build finished at
+    # 15:16:48 (packaged), then install + test run stayed silent until the
+    # job was cancelled at 15:40:18 — no log line could tell install-hang
+    # from slow-test. 60 min gives the run room; the watchdog in run_e2e.sh
+    # leaves a trail either way.
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -115,6 +120,7 @@ jobs:
             voice145-t1-t3a.log
             voice145-t2.log
             voice145-t3b.log
+            voice145-watchdog.log
 
       - name: Archive reports for failed job
         uses: actions/upload-artifact@v4

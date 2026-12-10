@@ -24,8 +24,27 @@
 # filtering, so the task name stays plain.
 set -u
 
+# Background watchdog (round 5 lesson): the 30-min job timeout hit while
+# the connected task was installing/running with no Gradle output at all
+# (last line: packageRunTestsAndroidTest 15:16:48, cancelled 15:40:18),
+# so the log could not tell install-hang from slow-test. The watchdog
+# polls logcat every 60s into voice145-watchdog.log, so even a timeout
+# leaves a trail of which VOICE145 stage was last reached.
+WATCHDOG_LOG=voice145-watchdog.log
+: > "$WATCHDOG_LOG"
+(
+  while true; do
+    echo "--- watchdog $(date -u +%H:%M:%S) ---" >> "$WATCHDOG_LOG"
+    adb logcat -d 2>/dev/null | grep -E "VOICE145|sherpa-onnx" >> "$WATCHDOG_LOG" || true
+    sleep 60
+  done
+) &
+WATCHDOG_PID=$!
+trap 'kill $WATCHDOG_PID 2>/dev/null || true' EXIT
+
 T1T3A_STATUS=pass
 
+echo "T1+T3a gradle start $(date -u +%H:%M:%S)"
 if ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 -Pandroid.testInstrumentationRunnerArguments.class="helium314.keyboard.latin.voice.VoiceRealEngineTest#controlNullAssetManagerDecodes,helium314.keyboard.latin.voice.VoiceRealEngineTest#appEngineDecodes"; then
   echo "T1+T3a PASSED"
 else
@@ -36,6 +55,7 @@ adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t1-t3a.log || true
 cat voice145-t1-t3a.log
 
 # T2 discrimination, alone, last.
+echo "T2 gradle start $(date -u +%H:%M:%S)"
 ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 -Pandroid.testInstrumentationRunnerArguments.class="helium314.keyboard.latin.voice.VoiceRealEngineTest#appShapeDiesOrDecodes" || true
 adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t2.log || true
 cat voice145-t2.log
@@ -51,6 +71,7 @@ fi
 # Two flakes and it gets cut, see design card §6.3).
 adb shell ime enable com.tuxun.keyboard/helium314.keyboard.latin.LatinIME || echo "ime enable failed"
 adb shell ime set com.tuxun.keyboard/helium314.keyboard.latin.LatinIME || echo "ime set failed"
+echo "T3b gradle start $(date -u +%H:%M:%S)"
 ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 -Pandroid.testInstrumentationRunnerArguments.class="helium314.keyboard.latin.voice.VoiceFullFlowTest#wavCommitsIntoEditText" || echo "T3b FAILED (attempt 1 of 2 allowed)"
 adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t3b.log || true
 cat voice145-t3b.log
