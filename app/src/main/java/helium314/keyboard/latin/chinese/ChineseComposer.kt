@@ -1006,6 +1006,15 @@ class ChineseComposer(val engine: ChineseEngine) {
         val allCaps = rawUpper.isNotEmpty() && rawUpper.all { it }
         if (options.correction != CorrectionStrength.OFF && !allCaps && (!exactlyConvertible(syl, dict, ::exactCached, fullPrefix) || tailTypo)) {
             val correctedResults = ArrayList<Candidate>()
+            // v1.0.36-0: words of the correction block that cover their
+            // whole corrected key (count == that correction's
+            // correctedSyl.size). A block is "complete" when it holds at
+            // least one such word; otherwise it is a partial block and
+            // ranks behind a phrase assembled from the complete raw
+            // input (see insertAt below). Tracked as a set, not a flag:
+            // words dropped later (non-confirmation) simply are not in
+            // correctedResults any more, so the check below stays exact.
+            val fullKeyWords = HashSet<String>()
             // v1.0.33-5: pending-confirmation rule — a pending promotion is
             // only confirmed by a correction that adds a word for its FULL
             // corrected key, or a partial-count word that is genuinely
@@ -1021,6 +1030,7 @@ class ChineseComposer(val engine: ChineseEngine) {
             fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int) {
                 for (e in entries) if (seen.add(e.word)) {
                     correctedResults.add(Candidate(e.word, count))
+                    if (count == confirmFullCount) fullKeyWords.add(e.word)
                     if (count < confirmFullCount && e.freq >= CONFIRM_MIN_FREQ) confirmCommon = true
                 }
             }
@@ -1165,8 +1175,10 @@ class ChineseComposer(val engine: ChineseEngine) {
                     val fullKey = correctedSyl.joinToString(" ") { it.key }
                     if (exactCached(fullKey).isEmpty()) {
                         val assembled = assembleWithFallback(correctedSyl.map { it.key }, corrected, ::exactCached)
-                        if (assembled != null && seen.add(assembled.first))
+                        if (assembled != null && seen.add(assembled.first)) {
                             correctedResults.add(Candidate(assembled.first, correctedSyl.size))
+                            fullKeyWords.add(assembled.first)
+                        }
                     }
                 }
                 if (correctedResults.size > before) {
@@ -1294,21 +1306,41 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // no longer opens the tier for a two-piece valid prefix;
                 // this branch is the guard for the same shape when the
                 // tier does run.)
+                // v1.0.36-0: a correction block is "complete" when at
+                // least one of its words covers its whole corrected key
+                // (see fullKeyWords above); otherwise it is a partial
+                // block. A complete raw assembly outranks a partial
+                // block ("faweixin": 发微信 is the complete reading of
+                // the raw input, while 他为 covers only 2 of taweixin's
+                // 3 syllables), so a partial block no longer inserts
+                // ahead of assembled phrases. A complete block keeps
+                // the v1.0.32 rule exactly ("xihuna": the complete
+                // correction 喜欢 still lands ahead of the assembled
+                // 西湖那) — the predicate splits on complete/partial,
+                // never on raw/corrected, or xihuna flips.
+                val blockComplete = correctedResults.any { it.text in fullKeyWords }
                 val maxCorrectedChars = correctedResults.maxOf {
                     it.text.codePointCount(0, it.text.length)
                 }
                 val promotedShort = promotedFrom > 0 &&
                     result[0].text.codePointCount(0, result[0].text.length) < maxCorrectedChars
-                val firstAssembled = result.indexOfFirst { it.text in assembledWords }
-                    .takeIf { it >= 0 } ?: result.size
+                val firstAssembled = if (blockComplete) {
+                    result.indexOfFirst { it.text in assembledWords }
+                        .takeIf { it >= 0 } ?: result.size
+                } else {
+                    result.size
+                }
                 val insertAt = if (promotedShort) {
                     val afterLastFull = result.indexOfLast {
-                        it.text.codePointCount(0, it.text.length) >= tier && it.text !in assembledWords
+                        val chars = it.text.codePointCount(0, it.text.length)
+                        if (blockComplete) chars >= tier && it.text !in assembledWords
+                        else chars >= tier || it.text in assembledWords
                     }.let { if (it >= 0) it + 1 else 0 }
                     minOf(firstAssembled, afterLastFull)
                 } else {
                     result.indexOfFirst {
-                        it.text.codePointCount(0, it.text.length) < tier || it.text in assembledWords
+                        it.text.codePointCount(0, it.text.length) < tier ||
+                            (it.text in assembledWords && blockComplete)
                     }.takeIf { it >= 0 } ?: result.size
                 }
                 result.addAll(insertAt, correctedResults)
