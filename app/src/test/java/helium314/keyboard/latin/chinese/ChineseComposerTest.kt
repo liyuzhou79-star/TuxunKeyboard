@@ -1096,6 +1096,50 @@ class ChineseComposerTest {
         assertTrue("中过" in top, "zhongvuo: $top")
     }
 
+    @Test fun correctionTierPartialBlockFaweixin() {
+        // v1.0.36-0: the correction block for "faweixin" is partial —
+        // every word covers only part of its corrected key (他为 2/3,
+        // 他 1/3 of taweixin) — so the complete raw assembly 发微信
+        // outranks the whole block and lands #1. The tier itself still
+        // fires: the hint stays "faweixin → taweixin".
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("faweixin")
+        assertEquals("发微信", c.candidates.first().text)
+        assertEquals("faweixin → taweixin", c.correctionHint)
+    }
+
+    @Test fun correctionTierPartialBlockKanweixin() {
+        // v1.0.36-0: same shape as faweixin — 看微信 is the complete
+        // raw assembly, the anweixin block (安慰 2/3, 按 1/3) is partial.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("kanweixin")
+        assertEquals("看微信", c.candidates.first().text)
+        assertEquals("kanweixin → anweixin", c.correctionHint)
+    }
+
+    @Test fun correctionTierPartialBlockZuodianxin() {
+        // v1.0.36-0: same shape — 做点心 is the complete raw assembly,
+        // the zuidianxin block is eight single characters, each 1/3.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("zuodianxin")
+        assertEquals("做点心", c.candidates.first().text)
+        assertEquals("zuodianxin → zuidianxin", c.correctionHint)
+    }
+
+    @Test fun correctionTierCompleteBlockXihuna() {
+        // v1.0.36-0: the guard nail — the xihuna block is complete
+        // (喜欢 covers 2/2 of xihuan), so the v1.0.32 rule applies
+        // unchanged: the complete correction 喜欢 still lands ahead of
+        // the assembled 西湖那. Splitting on raw/corrected instead of
+        // complete/partial would flip this test.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("xihuna")
+        val top = c.candidates.take(10).map { it.text }
+        assertEquals("喜欢", top[0], "xihuna: $top")
+        assertTrue(top.indexOf("西湖那") > 0, "xihuna: $top")
+        assertEquals("xihuna → xihuan", c.correctionHint)
+    }
+
     @Test fun correctionTierFloorKeepsMingtianjian() {
         // v1.0.34-1: the floor must not kill a first correction's
         // full-key word — 明天见's correction bestFreq is itself 4525,
