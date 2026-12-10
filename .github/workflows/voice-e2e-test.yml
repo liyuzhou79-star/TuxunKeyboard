@@ -92,59 +92,19 @@ jobs:
           disable-animations: true
           disk-size: 4096M
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096
-          script: |
-            # NOTE: do NOT probe the task name with `./gradlew tasks --all`
-            # first — it realizes every task in every subproject, including
-            # the lazily-registered `:tools:make-emoji-keys:makeEmoji`, which
-            # sets JavaExec `main` (removed in Gradle 9) and fails task
-            # creation. That is a pre-existing repo issue, unrelated to
-            # voice. The connected task below fails loudly on its own if the
-            # name is wrong ("Task 'connectedRunTestsAndroidTest' not found").
-
-            # T1 control + T3a app path. Must pass: the engine produces text.
-            # A failure here is recorded and fails the job at the end — but
-            # the script keeps going so T2 still yields its diagnosis.
-            T1T3A_STATUS=pass
-            if ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 \
-              --tests "helium314.keyboard.latin.voice.VoiceRealEngineTest.controlNullAssetManagerDecodes" \
-              --tests "helium314.keyboard.latin.voice.VoiceRealEngineTest.appEngineDecodes"; then
-              echo "T1+T3a PASSED"
-            else
-              echo "T1+T3a FAILED"
-              T1T3A_STATUS=fail
-            fi
-            adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t1-t3a.log || true
-            cat voice145-t1-t3a.log
-
-            # T2 discrimination, alone, last. If H1 holds, the native side
-            # _Exit(-1)s inside engine creation and the instrumentation
-            # process dies — the gradle task fails, which is EXPECTED, not a
-            # CI failure. The verdict comes from logcat below.
-            ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 \
-              --tests "helium314.keyboard.latin.voice.VoiceRealEngineTest.appShapeDiesOrDecodes" || true
-            adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t2.log || true
-            cat voice145-t2.log
-            if grep -q "Read binary file: Load" voice145-t2.log && grep -q "You are using an absolute path" voice145-t2.log; then
-              echo "T2 VERDICT: H1 CONFIRMED — absolute-path warnings + FATAL in logcat, process died in engine creation"
-            elif grep -q "appShapeDiesOrDecodes SURVIVED" voice145-t2.log; then
-              echo "T2 VERDICT: H1 FALSIFIED — engine creation with assetManager=assets survived and decoded"
-            else
-              echo "T2 VERDICT: UNCLEAR — neither the H1 signature nor a survival line in logcat; read voice145-t2.log"
-            fi
-
-            # T3b full-flow attempt (once; flaky by design — IME binding
-            # timing. Two flakes and it gets cut, see design card §6.3).
-            adb shell ime enable com.tuxun.keyboard/helium314.keyboard.latin.LatinIME || echo "ime enable failed"
-            adb shell ime set com.tuxun.keyboard/helium314.keyboard.latin.LatinIME || echo "ime set failed"
-            ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 \
-              --tests "helium314.keyboard.latin.voice.VoiceFullFlowTest.wavCommitsIntoEditText" || echo "T3b FAILED (attempt 1 of 2 allowed)"
-            adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t3b.log || true
-            cat voice145-t3b.log
-
-            if [ "$T1T3A_STATUS" = "fail" ]; then
-              echo "T1+T3a failed — failing the job (T2 diagnosis above still stands)"
-              exit 1
-            fi
+          # The emulator-runner executes `script:` line by line, each line
+          # as its own `/usr/bin/sh -c "<line>"` — multi-line if/fi blocks
+          # and backslash continuations break (round 2 died on
+          # `if ./gradlew ... \` with "Syntax error: end of file unexpected
+          # (expecting then)"). So the whole run lives in one bash script
+          # file and this step is a single line. Also: do NOT probe the
+          # task name with `./gradlew tasks --all` — it realizes every task
+          # in every subproject, including the lazily-registered
+          # `:tools:make-emoji-keys:makeEmoji`, which sets JavaExec `main`
+          # (removed in Gradle 9) and fails task creation (round 1). That
+          # is a pre-existing repo issue, unrelated to voice; the connected
+          # task below fails loudly on its own if the name is wrong.
+          script: bash tools/voice/run_e2e.sh
 
       - name: Upload voice e2e logs
         uses: actions/upload-artifact@v4
