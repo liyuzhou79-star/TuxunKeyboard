@@ -2560,3 +2560,209 @@
   ② 糾正層 hint 命名：提示仍由第一條加詞的糾正命名，與 #1 候選不一定是同一條糾正
   （zhongvuo 提示 zhongduo、#1 是眾多，是一致的；將來若出現提示與 #1 衝突的輸入，
   另立設計）。
+
+## 鲸鱼键盘 v1.0.35 设计卡（打字：拼装块内次选重排）
+
+### v1.0.35-0. 总览／测量基线
+
+- 任务来源：用户 2026-12-10 02:22 亲令（打字体验／准确率／拼音识别／模糊拼音）；
+  「100」持续模式。v1.0.32 已知限度 hebeishui→喝杯水（逐块只取顶词，须字级消歧／
+  语言模型），本版修它；zhg→中国不动（等他拍板）；语音、回弹／?123／朋友圈一律不碰；
+  书写 UI 三项等他放行，若中途放行了也不併進本版，滾進 v1.0.36。
+  不升版、不跑 CI——本卡是设计卡，生产码由实装工人按卡施工。
+- 基线（远端 main bc5e4b9d＝v1.0.34，kotlinc 2.5.0＋真词典 harness，全部实测，
+  不凭空写排名）：核心单测 127 项全过；Probe110c／Probe131／Probe132／Probe133
+  基线输出与 v1.0.34 交付记录逐字一致（除毫秒噪声）。
+  诊断探针 Probe135diag／diag2／diag3／diag4／diag5／diag6（本地 harness，不进仓库；
+  诊断过程见 `hidden/v135-work/design/NOTES.md`）。
+- 定罪（数字见 NOTES.md §1–§2，复述最要紧的三行）：
+  1. **赢家是拼装短語河北水，不是词典词**：`exact("he bei shui") = []`（喝杯水不是
+     词典词），`segment(hebeishui) = [he, bei, shui]` 全完整，糾正層根本不跑
+     （hint=null）。主循環 count-3 檔的拼裝出河北水 #1，
+     `top12 = [河北水, 河北, 喝杯, 鹤北, 和, 何, 合, 喝, 呵, 河, 赫, 核]`。
+  2. **三條機制一起擋路**：① 每塊只取頂詞——`exact("he bei") =
+     [河北:500270, 喝杯:15280, 鹤北:1410]`，喝杯是 #2、只有河北的 1/33；
+     ② 最少塊數優先——`[he bei][shui]`（log 和 27.54）勝 `[he][bei shui]`
+     （和＋杯水，25.56），更勝 `[he][bei][shui]`（3 塊）；③ 形狀門——
+     `[he][bei][shui]` 有 2 個單音節塊，`maxSingles=1` 直接擋掉。
+     v1.0.32 卡片「逐塊只取頂詞」只說對了第一條。
+  3. **能修的訊號只有一個**：跨塊邊界詞杯水 20065（`exact("bei shui")` 頂詞）——
+     喝杯水的接縫（杯＋水）是真詞，河北水的接縫（北＋水）不是詞。
+     杯水的 ln 是 9.91，要克服的頻度差只有 3.49（河北／喝杯）——
+     算術上成立。詞典裡沒有短語頻度（`next_words.txt` 只有 2 行佔位、
+     `NextWordStore` 無引用），所以這是本版唯一可用的「上下文」。
+- 先說清楚本版的邊界（實測結論，不樂觀）：**可修的只有 3 組**
+  （hebeishui／liangbeishui／sanbeishui→喝杯水／两杯水／三杯水）。
+  同家族的另外 6 組修不了——hebeijiu／liangbeijiu／ganbeijiu 要改單字塊
+  「酒」（就 11305679→酒 737479）、duanbeishui／duanbeijiu／shaobeishui
+  要改單字塊「端／燒」；而單字塊不許重排，因為重排它會打破兩個已修 #1
+  （hewanshui→喝完税、tingdiantai→停电台，見 v1.0.35-1「為什麼是這三條規則」）。
+  任務書要的「至少 5 組」在可交付的設計裡只有 3 組——剩下的不是沒找，
+  是普查了 40 多組同類輸入之後，詞典內訊號到此為止（見 NOTES.md §2）。
+  要修那 6 組須短語頻度表（真語言模型），是後續設計議題，不是本版。
+
+### v1.0.35-1. 机制：块内次选组合重排（唯一改动）
+
+- **落点（只有一处）**：`ChineseComposer.kt` 的 `assemblePhrase`——DP 選出分塊之後、
+  形狀門之前，加一步塊內重排（新私有方法 `rerankAssemblyChunks`）。
+  DP 本身（最少塊數→對數頻度和、每塊取頂詞、10k 塊頻度底、形狀門、整詞門、
+  去尾成詞門、切分備選）一字不動；`assembleWithFallback`、主循環落點、
+  糾正層落點、`isTailEdit` 的可轉性證明（只讀 null／非 null）全都不動。
+- **規則一（分塊不動）**：重排只換每塊內的詞，不換分塊。
+  `[he bei][shui]` 還是 `[he bei][shui]`；`[he][bei][shui]` 照樣輸在塊數上、
+  照樣被形狀門擋。分塊選擇問題（chidianfan／zuodianfan／zuodiantie／
+  daobeijiu／jiebeishui）不在本版範圍。
+- **規則二（只排多音節塊）**：只有音節數 ≥2 的塊才試次選詞
+  （該 key 的前 `ASSEMBLY_TOP_WORDS = 4` 個詞，且頻度 ≥10k）；
+  單音節塊永遠取頂詞（單字的讀法由頻度定，不由鄰字 bigram 定）。
+  這條是 v1.0.32「多音節詞才能定字」的延伸：拼裝的本職是詞級消歧，
+  不是字級猜測。
+- **規則三（邊界詞加分＋同線底）**：一個組合的得分＝
+  `Σ ln(塊詞頻度) ＋ Σ ln(邊界詞頻度)`，邊界詞指相鄰兩塊接縫處拼成的
+  雙字詞（前塊末字＋後塊首字），須是詞典詞、且頻度 ≥ `ASSEMBLY_MIN_FREQ
+  = 10_000`（與塊詞同線，複用、不新增常數）。例如 `[he bei][shui]` 的組合
+  喝杯＋水：接縫是杯＋水＝杯水 20065（≥10k），加 `ln(20065)=9.91`；
+  河北＋水：接縫是北＋水＝北水（不是詞），加 0。
+  邊界詞用接縫兩側音節拼成的 key 查表（`bei shui`），按拼出的字匹配，
+  走現成的 `exact`（`exactCached`），不新增任何數據結構。
+- **常數**（全在 `ChineseComposer` companion object，挨著 `ASSEMBLY_MIN_FREQ` 放）：
+  `ASSEMBLY_TOP_WORDS = 4`（覆蓋全部實測需要的名次：喝杯 #2、兩杯 #2、三杯 #2）；
+  `ASSEMBLY_MAX_COMBOS = 256`（組合數上限；現實最壞情況是 4 塊 ×4 詞＝256，
+  實際只是守衛、不是活門檻）。
+  邊界詞底複用 `ASSEMBLY_MIN_FREQ`（10k）：擋住的最高是 7875（完税）、
+  3550（墊鐵）；放行的最低是 20065（杯水）——10k 在缺口正中。
+- **計分細節（寫死，實裝照抄）**：
+  - 組合枚舉：每塊的候選詞表取 `exact(key).take(4).filter(freq >= 10k)`；
+    單音節塊的表只有頂詞一個。組合總數 `Π 表長`；若 `> 256`，直接回傳
+    DP 頂詞組合（不重排、不部分枚舉，確定性回退）。
+  - 邊界加分查表：接縫 key＝`前塊末音節＋" "＋後塊首音節`；
+    在 `exact(接縫 key)` 裡找 `word == 前塊末字＋後塊首字` 的那一條；
+    找不到、或頻度 `< 10k`，加分 0。同一接縫、同一對字只查一次
+    （`bonusCache`，key＝`(塊序, 末字, 首字)`）。
+  - 平手：DP 頂詞組合永遠在候選裡，且先枚舉、後來居上只認嚴格大於
+    （`score > bestScore`），所以平手時頂詞組合勝出。
+  - 無邊界詞時重排結果與 DP 頂詞組合完全一致（log 頻度和按塊可分，
+    每塊取頂詞即最大和）——**這是本設計最重要的一句**：
+    沒有邊界詞的輸入，行為一字不動；全部擴散都來自邊界詞。
+  - 回傳的短語分數不變：仍是所選塊詞的最低頻度（`minOf freq`），
+    主循環裡仍以 `／16` 計分、仍進整長 count 檔。喝杯水的分數是
+    `15280／16＝955`——進 count-3 檔即 #1（該檔別無他詞）。
+- **複雜度與剪枝**：DP 部分不變（O(n²) 查表）；重排部分組合數
+  `≤ min(256, Π 表長)`，每組合 `(塊數−1)` 次接縫查表（全走 `exactCache`
+  HashMap，不新增詞典查詢）。最壞情況 5 音節輸入、3 塊、每塊 4 詞 →
+  64 組合 ×2 接縫＝128 次 HashMap 查表＋ln 運算，微秒級。
+  13 音節長句（tianqizenmeyang）塊數 4–5，組合上限 256 封頂、超了回退頂詞。
+- **生效層（只在拼裝層）**：主循環 count==size 檔的拼裝、糾正層首條糾正的拼裝、
+  `isTailEdit` 的可轉性證明（只讀 null／非 null，重排不改 null 性——
+  組合表永遠非空，因為 DP 頂詞組合本身就通過 10k 底）。
+  不生效：精確／前綴／模糊主列表、逐音節糾正（含 `CORRECTED_MIN_FREQ`）、
+  混合切分、糾正層底（`CORRECTION_TIER_MIN_FREQ`，v1.0.34 釘死）、
+  待定提升／`CONFIRM_*`、`FLOOR_*`／`INITIALS_*`、全部懲罰係數、提示文案。
+  `ranked` 的 bestFreq 排名不動；`insertAt`／`tier` 不動。
+  糾正層拼裝的實測錨點：woaizhonggup→我爱中国 #1＋提示——
+  `[wo ai][zhong guo]` 接縫 愛｜中不是詞（`exact("ai zhong") = [癌肿:7095]`），
+  加分全是 0，頂詞組合勝出，一字不動。
+- **為什麼是這三條規則（從兩次失敗裡長出來的，實測）**：
+  - 變體 (i)（無限制重排）：修好 9 組，但打破 2 個已修 #1——
+    hewanshui→喝完税（邊界詞完税 7875，加分 8.97，蓋過水／稅 30 倍頻度差 3.39）、
+    tingdiantai→停电台（邊界詞停电 69665，加分 11.15，蓋過聽／停頻度差 1.23）；
+    還附帶 6 處中性翻面（maidiancai／shaowanfan／chijianbing／zuodiantie／
+    jingbeijiu／jiebeijiu，want 仍 MISS）。
+  - 關鍵證明（標量加分救不了 (i)）：修好全部 9 組需要的加分上限是 6.22
+    （hebeijiu：塊一差 3.49＋塊二差 2.73）；hewanshui 在 3.39 翻面、
+    tingdiantai 在 1.23 翻面。1.23 < 3.39 < 6.22——任何「調大／調小／
+    封頂／加底」的標量加分都分不開修與破。**必須是結構限制，不是數值調參。**
+  - 變體 (i-b)（只排多音節塊）：保住兩個回歸，但丟掉 6 組
+    （hebeijiu／liangbeijiu／ganbeijiu 改單字塊「酒」、
+    duanbeishui／duanbeijiu／shaobeishui 改單字塊「端／燒」），
+    剩 3 組＋一處中性翻面（zuodiantie→坐墊鐵，墊鐵 3550）。
+  - 變體 (i-c)（(i-b)＋邊界詞 10k 底，本卡採用）：3 組修好、0 回歸、
+    0 中性翻面（墊鐵 3550 在底線下）。三輪變體實測見 NOTES.md §5。
+- 不动的：主循環、逐音節糾正、拼裝 DP、混合切分、FLOOR_*／INITIALS_*／
+  CONFIRM_*／CORRECTION_TIER_MIN_FREQ、全部懲罰係數、提示文案與待定提升規則。
+- 實裝注意（坑）：
+  - 重排接在 DP 重建分塊之後、形狀門之前：形狀門數的是塊長（`chunkLengths`），
+    與詞選擇無關；`words.size < 2` 的檢查照舊。
+  - `topWord` 用 `exact(key).first()`——DP 已驗證該 key 有詞且頂詞過 10k 底，
+    不會空；但 `options` 的 `filter(freq >= 10k)` 仍要保留（次選詞不過底的
+    不進表——端杯 2222 這種次選詞進不了重排表，是設計本意）。
+  - 邊界加分只在 `rerankAssemblyChunks` 裡查 `exact`，不要動 DP 循環；
+    `bonusCache` 的 key 必須含塊序（同一對字在不同接縫的接縫 key 不同）。
+  - `assemblePhrase` 的 KDoc 要改：原來寫「"he bei shui" cannot reach 喝杯水
+    at all……that input stays a documented miss」——本版修好之後這句過時，
+    改成新機制的說明（見變體檔的 KDoc 寫法），不要留著舊話。
+  - 測試檔舊釘改寫（見 v1.0.35-2 新單測）：`phraseAssemblyExactWordBeatsAssembly`
+    裡 `assertTrue("喝杯水" !in top10("hebeishui"))` 必須改成 #1 斷言，
+    同 v1.0.32 改寫 woaizhonggup 釘的前例；該測試另兩條斷言（很久没见 #1、
+    開會了 #1）不動。
+
+### v1.0.35-2. 验收标准（写死）＋必守清单＋新单测
+
+- 驗收（實裝工人按此跑，全部實測、不凭空写排名）：
+  - [ ] hebeishui：喝杯水 **#1**（`top5=[喝杯水, 河北, 喝杯, 鹤北, 和]`，
+    河北水出榜）；無提示（糾正層不跑，hint=null）。
+  - [ ] liangbeishui：两杯水 **#1**；sanbeishui：三杯水 **#1**。
+    （本版修好的全部三組；其餘同家族輸入見「本版不做的」。）
+  - [ ] 兩條新釘（防重排走火）：hewanshui→喝完水 **#1**；
+    tingdiantai→听电台 **#1**。
+  - [ ] 必守清單（全部 #1，除註明外；提示欄一併核）：
+    13 條拼裝錨點（woaizhongguo 我爱中国、woaichifan 我爱吃饭、
+    womenquchifan 我们去吃饭、jintianhenhao 今天很好、chifanma 吃饭吗、
+    nizaiganma 你在干嘛、wozaigongzuo 我在工作、tianqizenmeyang 天气怎么样、
+    wananshuijiao 晚安睡觉、zaodianxiu 早点修、xiangchishenme 想吃什么、
+    kaihuila 开会啦、kaihuile 开会了）；jintina 今天 #1＋提示、
+    zhongvuo 中國 #2（眾多 #1）、mingtianjiam 明天见 #1＋提示、
+    buhaoyisj 不好意思 #1＋提示、woaizhonggup 我爱中国 #1＋提示、
+    fan 方 #9、nhao／nihap 你好 #1、shijiee 世界 #1＋提示且實際不在列、
+    meiyuo 沒有 #4、xihuan 喜歡 #1、tianqi 天氣 #1、zaijiam 再见 #1＋提示、
+    xiexienim 谢谢您 #1＋提示、katei 咖啡 #1。
+  - [ ] 舊探針全綠：Probe110c／Probe131／Probe133 與基線逐字一致
+    （除毫秒噪聲）；Probe132 恰好 1 行變——hebeishui MISS→#1，
+    其餘逐字一致；D／G 組逐鍵永不空＋ms／鍵與基線同量級。
+  - [ ] 核心單測：127 項基線全過＋新增（見下）；CI 打包＋單測綠；包驗過
+    （包名、versionCode／versionName、測試鑰證書、圖標 sha 不變）。
+  - [ ] 效率：每鍵拼裝只多 ≤256 組合的 HashMap 查表＋ln 運算，不新增詞典查詢；
+    D／G 組 ms／鍵與基線同量級（首鍵 JIT 噪聲除外）。
+- 新单测（ChineseComposerTest.kt，進倉庫）：
+  - [ ] `phraseAssemblyRerankHebeishui`：hebeishui→喝杯水 #1、無提示；
+    liangbeishui→两杯水 #1；sanbeishui→三杯水 #1。
+  - [ ] `phraseAssemblyRerankGuards`：hewanshui→喝完水 #1、tingdiantai→听电台 #1
+    （釘死「單字塊不重排」，防重排走火）。
+  - [ ] 改寫舊釘 `phraseAssemblyExactWordBeatsAssembly`：
+    `assertTrue("喝杯水" !in top10("hebeishui"))` →
+    `assertEquals("喝杯水", top10("hebeishui").first())`；
+    很久没见 #1、開會了 #1 兩條斷言不動。
+- 新探针 Probe135（本地 harness，不进仓库；診斷探針 Probe135diag／diag2／
+  diag3／diag4／diag5／diag6 的驗收版）：A 組修好 3 條（hebeishui／liangbeishui／
+  sanbeishui，全部 #1）；B 組新釘 2 條（hewanshui／tingdiantai，全部 #1）；
+  C 組紅線（qqq／zxw／shg 零候選、fan→方 #9、shijiee 釘、hint-free 三條、
+  woaizhonggup 釘）；D 組效率（逐鍵永不空＋ms／鍵）；E 組已知限度
+  （見下，每組寫清預期名次：hebeijiu／liangbeijiu／ganbeijiu／duanbeishui／
+  duanbeijiu／shaobeishui 仍 MISS、maidiandongxi／maidiancai／chidianfan／
+  zuodianfan／zuodiantie／hebeinaicha／hebeikafei／liangbeicha／daobeijiu／
+  jiebeishui／jiebeijiu／jiedianhua／maiyuebing／nabeishui／sibeishui／
+  hezaocha／hebaijiu／shaowanfan／chijianbing／hewantang／shengwanfan 仍 MISS，
+  zuodiantie 勝者仍是做點鐵、maidiancai 勝者仍是賣點才、chijianbing 勝者仍是吃兼并）。
+- 本版不做的：hebeijiu／liangbeijiu／ganbeijiu／duanbeishui／duanbeijiu／
+  shaobeishui（要改單字塊，見 v1.0.35-1「為什麼是這三條規則」——修它們
+  就要動單字塊，動單字塊就翻 hewanshui／tingdiantai）；
+  maidiandongxi／maidiancai（買／賣同塊末字，無詞典內訊號能分）；
+  chidianfan／zuodianfan／zuodiantie／daobeijiu／jiebeishui／jiebeijiu
+  （分塊選擇問題，動 DP 目標才修得到）；
+  hebeinaicha／hebeikafei／liangbeicha（邊界詞不存在）；
+  jiedianhua／maiyuebing（整詞門擋拼裝）；nabeishui／sibeishui／
+  hezaocha／hewantang（意向塊詞根本不是詞典詞）；hebaijiu／shaowanfan／
+  chijianbing（邊界詞不存在或詞缺失）；shengwanfan（糾正層的案子）；
+  zhg→中国（等他拍板，shg 出手工撞明令）；語音；回彈／?123／朋友圈；
+  書寫 UI 三項（等他放行，若中途放行了也不併進本版，滾進 v1.0.36）；
+  小寫 hello→黑（須英文詞表）；直邻进 STANDARD（v1.0.20 的決定不翻案）。
+- 後續設計議題（不做，留給下一版）：
+  ① 短語頻度表／真語言模型——買點東西、吃點飯、hebeijiu 一家要的東西；
+  須先定「表從哪來、誰維護、體積多大」。
+  ② 詞典擴充——拿杯／借杯／喝碗／四杯／喝早這類缺詞，是否往
+  pinyin_simp.dict 裡加、加詞的工具鏈與流程是什麼。
+  ③ 糾正層與拼裝的插位——faweixin／kanweixin 的發微信／看微信已拼出來
+  卻被糾正塊壓到 #12、zuodianxin 的做點心只到 #9（提示是糾正名）；
+  拼裝短語在糾正塊面前的排位規則要另立設計。
+  ④ 單字塊消歧的另一條路——hewanshui／tingdiantai 證明鄰字 bigram
+  不能動單字；若將來有短語頻度表，單字塊重排要重議（連同 hebeijiu 一家）。
