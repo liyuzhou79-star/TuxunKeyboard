@@ -130,7 +130,8 @@ jobs:
         with:
           name: voice-e2e-logs
           path: |
-            voice145-t1-t3a.log
+            voice145-t1.log
+            voice145-t3a.log
             voice145-t2.log
             voice145-t3b.log
             voice145-watchdog.log
