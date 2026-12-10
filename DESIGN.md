@@ -2909,3 +2909,160 @@ zhg→中國（等他拍板，shg 出手工撞明令）；語音；回彈／?123
 ① 備選 B 切分平手回溯——zuodiantie 坐地铁（筆記 §9）；
 ② 短語頻度表將來立項（筆記 §7 提綱：整短語表＋U2 獨立候選源＋定標實測）；
 ③ v1.0.35 卡尾議題 ④ 單字塊消歧的另一條路（連同 hebeijiu 一家，等表）。
+
+## 鲸鱼键盘 v1.0.37 设计卡（打字：拼装强度门——弱拼装不压部分纠正块）
+
+## v1.0.37-0. 总览／测量基线
+
+- 任务来源：v1.0.36 回报里的两处副作用变化，先定罪再修（`hidden/v137-work/design/NOTES.md` 全文：§1 定罪、§2 机制、§3 谓词证伪表、§4 修法）。
+「100」持续模式。不升版、不跑 CI——本卡是设计卡，生产码由实装工人按卡施工。
+- 基线（远端 main `71ae8738`＝v1.0.36，kotlinc 2.5.0＋真词典 harness，全部实测，
+不凭空写排名）：核心单测 133 项全过；Probe110c／131／132／133 与 v1.0.35 基线
+逐字一致（除毫秒噪声）；Probe136 A–D failures=0、E 组 27 条全仍 MISS。
+诊断探针 Probe137diag（本地 harness，不进仓库；五条 top12＋hint、
+`bei shu`／`shu`／`wan fan`／`sheng wan` exact 转储、hebeishu DP 复刻，
+日志 `hidden/v137-work/design/probe137diag.log`）。
+- 定罪（数字见 v1.0.37-1，复述最要紧的三行）：
+1. **两处都是真实行为变化，方向皆为轻微回退，不是卡片期望值问题**：
+hebeishu（打 hebeishui 的中途前缀）首位 合肥→和倍数；
+shengwanfan（E 组 #27）胜者 成→生晚饭。v1.0.36 卡片把两处预先写死为
+「预期副作用」——预测写对了不代表行为没变；探针输出证明榜单确实变了。
+2. **共同机制一句话**：v1.0.36 规则让「完整原始拼装」一律排在「部分纠正块」
+前面；两处的拼装恰好都是完整原始拼装，纠正块恰好都是部分块，于是拼装升 #1。
+v1.0.36 卡片 2835 行称「升上来的都是用户实际打出的字的完整读法，不是生造词」——
+这句话只对了一半：覆盖完整 ≠ 是短语。和倍数／生晚饭覆盖了全部音节，但不是短语；
+「是不是短语」这个信号，v1.0.36 的谓词里没有。本版把这个信号（以拼装最弱块频度
+为代理，见 v1.0.37-1 谓词证伪表第 7 条）补进谓词。
+3. **只动一处**：`ChineseComposer.kt` 的 insertAt 一带＋1 个常数。
+不改 Candidate 结构、不改排序、不改纠正生成、不改 DP、不改重排、
+不改整词门／形状门、不改任何既有常数。
+
+## v1.0.37-1. 机制：拼装强度门（写死）＋三处同款改法
+
+- 五条输入的 insertAt 前状态（v1.0.35 代码插桩版，`hidden/v136-work/impl/logs/probe136diag4.log`；
+Probe137diag 在 v1.0.36 代码下重跑 top12 逐字一致）：
+- faweixin：resultBefore[0] 发微信/3A，纠正块 [他为 2/3、他 1/3…]（11 词）部分，
+blockComplete=false，旧 insertAt=0、新 insertAt=1 → 发微信 #1。
+- kanweixin：同款，看微信/3A 在 0，块 [安慰 2/3、按 1/3…]（11 词）部分 → 看微信 #1。
+- zuodianxin：同款，做点心/3A 在 0，块 [最 1/3…]（8 词全单字）部分 → 做点心 #1。
+- hebeishu：resultBefore[0] 和倍数/3A，纠正块 [合肥 2/3、河肥 2/3]（2 词）部分 → 和倍数 #1（回退）。
+- shengwanfan：resultBefore[0] 生晚饭/3A，纠正块 6 词全单字 1/3 部分 → 生晚饭 #1（回退）。
+- xihuna（反例）：resultBefore[0] 西湖那/3A，纠正块 [喜欢 2/2、西环 2/2、洗换 2/2] 完整，
+blockComplete=true → 喜欢 #1（不动）。
+- 五条拼装的真实分数（实测，不凭空推演；拼装分＝最弱块频度／16，
+`assemblePhrase` 回传的最弱块频度，主回圈本就以它／16 计分）：
+- 发微信 [fa][wei xin]：最弱块 微信 991180 → 61948。
+- 看微信 [kan][wei xin]：最弱块 微信 991180 → 61948。
+- 做点心 [zuo][dian xin]：最弱块 点心 345920 → 21620。
+- 和倍数 [he][bei shu]：最弱块 倍数 102170 → 6385（DP log 和 27.183，胜 [he bei][shu] 27.018）。
+- 生晚饭 [sheng][wan fan]：最弱块 晚饭 75725 → 4732。
+关键的一行：**KEEP 组（上三行）拼装分 ≥21620，RESTORE 组（下两行）拼装分 ≤6385，
+中间隔着 3.4 倍的空隙。**这是阈值修法的唯一数字依据（拟合值，不是推导值——
+诚实写在 v1.0.37-2 边界里）。
+- 谓词证伪表（修法必须找一个谓词 P，使 P(发微信)＝P(看微信)＝P(做点心)＝真，
+且 P(和倍数)＝P(生晚饭)＝假；数字全部来自上面的实测表；证伪了的以后不许再翻出来）：
+1. 块形状（块数／单音节块数）：五条全是 2 块、1 个单音节块。分不开。
+2. 接缝词（v1.0.35 边界词）：只有做点心有接缝词（做点 31035）。分不开。
+3. 纠正块大小（词数阈值）：数字上分得开（KEEP 11／11／8 词，RESTORE 2／6 词），
+**但已否决**：块大小＝纠正后前缀 key 的词典变体数，是词典内容的偶然，与用户意向无关；
+「6 vs 8」只差 1.33 倍，一个词典变体就能翻面；且它把怀疑放在纠正块身上（不该怀疑的对象），
+而不是放在拼装身上。**不采用。**
+4. 纠正编辑类型（模糊音 vs 打字 typo）：`correctRaw` 只有同一套单字母编辑，
+没有模糊音／typo 的分类；五条纠正全是同一生成器的单步编辑。分不开。
+5. 拼装分 vs 纠正块最强词频：zuodianxin 的纠正块里有 最——全词典最高频的字之一，
+远超做点心拼装分 21620。任何「拼装分 ≥ 块最强词频」的比较都会把做点心打回 #9。死。
+6. 拼装文本是不是词典词：五条全不是词典词（整 key exact 全空）。分不开。
+7. **拼装最弱块频度（采用）**：唯一分得开的：KEEP 991180／991180／345920，
+RESTORE 102170／75725。阈值取间隙内整数关口（拼装分 10,000，见下）。它是代码里已有的
+拼装质量信号（`assemblePhrase` 回传的最弱块频度，主回圈本就以它／16 计分），不是新发明的概念。
+8. 最弱块是不是多音节词：五条的最弱块全是多音节词（微信／微信／点心／倍数／晚饭）。
+分不开——问题不在音节数，在频度。
+一句话：能分开两组的唯一信号是「拼装是不是真短语」；代码里够得着的最近代理就是最弱块频度。
+真正的信号（短语频度）是 E 组表本身（v136 笔记 §6 裁决做不了）；在表来之前，阈值是过渡修法。
+- 修法（只动 `ChineseComposer.kt` 的 insertAt 一带＋1 个常数，行号皆指远端 main `71ae8738` 的
+`ChineseComposer.kt`，1464 行）：
+1. `:501` `assembledWords` 集旁加 `assembledMinFreq`（`HashMap<String, Long>`，词 → 最弱块频度）。
+2. `:772` `assembledWords.add(assembled.first)` 旁加 `assembledMinFreq[assembled.first] = assembled.second`
+（`assembled.second` 就是 `assemblePhrase` 回传的最弱块频度，现成数据，不新算）。
+3. 常数区（`ASSEMBLY_MIN_FREQ` 旁，`:1409` 前后）加 `ASSEMBLY_STRONG_MIN_FREQ = 160_000`。
+取值＝间隙内的整数关口：拼装分（最弱块／16）≥ 10,000，即最弱块频度 ≥160,000；
+落在间隙（102170…345920）内，距下沿 1.57 倍、距上沿 2.16 倍（几何中位约 188k，
+本取值取整数关口而略靠下沿——偏向保住 v1.0.36 的收益：阈值越低，越不容易误杀真短语；
+误放弱拼装的代价只是回到 v1.0.35 排位，而误杀强拼装是丢掉 v1.0.36 已交付的 #1）。
+4. `:1321` `blockComplete` 旁加一个局部谓词（全卡只用它一个，三处同款，不许各写各的）：
+`assemblyStrong(word) = (assembledMinFreq[word] ?: 0L) >= ASSEMBLY_STRONG_MIN_FREQ`
+（查不到＝弱，fail-closed）。
+5. 三处同款改法（「拼装词让块插到前面」iff `blockComplete || !assemblyStrong(word)`）：
+- 非 promoted 分支（`:1341–1345`）：`it.text in assembledWords && blockComplete` 改成
+`it.text in assembledWords && (blockComplete || !assemblyStrong(it.text))`。
+- `firstAssembled`（`:1327–1332`）：旧「只在 blockComplete 时限位」改成
+「限位在第一个『块完整、或拼装弱』的拼装词」，即
+`indexOfFirst { it.text in assembledWords && (blockComplete || !assemblyStrong(it.text)) }`，
+找不到为 size。
+- `afterLastFull`（`:1333–1340`）部分块分支：`chars >= tier || it.text in assembledWords` 改成
+`chars >= tier || (it.text in assembledWords && assemblyStrong(it.text))`
+（弱拼装不再算整长；完整块分支一字不动）。
+- 为什么修得回又不动三条 #1：
+- hebeishu：和倍数最弱块 102170 ＜160k → 弱 → 块插 0 号位，合肥 #1（v1.0.35 的榜单）。
+- shengwanfan：生晚饭最弱块 75725 ＜160k → 弱 → 块插 0 号位，成 #1（v1.0.35 的榜单）。
+意向 盛碗饭仍 MISS（见边界）。
+- faweixin／kanweixin：微信 991180 ≥160k → 强 → 新规则原样，insertAt=1，#1 不动。
+zuodianxin：点心 345920 ≥160k → 强 → #1 不动。
+- xihuna：块完整 → 两分支走旧规则原样，喜欢 #1 不动（谓词仍用完整／部分分，与 v1.0.36 卡片同一句话）。
+- 安全属性（本修法的兜底论证）：对任何输入，本规则的结果恒等于 v1.0.35 行为或 v1.0.36 行为之一——
+它只在两版之间选，不产生第三种行为。最坏情况是某真短语因最弱块＜160k 被打回 v1.0.35 排位
+（有损、但等于回到已交付一年的基线，不是新故障）。全电池验收（v1.0.37-2）就是检查这个插值
+有没有翻到不该翻的输入。
+- 假阳性防护：hint 判定一字不动（hint 没了＝动到纠正层本身，不合格）；fan→方 #9 不动；
+qqq／zxw／shg 零候选不动；`CORRECTION_TIER_MIN_FREQ`／`CORRECTED_MIN_FREQ`／
+`ASSEMBLY_MIN_FREQ`／`CORRECTED_PENALTY` 一字不动。
+
+## v1.0.37-2. 验收标准（写死）＋必守清单＋新单测
+
+- A 组（修好 2 条＋守住 3 条）：
+- hebeishu（前缀）：**合肥 #1**（hint 仍在：hebeishu → hefeishu；和倍数退到 #3，即 v1.0.35 的榜单）。
+- shengwanfan：**成 #1**（hint 仍在：shengwanfan → chengwanfan；top5 回到 [成, 城, 程, 称, 承]；
+**意向 盛碗饭仍 MISS**，不许写成修好）。
+- faweixin→发微信 **#1**、kanweixin→看微信 **#1**、zuodianxin→做点心 **#1**（hint 全在，与 v1.0.36 一致）。
+- B 组必守钉（全部不许动，与 v1.0.36 B 组逐字一致）：
+xihuna→喜欢 #1（在西湖那前面）；zhongvuo→中国 #2（众多 #1）；mingtianjiam→明天见 #1＋提示；
+buhaoyisj→不好意思 #1＋提示；woaizhonggup→我爱中国 #1＋提示；shijiee→世界 #1＋提示且实际不在列；
+jintina→今天 #1＋提示；hebeishui／liangbeishui／sanbeishui→#1；hewanshui→喝完水 #1；
+tingdiantai→听电台 #1。
+- C 组红线：qqq／zxw／shg 零候选；fan→方 #9；shijiew／woaizhongguo／shijie hint 全 NONE。
+- D 组效率：逐键永不空（emptyAt 全 never）＋ms／键与基线同量级。
+- E 组 27 条：意向仍全 MISS；**唯一与 `probe136-impl136.log` 不同的一行是 shengwanfan 胜者回 成**；
+其余 26 条 top5 与 v1.0.36 逐字一致（与 `probe135-base136.log` 的意向名次一致）。
+- 旧探针：Probe110c／131／132／133 与 **v1.0.35 基线逐字一致**（除毫秒噪声；与 v1.0.36 比也只差
+A 组两行——hebeishu 前缀行与 shengwanfan 行；若有非预期差异，逐行定罪，不许「中性变化」一笔带过）；
+核心单测 133 项全过（＋新增 2 题，133→135）。
+- 新单测（`ChineseComposerTest.kt`，放在 `correctionTierPartialBlockFaweixin` 旁）：
+- `correctionTierWeakAssemblyHebeishu`：hebeishu → 合肥 #1、和倍数在后面（index>1）、
+hint 仍是 `hebeishu → hefeishu`。
+- `correctionTierWeakAssemblyShengwanfan`：shengwanfan → 成 #1、生晚饭在后面、
+hint 仍是 `shengwanfan → chengwanfan`、且 盛碗饭不在候选里（意向仍 MISS 的钉）。
+- 新探针 Probe137（本地 harness，不进仓库）：A 组 5 条、B 组必守钉、C 组红线、D 组效率、
+E 组 27 条（写清每条预期名次；shengwanfan 写「胜者 成、意向 MISS」）。
+- 實裝要點：分支、推法、核對流程沿用 v1.0.36（設計卡先推 main 再推生產碼＋測試；
+取回比對 blob；`grep` 查插樁殘留）。實裝前先在本地 harness 復現五條（Probe137diag 現成）：
+改前 top12 須與 `design/probe137diag.log` 逐字一致，否則基線不對、先停下。
+閾值常數不許在實裝時「順手微調」：160,000 是設計值；若驗收翻車，修卡不修數——
+重測、重寫卡，不許靜默改常數交差。
+
+### 誠實邊界（寫進卡，不許刪）
+
+- 本版**沒有修好** shengwanfan 的意向（盛碗饭仍 MISS）。修回的是 #1 槽位（成），不是意向。
+意向的真修是短語頻度表 U2（v136 筆記 §6／§7），仍排隊。
+- 閾值 160,000 是**擬合值**：由 v1.0.37-1 五條實測的間隙（102170…345920）取幾何中位，
+不是從原理推導的。它分得開這五條，不保證分得開未來的輸入；未來若有輸入落在間隙裡翻車，
+先重測、再改卡，不許靜默調數。
+- promotedShort 分支的改法全電池 0 次觸發（與 v1.0.36 §5 同款未決）：只靠代碼對稱性
+（三處同款謂詞）＋全電池零非預期差異背書，未有真實輸入命中該分支的實測；若將來有輸入命中，
+它按卡片規則走。
+- 本版不做的：E 組其餘 26 條（短語頻度表）；zhg→中國（等他拍板）；語音；
+回彈／?123／朋友圈；書寫 UI 三項（等他放行，若中途放行了也不併進本版，滾進 v1.0.38）。
+
+### 後續設計議題（不做，留給下一版）
+
+① E 組 27 條短語頻度表——真修（v136 筆記 §5–§7：至少三段工作；本版的閾值修法只是過渡，
+表來了以後 shengwanfan 一家要重驗）。② 備選 B 切分平手回溯——zuodiantie 坐地铁（v136 筆記 §9）。
