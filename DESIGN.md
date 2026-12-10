@@ -3066,3 +3066,182 @@ E 组 27 条（写清每条预期名次；shengwanfan 写「胜者 成、意向 
 
 ① E 組 27 條短語頻度表——真修（v136 筆記 §5–§7：至少三段工作；本版的閾值修法只是過渡，
 表來了以後 shengwanfan 一家要重驗）。② 備選 B 切分平手回溯——zuodiantie 坐地铁（v136 筆記 §9）。
+
+## 鲸鱼键盘 v1.0.38 设计卡（崩溃修复：设置页启动恢复——SwipeToDismissBoxValue.values 被 R8 裁掉）
+
+## v1.0.38-0. 总览／测量基线
+
+- 崩溃报告：`crash_report_2026-12-10_12-59-35.txt`（用户真机发来，
+  已亲自读过原文）。App 1.0.37（10037，debug 包 `com.tuxun.keyboard.debug`），
+  魅族 20，Android 16。
+- **这不是语音那个约 5 秒崩溃。** 报告里没有任何语音证据（没有点麦克风、
+  没有 OfflineVoiceInput 阶段日志、没有 native 崩溃）。不要往语音方向修，
+  不要换语音模型、不要删语音键。
+- 堆叠（原文逐帧核对）：
+  `SettingsActivity.onCreate → setContent → Theme → Surface → filePicker(FilePicker.kt:40)`
+  → `rememberLauncherForActivityResult → rememberSaveable → DisposableSaveableStateRegistry`
+  恢复 → `ParcelableMapHolder CREATOR → Parcel.readSerializable → ObjectInputStream.readEnum`
+  → `Enum.valueOf → java.lang.NoSuchMethodException: androidx.compose.material3.SwipeToDismissBoxValue.values []`。
+- 触发条件：设置页之前进过两个滑动删除页之一，Activity 被销毁后重建时
+  恢复 Bundle（进程被杀／“不保留活动”／系统回收）。`filePicker` 本身不是凶手——
+  它是恢复链路上第一个调 `rememberSaveable` 的组合点；真正写进 Bundle 的是
+  dismiss state（见 v1.0.38-1）。
+- 基线：远端 main `47360966`＝v1.0.37；DESIGN.md 3068 行；核心单测 135/135
+  （本地 harness，v1.0.37 代码，`hidden/v138-work/design/core-base138.log`）；
+  Probe135 A–D failures=0（同上，`probe135-base138.log`，与 v1.0.35 基线逐字一致）。
+- E 组词典核查本版暂停（用户真机反馈优先），进度见
+  `hidden/v138-work/design/NOTES.md`，下一版再续；E 组设计卡没有推上 main。
+
+## v1.0.38-1. 机制：定罪（实测＋读码，行号皆指远端 main `47360966`）
+
+### 调用点：全仓只有两处（grep `SwipeToDismissBox`，别处没有）
+
+- **第一处——`app/src/main/java/helium314/keyboard/settings/screens/UserDictionaryScreen.kt:198-199`**（个人词典词条页，左滑删除词条）：
+  `LazyColumn` 的 `items(shown, key = { it.word })` 里，
+  `val dismissState = rememberSwipeToDismissBoxState()`，
+  `SwipeToDismissBox(state = dismissState, enableDismissFromStartToEnd = false, onDismiss = { deleteEntry(entry) }, …)`。
+  入口：`DictionaryScreen.kt:223` 第二个 tab → `Dictionaries` 路由 → `SettingsNavHost`。
+  该页还用 `rememberSaveable` 存 filter／wordText／pinyinText（字符串／整数，
+  安全类型，与本次崩溃无关）。
+- **第二处——`app/src/main/java/helium314/keyboard/settings/screens/gesturedata/ReviewScreen.kt:173-176`**（手势数据回顾页，左滑删除一条手势数据）：
+  `items(gestureDataInfos, { it.id })` 里同款
+  `val dismissState = rememberSwipeToDismissBoxState()`，
+  `SwipeToDismissBox(state = dismissState, enableDismissFromEndToStart = false, gesturesEnabled = selected.isEmpty(), onDismiss = { …4 秒延迟删除… }, …)`；
+  另读 `dismissState.progress`、`dismissState.settledValue == SwipeToDismissBoxValue.StartToEnd`（:190，
+  撤销按钮显隐）、`dismissState.reset()`（撤销时）。
+  入口：`SettingsDestination.DataReview` → `SettingsNavHost`。
+- 我们代码里没有其他地方碰 `SwipeToDismissBoxValue` 的序列化
+  （ReviewScreen 只读 `settledValue` 做比较，不存它）。
+  两处都要改——只改一处，另一处下次照样写毒 Bundle。
+
+### 枚举怎么进 Bundle（M3 1.5.0，BOM 2026.11.01，`build.gradle.kts:396-400`）
+
+- `rememberSwipeToDismissBoxState()`（无参调用，两处都是默认值）
+  内部用 `rememberSaveable` ＋ `SwipeToDismissBoxState.Saver` 保存 state；
+  Saver 的 saved type 就是该枚举（官方 API 页：
+  `Saver(positionalThreshold): Saver<SwipeToDismissBoxState, SwipeToDismissBoxValue>`；
+  Wear 同款源码亦然，`save = { it.currentValue }`）。
+  Saver 把 `currentValue`（枚举）写进 SaveableStateRegistry →
+  Activity 销毁时进 Bundle（Java 序列化）→ 重建时
+  `DisposableSaveableStateRegistry` 恢复整张 map——`toMap` 在任何
+  composable 读 state 之前就反序列化全部值（堆叠为证：
+  崩溃点在 `AndroidComposeView.getSavedStateRegistry`，不在任何
+  `rememberSaveable` 消费者里）→ `ObjectInputStream.readEnum` →
+  `Enum.valueOf` → 要调合成方法 `values()`。
+- `values()` 为什么没了：R8 裁剪。`values()` 从未在代码里被直接调用
+  （只在反序列化时由 `Enum.valueOf` 反射调用），R8 认为它无用，裁掉。
+  这是 R8 对枚举的已知行为，不是 M3 的 bug，也不是我们代码的 bug。
+
+### 现有规则缺口（`app/proguard-rules.pro`，1327 B，全文已读）
+
+- 全文只有：native 方法 keep、三个词典类 keep（`Dictionary`／`NgramContext`／
+  `ProbabilityInfo`）、`-keepattributes SourceFile,LineNumberTable`、
+  `-dontobfuscate`、androidx.window 的 `-dontwarn`、`DynamicResourceKeep`。
+- **没有任何枚举 keep 规则**——没有保 `values()`／`valueOf()` 的行，
+  也没有保 `androidx.compose.material3.*` 的行。缺口就是这一条。
+
+### 为什么 debug 包也会中（`app/build.gradle.kts`）
+
+- `:94-100`：debug 的 `isMinifyEnabled = true`（注释原话：debug 也要 minify，
+  APK 小一点才塞得进 GitHub 25 MB 限制）。崩溃报告的包名正是
+  `com.tuxun.keyboard.debug`，堆叠里的 `$r8$lambda` 也是 minify 的铁证。
+  release（:83）与 nouserlib（:89）同样 minify；只有 fast（:117）关了。
+- 规则文件由 `proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")`（:77）
+  统一应用，所以一条追加的规则同时保 debug 与 release。
+
+### 两处修法分工（必须都做，缺一不可）
+
+- **(a) ProGuard keep 规则（治本，救下次启动）**：保住所有枚举的
+  `values()`／`valueOf()`。没有它，用户从 v1.0.37 升级到 v1.0.38 后的
+  **第一次启动仍会崩**——因为旧 Bundle（v1.0.37 写的、里面已有该枚举）
+  在新版启动时仍要被整张反序列化（见上：恢复发生在任何 composable
+  读 state 之前，与新代码还用不用 dismiss state 无关）。只改 remember
+  救不了这一次启动。
+- **(b) dismiss state 改 remember（治未病，不再写毒 Bundle）**：两处调用点
+  把 `rememberSwipeToDismissBoxState()` 换成
+  `remember { SwipeToDismissBoxState(initialValue = SwipeToDismissBoxValue.Settled, positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold) }`。
+  构造函数是公开的（developer.android.com／kotlinlang：
+  `SwipeToDismissBoxState(initialValue: SwipeToDismissBoxValue, positionalThreshold: (totalDistance: Float) -> Float)`）；
+  参数与现在调用的默认值完全一致（`initialValue = Settled`，
+  `positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold`），
+  会话内行为一字不差（滑动、删除、撤销、`reset()`、`progress`、`settledValue`
+  全在 state 上，与 remember 方式无关；两处都没传 `confirmValueChange`，
+  不用管已废弃的那个重载）。
+  唯一行为变化：旋转／进程重建后，半滑的行回到 Settled 而不是恢复半滑位置——
+  这是正确的（瞬时手势状态本就不该进 Bundle；词条本身存在磁盘里，
+  列表重载不受影响；ReviewScreen 本来就在 `LifecycleResumeEffect` 里重载数据）。
+- 只做 (a) 不做 (b)：崩溃能修，但以后每个新枚举进 Bundle 都要靠这条规则兜底，
+  且 dismiss state 仍在 Bundle 里占位。只做 (b) 不做 (a)：新 Bundle 干净了，
+  但用户升级后第一次启动仍崩（旧 Bundle）。所以两处都做。
+
+## v1.0.38-2. 验收标准（写死）＋必守清单＋新单测
+
+- 改动清单（只动三档）：
+  1. `app/proguard-rules.pro`：追加枚举 keep 规则（写死）：
+     ```
+     # v1.0.38-1: enums saved in Bundles (e.g. SwipeToDismissBoxValue via
+     # SwipeToDismissBoxState.Saver) are deserialized reflectively — Enum.valueOf
+     # calls the synthetic values(), which R8 strips when nothing calls it
+     # directly. Keep values()/valueOf() on all enums.
+     -keepclassmembers enum * {
+         public static **[] values();
+         public static ** valueOf(java.lang.String);
+     }
+     ```
+  2. `UserDictionaryScreen.kt:198`：`rememberSwipeToDismissBoxState()` →
+     `remember { SwipeToDismissBoxState(initialValue = SwipeToDismissBoxValue.Settled, positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold) }`；
+     import 增 `SwipeToDismissBoxState`／`SwipeToDismissBoxValue`／`SwipeToDismissBoxDefaults`，
+     删 `rememberSwipeToDismissBoxState`。
+  3. `ReviewScreen.kt:173`：同款替换（`onDismiss`／撤销逻辑一字不动）。
+  - 不动：语音、纠正层、拼装 DP、整词门、中文词典、`zhg→中国`、书写 UI；
+    不改任何既有 ProGuard 规则（只追加）；不改 `build.gradle.kts` 的 minify 开关。
+- 回归测试（三层，诚实写清每一层能证什么、不能证什么）：
+  1. 单元测试（`app/src/test`，JVM，只能证逻辑、**不能复现崩溃**——
+     本地 classpath 没经过 R8，`values()` 本来就在；卡里不许写“单元测试复现了崩溃”）：
+     - Saver round-trip：`SwipeToDismissBoxState.Saver(SwipeToDismissBoxDefaults.positionalThreshold)` 的
+       save → restore，断言 `currentValue` 一致。
+     - Java 序列化 round-trip：把 `SwipeToDismissBoxValue.EndToStart` 写进
+       `ObjectOutputStream` 再读回，断言等于原值（把崩溃路径
+       `readEnum → valueOf → values()` 钉成测试）。
+  2. 构建产物检查（CI 出包后、发包前必跑，自动化）：grep
+     `app/build/outputs/mapping/debug/mapping.txt`（release 同款），
+     断言 `SwipeToDismissBoxValue` 的 `values()` 在列（即 R8 没裁）；
+     若 mapping 里找不到，包不许发。这是 keep 规则生效的机器证明。
+  3. 真机验收（他亲自验，等他回话之前一律写“等你真机看看”）：
+     - 复现路径：v1.0.37 上先进个人词典页（或手势数据回顾页），滑一行
+       （不必删到底，半滑即可），后台杀进程（或开“不保留活动”后离开设置页），
+       重进设置页 → v1.0.37 必崩、v1.0.38 不崩。
+     - 升级路径（keep 规则的关键验收）：v1.0.37 上先滑一行、杀进程，
+       **不先清数据**，直接覆盖装 v1.0.38，第一次启动设置页不崩
+       （旧 Bundle 被整张反序列化、`values()` 在，恢复成功）。
+     - 行为验收：两页左滑删除仍可用（删词条、删手势数据＋ 4 秒内撤销）；
+       旋转后半滑的行回到原位（不崩、不丢词条）。
+- 探针与必守：核心单测 135 项全过（＋新增 2 题，135→137）；
+  Probe135 A–D failures=0；Probe110c 与 v1.0.37 基线逐字一致
+  （除毫秒噪声；本版不动中文代码，任何差异都要逐行定罪）；
+  Probe131／132／133 同款；红线 `qqq`／`zxw`／`shg` 零候选、
+  `fan → 方 #9` 全守；E 组 27 条仍 MISS（本版不碰 E 组）。
+- 新单测（`app/src/test`，断言写死，文件名由实作路按仓库现状定，
+  建议与 Saver 同主题的新文件，不硬性指定）：
+  - `swipeToDismissBoxStateSaverRoundTrip`：Saver 存取后 `currentValue` 一致。
+  - `swipeToDismissBoxValueJavaSerializationRoundTrip`：`EndToStart`
+    经 `ObjectOutputStream`／`ObjectInputStream` 一圈回来仍是 `EndToStart`。
+
+### 誠實邊界（寫進卡，不許刪）
+
+- 本版修的是设置页启动恢复崩溃，不是语音那个约 5 秒崩溃（语音仍排队，另案）。
+- 单元测试复现不了这场崩溃（R8 只在打包时裁剪）；真正的回归证明是
+  mapping.txt 检查＋真机复现／升级两条路径。卡里不许把“本地单测过了”
+  写成“崩溃修好了”。
+- 旧 Bundle 风险只在升级后第一次启动：keep 规则是那一次启动的唯一保障；
+  若用户清数据／重装，则连旧 Bundle 都没有，(b) 已足够。
+- 旋转后半滑行复位是本版唯一的行为变化（见 v1.0.38-1），是设计如此，
+  不是副作用；交付时向他写清这一句。
+- 本版不做的：E 组词典核查（暂停，见 `hidden/v138-work/design/NOTES.md`，
+  下一版再续）；`zhg→中国`；语音；书写 UI 三项。
+
+### 後續設計議題（不做，留給下一版）
+
+① E 组 27 条词典核查（本版暂停，进度在 `hidden/v138-work/design/NOTES.md`：
+24 条可补、频度 20000、3 条做不了；下一版直接续上）。
+② 备选 B 切分平手回溯——zuodiantie 坐地铁（v136 笔记 §9）。
