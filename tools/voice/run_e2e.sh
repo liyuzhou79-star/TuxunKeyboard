@@ -32,9 +32,13 @@
 #
 # APKs (runTests variant, no applicationIdSuffix — app id is
 # com.tuxun.keyboard, test id com.tuxun.keyboard.test, default runner
-# androidx.test.runner.AndroidJUnitRunner):
-APP_APK=app/build/outputs/apk/runTests/app-runTests.apk
-TEST_APK=app/build/outputs/apk/androidTest/runTests/app-runTests-androidTest.apk
+# androidx.test.runner.AndroidJUnitRunner). Do NOT hardcode the file
+# names: app/build.gradle.kts renames app outputs to
+# `TuxunKeyboard_<version>-<buildType>.apk` (round 7 died on the
+# default `app-runTests.apk` name), and the test APK may or may not
+# get the same rename — so resolve by glob, one APK per dir.
+APP_APK=$(ls app/build/outputs/apk/runTests/*.apk 2>/dev/null | head -n 1)
+TEST_APK=$(ls app/build/outputs/apk/androidTest/runTests/*.apk 2>/dev/null | head -n 1)
 TEST_PKG=com.tuxun.keyboard.test
 RUNNER=androidx.test.runner.AndroidJUnitRunner
 
