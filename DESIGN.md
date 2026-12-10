@@ -4186,3 +4186,463 @@ supplement_dict.py` 的寫法（HBZD parse／write 照抄，不重發明格式�
   2026-10-27 第三方核查稱下載語料記錄標 CC BY-NC（本卡 §2.3，
   agentgid.com 頁面 2026-12-10 讀取）。
 - Python 3.12.3、jieba／opencc 未安裝（本機實查，§2.1）。
+
+# v1.0.45 設計卡：端到端語音測試，只診斷
+
+設計工人：v1.0.45-0。**本路只寫設計卡，不動生產碼、不寫實裝測試。**
+實裝由下一路按此卡執行；卡裡寫死的數字、檔案、預期，實裝路逐項核對，
+對不上的停下回報，不許自行改卡。
+
+任務來源：用戶 2026-12-10 21:53 親報「語音輸入還是會壞」——用戶親點的
+真機反饋，優先級最高。從 v1.0.8（2026-12-09）到現在，語音一次都沒真正
+出過字；點麥克風約 5 秒後崩，Java 層能殺進程的路已逐條排除，只剩
+native 崩潰未定罪；至今沒拿到一份點麥克風崩出來的新報告（13:01 那份是
+設置頁崩潰）。
+
+## §0 基線與範圍
+
+- 基線：遠端 main **`14cbd7e7`**＝v1.0.44（2026-12-10 20:03 回報主代理；
+  這版沒動生產碼，只改設計卡＋升版，可以不裝；核心單測 **147/147**；
+  APK 107,537,167 B；DESIGN.md 4188 行）。實裝路先取回核對，見 §10.1。
+- 語音現況（只記結論，不重查；檔見 `hidden/v145-work/remote/`）：
+  - 內置模型 sherpa-onnx-paraformer-zh-small-2024-03-09 int8，約 82MB，
+    CI 下載官方 tarball、驗 sha256、解出 model.int8.onnx（81,828,675 B）
+    ＋tokens.txt（75,352 B）進 `assets/voice-model`；`ParaformerVoiceEngine`
+    首用時拷進 filesDir（大小驗證），`create(context, dir)` →
+    `OfflineRecognizer(context.assets, config)`，feat 16kHz／80 維、
+    numThreads 2、modelingUnit `cjkchar`；AAR `sherpa-onnx-2.0.1.aar`
+    （onnxruntime 1.28.2），abiFilters 只包 `arm64-v8a`。
+  - `OfflineVoiceInput` 狀態機 IDLE／PREPARING／RECORDING／RECOGNIZING；
+    v1.0.27-5 階段日誌五點（見 §6.4）；測試縫只有假音訊＋假辨識
+    （v1.0.25-6），現有三檔語音測試從沒碰過真引擎。
+  - 單測是 JVM＋Robolectric，`./gradlew testRunTestsUnitTest`；
+    打包 `./gradlew assembleDebug`；`testBuildType = "runTests"`。
+
+## §1 目標與非目標
+
+### 目標（本版交付三件，缺一件不算做完）
+
+1. **Host 探針**（§5.1）：Python `sherpa-onnx==2.0.1`＋同一份
+   model.int8.onnx／tokens.txt＋同一段真中文 wav，config 鏡像 App，
+   斷言出字。測模型本體。
+2. **模擬器端到端測試**（§5.2）：x86_64 模擬器上的 connected test，
+   真引擎＋真 wav，分段斷言到「出字」；鑑別探針 T2 定罪 H1（§3）；
+   T3b 嘗試直證「字進 commit」。測真 JNI 接線。
+3. **驗證報告**（§7 格式）：階段耗時表、最後停步、三種結論擇一、
+   回歸探針 diff。數字照實寫進度，不許編。
+
+### 非目標（本版一律不做）
+
+- 不修 bug：H1 即使被 T2 坐實，修復（例如把 assetManager 傳 null）
+  也是下一版的事，本版生產碼一行不動。
+- 不換 Vosk、不換模型、不拆語音鍵；zhg→中國別修；書寫 UI 三項、
+  rime-ice 重生成路一概不碰；不要繞過系統執行風險檢查。
+- 不編假測試：任何情況下都不許用假辨識冒充真引擎出字；跑不起來
+  就按 §8 第三種口徑如實說。
+
+## §2 五條候選路線逐條驗證（結論先行，證據見 NOTES §3）
+
+### (a) Robolectric＋真引擎：死刑，不許再試
+
+- AAR 的 `.so` 是 Android（Bionic）編譯的 arm64-v8a；CI 的 JVM 是
+  glibc Linux x86_64——架構不對、libc 不對，dlopen 不可能成功。
+- Robolectric 的 Native Runtime 只載「為宿主平台編譯」的庫，且
+  `System.loadLibrary` 被攔截；App 自己的 native 庫在單測沙箱裡
+  根本不會被載入。
+- 倉庫內證據：`VoiceKeyFlowTest.offlineEngineCreateReturnsNullWithoutNativeLib`
+  已把「單測無 native 庫、create 回 null」寫成測試。
+- Robolectric 繼續只測接線（現有三檔，須全綠），永遠測不到真引擎。
+
+### (b) CI 模擬器 connected test：可行，唯一測真 JNI 接線的路
+
+- x86_64 模擬器載入不了 arm64-only 的 .so；arm64 模擬器在 x86_64
+  runner 上要 QEMU 翻譯，且 Google 已不再支援 ARM 映像——死刑。
+- 活路：x86_64 模擬器＋測試專用 x86_64 ABI。AAR 帶四個 ABI
+  （`app/build.gradle.kts` L241 註解；實裝路須 `unzip -l` 核對
+  `jni/x86_64/libsherpa-onnx-jni.so` 在位）。
+- 工具：reactivecircus/android-emulator-runner@v2，ubuntu-latest，
+  KVM udev 權限步，api-level 34、arch x86_64、target google_apis。
+  模擬器無真麥克風，但測試餵的是 wav 檔，不走 AudioRecord。
+- 成本：新 workflow 一檔（workflow_dispatch only，不進 push／PR）、
+  新 `app/src/androidTest/` 一套、Gradle 一處 property-gated 的
+  ABI 開關（§5.2）；出貨 APK 不受影響（見 §5.2 守線）。
+
+### (c) Host 側 sherpa-onnx（Python pip）：可行，測模型本體
+
+- `pip install sherpa-onnx==2.0.1`（與 AAR 同版；`sherpa-onnx-bin`
+  2.0.1 有 manylinux2014_x86_64 wheel，PyPI 實查）。官方範例
+  `OfflineRecognizer.from_paraformer(paraformer, tokens, num_threads=2,
+  sample_rate=16000, feature_dim=80, decoding_method="greedy_search")`
+  與 App 的 config 值一一對應。
+- 價值：同一份模型＋同一段 wav，host 上能出字＝模型本體沒壞；
+  限度：不測 App 的 JNI 接線、不測 AAR 的 onnxruntime 1.28.2
+  （wheel 自帶的 ORT 版本可能不同，探針須印出版本作記錄）、
+  不測 commit。host 綠＋模擬器紅＝接線問題；兩邊都紅＝模型／
+  config 問題（再按堆疊定罪）。
+
+### (d) 靜態／配置核對：config 值全對，呼叫形狀是頭號嫌疑
+
+- 官方 effective config（sherpa 官方文件，為本模型印出的那份）：
+  feat 16kHz／80 維、num_threads 2、decoding_method
+  `greedy_search`、modeling_unit `cjkchar`——App 的四個值全部一致。
+  config 值不是兇手。
+- 呼叫形狀才是兇手嫌疑（§3 H1）。靜態核對的實裝步驟見 §5.4。
+
+### (e) 階段耗時與停步記錄
+
+- 以 v1.0.27 五個 log 點為錨（§6.4）。每個測試印 `VOICE145`
+  標記行（stage、毫秒、最後停步），寫進 CI log 供 grep；H1 若
+  成立，最後一行應是 `voice creating engine`。
+
+## §3 首要嫌疑 H1：絕對路徑＋非 null assetManager → native `exit(-1)`
+
+**一句話：** `ParaformerVoiceEngine.create` 把**絕對路徑＋非 null
+assetManager** 一起交給 sherpa-onnx，native 側
+`ReadFile(mgr, "/data/...")` 開不到 asset，印 FATAL 後 `exit(-1)`
+自殺。H1 是嫌疑，不是定罪；定罪靠 §6 的 T1／T2 鑑別探針。
+
+**鏈（每步都有源碼為證，詳見 NOTES §3(d)）：**
+
+1. App：`OfflineRecognizer(context.assets, config)`，模型／tokens
+   路徑皆為 filesDir 下絕對路徑（`File(dir, MODEL_FILE).absolutePath`）。
+2. sherpa `kotlin-api/OfflineRecognizer.kt`：`assetManager != null`
+   → `newFromAsset(assetManager, config)`，否則 `newFromFile(config)`。
+3. `jni/offline-recognizer.cc`：`newFromAsset` →
+   `AAssetManager_fromJava` → `new OfflineRecognizer(mgr, config)`。
+4. `csrc/offline-recognizer-impl.cc` `Create(mgr, config)`：
+   paraformer 路 `auto buf = ReadFile(mgr, model_filename)`；
+   `offline-paraformer-model.cc` `Impl(mgr, config)` 同樣
+   `ReadFile(mgr, config_.paraformer.model)`。
+5. `csrc/file-utils.cc` `ReadFile(AAssetManager *mgr, filename)`：
+   路徑以 `/` 開頭時先印三行警告——「You are using an absolute
+   path '%s', but assetManager is NOT set to null. / Please set
+   assetManager to null when you load model files from the SD card. /
+   See also https://github.com/k2-fsa/sherpa-onnx/issues/2562」
+   （PR #2564，2025-09-05，commit 4167b86c）——然後照樣
+   `AAssetManager_open(mgr, "/data/...")`；絕對路徑不是合法的
+   asset 名，一定回 NULL，接著印 FATAL
+   `Read binary file: Load '%s' failed` 並 **`exit(-1)`**。
+
+**為什麼 H1 能解釋全部四點觀測：**
+
+- 從 v1.0.8 起一次沒出過字：這條呼叫形狀從 v1.0.8 起就沒變過。
+- 點麥克風約 5 秒後崩：錄音（說話＋3 秒靜音超時）→解碼建引擎
+  → `exit(-1)`；5 秒是說話＋靜音等待，不是引擎載入時間。
+- Java 層查無兇手：`exit(-1)` 是進程自殺，沒有 Java 例外，
+  v1.0.9 的 `catch (Throwable)` 全攔不到。
+- 至今無崩潰報告：`exit()` 不產生 Java 崩潰報告，也不產生
+  signal tombstone；只有 logcat 留下三行警告＋一行 FATAL。
+
+**官方正確用法只有兩種組合：** asset 相對路徑＋非 null
+assetManager（官方範例 `getOfflineModelConfig` 回相對路徑），或
+絕對路徑＋assetManager=null。App 用的是第三種（絕對路徑＋非 null
+assetManager），正是 #2562／#2564 說的常見配錯。
+
+**同款寫法另有一處：** `SherpaVoiceEngine.create` 的
+`OnlineRecognizer(context.assets, config)`——修復版必須同查，
+本版測試只覆蓋內置離線路。
+
+**零成本預檢（用戶若順手能抓 logcat，不用等 CI）：** 點麥克風崩後，
+`adb logcat | grep sherpa-onnx`——若出現上面三行警告＋FATAL，
+H1 即坐實；若沒出現，H1 降級，照 §6 繼續測。
+
+## §4 真中文 wav：用 tarball 自帶的 `test_wavs/0.wav`
+
+- **來源：** 官方 tarball
+  `sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2` 內自帶的
+  `test_wavs/0.wav`（真人說話的錄音，不是靜音、不是合成噪音；
+  存在性由 `app/build.gradle.kts` 註解「not test_wavs / scripts」
+  親證，sherpa 官方文件亦列出並給出解碼命令與輸出）。
+- **取用方式：** CI 時從已下載的 tarball 現解到
+  `build/paraformer-model/test_wavs/`，**不寫進倉庫、不進 APK**。
+  模型 tarball 的 sha256 已釘死（`da92b3db…b1450`），wav 與模型
+  同源、同校驗，不另引新下載。
+- **授權：** tarball 內無 wav 單獨授權聲明；模型是 Apache-2.0
+  （FunASR 模型卡）。不重新分發＝不踩授權：wav 只活在 CI 的
+  build 目錄與測試 APK 的 androidTest assets 裡，不進倉庫、
+  不進出貨 APK。`1.wav` 作第二樣本同法取用。
+- **官方預期輸出（int8，sherpa 官方文件原文，僅作人判參考，
+  不作 exact-match 斷言——見 §6.2）：**
+  - `0.wav` → 「对我做了介绍啊那么我想说的是呢大家如果对我的研究感兴趣呢」（30 字）
+  - `1.wav` → 「重点呢想谈三个问题首先呢就是这一轮全球金融动荡的表现」（24 字）
+  - `8k.wav` → 「深入的分析这一次全球金融动荡背后的根源」（8kHz 輸入，sherpa 自動重採樣到 16kHz）
+  - 7 個檔合計 47.023 秒；官方實測 RTF 0.076。
+- **Common Voice CC0 已核實、不採用：** 數據是 CC0-1.0 沒錯，但
+  Mozilla Data Collective 條款明文禁止 re-host／re-share，寫進
+  倉庫就是 re-host；HF 上的鏡像（`fsicoli/common_voice_21_0` 等）
+  是非官方鏡像，須登入接受條件才能取；檔案是 MP3，要 ffmpeg
+  轉 16kHz wav。將來想換第二段真人語音時再考慮，且只能本地
+  下載、不提交。
+
+## §5 選定的 harness：雙軌，host 探針先、模擬器後
+
+### §5.1 軌道 A——Host 探針（必做，先做；最便宜，不依賴模擬器）
+
+- 新檔 `tools/voice/host_paraformer_probe.py`（進倉庫；stdlib
+  `wave`／`struct` 讀 wav，numpy 只用 sherpa-onnx 自帶的依賴，
+  不另引新包）。
+- 步驟：`pip install sherpa-onnx==2.0.1` → 讀
+  `build/paraformer-model/` 下的 model.int8.onnx／tokens.txt／
+  `test_wavs/0.wav`（由 §5.2 的解包任務產出）→
+  `OfflineRecognizer.from_paraformer(paraformer, tokens,
+  num_threads=2, sample_rate=16000, feature_dim=80,
+  decoding_method="greedy_search", modeling_unit="cjkchar")`
+  → `createStream` → `acceptWaveform` → `decode` → `getResult`。
+- 記錄：sherpa-onnx 版本、wheel 內 ORT 版本、wav 取樣數／時長、
+  建引擎毫秒、解碼毫秒、辨識全文（逐字印出）、與 §4 官方預期
+  的逐字比對（只記錄，不硬斷言 exact match）。
+- 斷言：辨識文本 trim 後非空且 ≥10 字元（§6.2 的理由）。
+  失敗＝模型本體或 config 有問題，停下按 §8 第二種口徑回報，
+  不必等模擬器。
+
+### §5.2 軌道 B——模擬器 connected test（必做；唯一測真 JNI 接線的路）
+
+- 新 workflow `.github/workflows/voice-e2e-test.yml`
+  （**workflow_dispatch only**，不進 push／PR；job timeout 30 分鐘）：
+  ubuntu-latest、JDK 21、KVM udev 權限步（照
+  reactivecircus/android-emulator-runner README）、
+  `reactivecircus/android-emulator-runner@v2`（api-level 34、
+  arch x86_64、target google_apis、disable-animations、
+  `emulator-options: -no-window -gpu swiftshader_indirect
+  -no-snapshot -noaudio -no-boot-anim -memory 4096`）、
+  script 先 `./gradlew connectedRunTestsAndroidTest -PvoiceTestX86`
+  （任務名先核對，見下）。
+- 新 `app/src/androidTest/`（遠端 main 沒有這個目錄）：
+  - `VoiceRealEngineTest.kt`：T1／T2／T3a（§6）。
+  - `VoiceFullFlowTest.kt`：T3b（§6.3，嘗試直證 commit）。
+- Gradle 改動（實裝路，生產碼以外）：
+  1. `downloadParaformerModel` 加解 `test_wavs/0.wav`＋`1.wav`
+     到 `build/paraformer-model/test_wavs/`（**絕不解進
+     `src/main/assets`**，wav 永不進 APK）。
+  2. 新任務 `copyVoiceTestWav`：把 `build/paraformer-model/test_wavs/`
+     拷到 `build/voice-test-assets/`；`androidTest.assets.srcDirs`
+     加上該目錄（測試 APK 帶 wav，不污染倉庫樹、不寫 .gitignore）。
+  3. property-gated 的 ABI 開關：只有 `-PvoiceTestX86` 時，
+     abiFilters 才加 `x86_64`（測試變體專用）。**守線：** 不帶該
+     property 的 `assembleDebug`／`assembleRelease` 必須仍只有
+     arm64-v8a（實裝路 `unzip -l` 核對；現有兩個 workflow 不傳
+     該 property，不受影響）。
+  4. 版本號 10045／1.0.45（實裝路第一步，見 §10.1）。
+
+### §5.3 待實裝路先核對的兩個點（不許憑印象寫死）
+
+1. **connected 任務名：** `testBuildType = "runTests"`，所以任務
+   應是 `connectedRunTestsAndroidTest`，不是
+   `connectedDebugAndroidTest`。先跑
+   `./gradlew tasks --all | grep -i connected` 核對；對不上就
+   按實際任務名改 workflow，不許硬編。
+2. **runTests 變體可調試＋簽名：** runTests 目前無 `isDebuggable`、
+   無 `signingConfig`、無 applicationIdSuffix（applicationId 仍是
+   `com.tuxun.keyboard`，無 `.debug`）。connected test 要求變體
+   可調試且 app／test APK 簽名一致。**選項一（首選）：**
+   runTests 加 `isDebuggable = true`＋`signingConfig =
+   signingConfigs.getByName("debug")`——runTests 是 CI 專用構建
+   類型、永不出貨，改它不影響 debug／release；單測行為不變
+   （可調試只影響 APK）。**選項二：** 另開構建類型——更侵入，
+   只有選項一被否決才考慮。兩項都須實測驗證，不得只改不驗。
+
+### §5.4 靜態核對（實裝路在寫測試前先做，半小時內能完）
+
+1. 對 v2.0.1 tag 的 `sherpa-onnx/csrc/file-utils.cc` 再核一次：
+   `ReadFile(AAssetManager*, ...)` 裡的絕對路徑警告＋`exit(-1)`
+   仍在（2025-09-05 的版本有；2.0.1 晚於它，應仍在，須實證）。
+2. `unzip -l libs/sherpa-onnx-2.0.1.aar | grep jni/`：確認
+   `jni/x86_64/libsherpa-onnx-jni.so` 在位（AAR 帶四個 ABI 的
+   註解是否屬實）。
+3. 核對 App 的 config 值與 §2(d) 的 effective config 逐項一致
+   （feat 16k／80、threads 2、cjkchar、greedy_search 預設）。
+   三項任一對不上，停下回報。
+
+## §6 測試設計：放哪、餵什麼、斷言什麼
+
+### §6.1 餵什麼
+
+- 主樣本 `test_wavs/0.wav`（§4，官方預期 30 字）；副樣本
+  `1.wav`（官方預期 24 字），兩段都跑、都記錄。
+- 讀法：測試內讀 wav 頭，核對 16kHz／單聲道／16-bit，印出取樣數
+  與時長；轉 FloatArray 用 App 同款換算（`shorts / 32768f`，
+  見 `runRecordingOffline`）。
+- **不許用的餵法：** 靜音、合成噪音、`recognizeOverride` 假辨識。
+  T3b 只用 `audioSamplesOverride`（真音訊）＋真引擎；
+  `recognizeOverride` 在新測試裡永遠是 null——用它冒充出字
+  就是編假測試。
+
+### §6.2 斷言：分段斷言（不是一個大斷言）
+
+主斷言是「出字」，commit 另段斷言——兩段失敗模式不同、已證
+狀態不同，綁在一起死在引擎那步就什麼都看不見。
+
+- **T1（對照，direct sherpa，assetManager=null）：**
+  `OfflineRecognizer(null, config)`＋0.wav，config 值照抄
+  `ParaformerVoiceEngine.create`（feat 16k／80、paraformer 絕對
+  路徑、tokens 絕對路徑、threads 2、cjkchar；測試內重建 config，
+  生產碼不動）。斷言：辨識文本 trim 後非空且 ≥10 字元。
+  T1 綠＝x86_64 引擎＋模型＋wav 在 Android 上能出字。
+- **T2（鑑別，direct sherpa，assetManager=assets，即 App 的寫法）：**
+  同 T1，只改 assetManager 為 `context.assets`。**跑在最後，
+  單獨一次 `./gradlew connectedRunTestsAndroidTest
+  --tests "*VoiceRealEngineTest.appShapeDiesOrDecodes*"`。**
+  兩種結果都是診斷，不是失敗：
+  - 進程死掉，且 `adb logcat -d` 抓到 §3 的三行警告＋FATAL
+    → **H1 坐實**（定罪到「建引擎、讀模型檔」那一步）。
+  - 回來有字 → H1 證偽，兇手在別處（按 §8 第三種口徑改走
+    錄音／commit 方向查）。
+  T2 之前須先跑過 T1（對照在先，否則死掉也說不清是模型壞
+  還是接線壞）。
+- **T3a（App 代碼層，必做）：** `ParaformerVoiceEngine` 原路：
+  `prepareModelFromAssets`（真 APK assets→filesDir 拷貝，計時）
+  → `create` → `recognize(wav)`。斷言同 T1。T3a 綠＝App 自己
+  的引擎封裝在 Android 上能出字。
+- **參考比對（記錄，不硬斷言）：** 把辨識全文與 §4 官方預期逐字
+  比對印進 log。exact match **不要求**：跨 ORT 構建可能差一字，
+  官方文件自身就是證據（int8 small 與 large 的 5-henan 輸出
+  差一字：「楼缸」vs「楼高」）。差一字是數據，不是失敗；空串
+  才是失敗。
+- **≥10 字元的理由：** 0.wav 約 7 秒人聲，官方預期 30 字；空串
+  與單字殘響（例如只出一個「啊」）都不能算「出字」。10 是衛生
+  下限，不是準確率門檻。
+
+### §6.3 T3b（全流程直證 commit，嘗試做，不許編）
+
+- 目標：同一段 wav，從 `LatinIME.onEvent(VOICE_INPUT)` 進、
+  經 `OfflineVoiceInput` 真引擎解碼、到 `commitText` 進真輸入框。
+  沿用 `VoiceKeyFlowTest` 的走法（真入口、真狀態機），但
+  **不用 Robolectric**（模擬器上跑 instrumented test）：
+  `ServiceTestRule` 起 LatinIME＋含 EditText 的測試 Activity、
+  UiAutomation 授權 RECORD_AUDIO、`audioSamplesOverride`＝wav
+  取樣、`onRecognitionCompleted` 用 CountDownLatch 等 60 秒、
+  在 Activity 裡讀 EditText 文本斷言等於辨識文本。
+- T3b 是本版最可能晃的部分（IME 綁定時序）。規則：
+  **晃兩次就砍掉 T3b、寫清原因，診斷以 T1＋T2＋T3a＋既有
+  Robolectric commit 測試為準；絕不許把 `recognizeOverride`
+  裝回去交差。** commit 接線本來已有 Robolectric 測試守著
+  （`voiceKeyRecordsRecognizesAndCommits` 斷言文本進輸入框），
+  T3b 是加分直證，不是唯一證據。
+
+### §6.4 階段耗時怎麼記
+
+- 每個測試印 `VOICE145` 標記行，格式：
+  `VOICE145 <test> <stage> <ms> last=<stage>`，stage 取值：
+  `prepare-copy`／`engine-create`／`decode`／`commit`／
+  `failed-at=<stage>`。
+- 對照 v1.0.27 的五個 log 點：`voice recording started`／
+  `voice recording stopped`／`voice creating engine`／
+  `voice recognized`／`voice text committed`。報告裡列一張表：
+  每步毫秒＋最後停在哪一步。H1 若成立，T3a 的最後一行應是
+  `voice creating engine`，且 logcat 補 §3 的三行警告＋FATAL。
+- 超時：T1／T2／T3a 單步 120 秒；T3b 等 `onRecognitionCompleted`
+  60 秒。超時即 `failed-at`，不許無限等。
+
+## §7 驗收探針（本版必過，缺一項不算做完）
+
+1. **真引擎出字：** 軌道 A（host）＋T1／T3a（模擬器）皆出字
+   （§6.2 斷言），全文印進報告；T2 結果（二選一）寫清。
+2. **既有單測全綠：** `./gradlew testRunTestsUnitTest` 全綠，
+   含三檔語音測試（假縫回歸）與核心單測 147/147。
+3. **空池對照：** Probe110c／131／132／133／135 與 v1.0.44 基線
+   （`hidden/v144-work/logs/probe*-base144.log`）逐字一致，
+   除毫秒噪聲外零差異。本版不動打字碼，任一差異＝污染，停下回報。
+4. **紅線：** qqq／zxw／shg 零候選、fan→方 #9 全守。
+5. **E 組／F 組不動：** E 組 27 條、F 組 6 項與 v1.0.44 基線一致。
+6. **出貨 APK 守線：** 不帶 `-PvoiceTestX86` 的 `assembleDebug`
+   仍只有 arm64-v8a 的 .so（`unzip -l` 核對）；wav 不進 APK
+   （解包產物只在 build 目錄與測試 APK）。
+
+## §8 三種可能結論的回報口徑（實裝路按實測擇一，不許混寫）
+
+- **結論一——CI 裡能出字（T1／T3a 綠，T2 坐實 H1）：**
+  用戶口徑：「引擎本體沒壞，模型也能出字；崩是手機端接線專屬——
+  App 把絕對路徑＋assetManager 一起交給 sherpa，native 側開不到
+  檔就自殺了。」技術句：「H1 定罪到建引擎、讀模型檔那一步；
+  修復是下一版的事。」
+- **結論二——CI 裡也出不了字／也崩（T1 或軌道 A 紅）：**
+  用戶口徑：「不只手機，電腦上也出不了字，問題在模型或引擎
+  本身。」技術句：按堆疊定罪到具體一步（建引擎／解碼／出空串），
+  寫清最後停步與耗時，不許寫「語音壞了」了事。
+- **結論三——沒有任何 harness 能跑：**
+  用戶口徑：「CI 裡跑不起來，不是不想測，是路不通，原因是……」
+  技術句：寫清哪一步不通（KVM 缺失／映像下不到／x86_64 .so
+  不在 AAR／runTests 變體調不通），並按 §9 做替代診斷，不許留空白。
+
+## §9 若沒有任何 harness 能在 CI 裡跑真引擎（替代診斷，不留空白）
+
+按順序做，缺一項就寫清為什麼缺：
+
+1. **Host 探針（§5.1）**——它不依賴模擬器，只要 pip 通就能跑；
+   它綠＝模型本體沒壞，診斷已有一半。
+2. **靜態核對（§5.4）**——三項全做完，寫進報告；H1 的鏈是
+   讀源碼讀出來的，不靠跑測試。
+3. **用戶 logcat 三行（§3 零成本預檢）**——請用戶點一次麥克風
+   崩後抓 `adb logcat | grep sherpa-onnx`；三行警告＋FATAL 在，
+   H1 即坐實，不用等 CI。
+4. 若三項全做完仍不能定罪，報告寫「未定罪」，列出已排除的路
+   與下一步要什麼（例如真機 logcat、或等用戶發崩潰報告），
+   不許寫「已修復」。
+
+## §10 實裝路下一步（按順序做）
+
+1. 取回遠端 main（`14cbd7e7`＝v1.0.44），核對 DESIGN.md 行數與
+   本卡錨點；升版 10045／1.0.45。
+2. 靜態核對（§5.4）：v2.0.1 `file-utils.cc`、AAR 內 x86_64 .so、
+   config 值三項。
+3. 軌道 A host 探針（§5.1）：先跑，綠了再往下；紅了按 §8
+   結論二回報。
+4. Gradle 改動（§5.2）：解包 test_wavs、`copyVoiceTestWav`、
+   `-PvoiceTestX86` 開關；核對 §5.3 兩點（任務名、runTests
+   可調試＋簽名）。
+5. 寫 `VoiceRealEngineTest`（T1→T2→T3a 順序跑，T2 最後單獨跑），
+   再試 `VoiceFullFlowTest`（T3b，晃兩次就砍，見 §6.3）。
+6. 新 workflow `voice-e2e-test.yml`，手動 POST workflow_dispatch
+   派 CI（推 main 不會自動觸發）；抓 logcat、抓 `VOICE145` 行。
+7. 回歸：單測全綠＋Probe110c／131／132／133／135 空池對照＋
+   紅線＋E／F 組（§7），出貨 APK 守線。
+8. 寫驗證報告（§7 格式）＋回報，按 §8 擇一口徑，不許混寫。
+   生產碼零改動的版本，交付第一句必須寫「這版沒動生產碼，
+   只加測試＋診斷，可以不裝」。
+
+## §11 誠實邊界／不許做的事
+
+- 本版是診斷，不是修復：H1 坐實了也不在本版改 `create` 的傳參。
+- 不許用假辨識冒充真引擎出字；不許把「本地／host 綠」寫成
+  「手機上修好了」；他真機沒回話之前一律寫「等你真機看看」。
+- 測試跑不起來就按 §8 結論三說，不許把 CI 紅寫成「修好了 CI」；
+  跑者側／網絡側失敗重跑才綠的，如實寫。
+- 不碰：Vosk、換模型、拆語音鍵、zhg→中國、書寫 UI 三項、
+  rime-ice 重生成路；不要繞過系統執行風險檢查。
+
+## 附錄：數字索引（每個數字出處）
+
+- main `14cbd7e7`（v1.0.44；本卡 §0，CHECKPOINT v1.0.44 節；
+  遠端 ref 實查 2026-12-10）。
+- 核心單測 147/147（CHECKPOINT v1.0.44 節；v144 驗證報告）。
+- 模型 tarball 77,920,048 B、sha256 `da92b3db…b1450`；
+  model.int8.onnx 81,828,675 B、tokens.txt 75,352 B
+  （`app/build.gradle.kts`＋`ParaformerVoiceEngine.kt`）。
+- AAR `sherpa-onnx-2.0.1.aar` 49,441,341 B、sha256
+  `a8d09d1d…f0ee7`；onnxruntime 1.28.2
+  （`app/build.gradle.kts`＋`ParaformerVoiceEngine.kt` 檔頭）。
+- 官方預期輸出 0.wav 30 字、1.wav 24 字、7 檔合計 47.023 秒、
+  RTF 0.076（sherpa 官方文件，本模型頁）。
+- effective config：feat 16kHz／80 維、num_threads 2、
+  decoding_method `greedy_search`、modeling_unit `cjkchar`
+  （sherpa 官方文件印出的 config；App 四值一致）。
+- H1 鏈：`kotlin-api/OfflineRecognizer.kt`（init 分流）、
+  `jni/offline-recognizer.cc`（newFromAsset）、
+  `csrc/offline-recognizer-impl.cc`（Create(mgr) 讀模型）、
+  `csrc/offline-paraformer-model.cc`（Impl(mgr) 讀模型）、
+  `csrc/file-utils.cc`（絕對路徑警告＋`exit(-1)`；PR #2564，
+  2025-09-05，commit 4167b86c，issue #2562）。
+- `sherpa-onnx-bin` 2.0.1 manylinux2014_x86_64 wheel 19.0 MB
+  （2026-10-26，PyPI 實查）；最新 2.0.3（2026-11-22），
+  本版釘 2.0.1，與 AAR 同版。
+- 模擬器：reactivecircus/android-emulator-runner@v2、
+  ubuntu-latest、api-level 34、arch x86_64、target google_apis
+  （README 實查）。
+- 探針基線檔：`hidden/v144-work/logs/probe110c-base144.log`、
+  `probe131-base144.log`、`probe132-base144.log`、
+  `probe133-base144.log`、`probe135-base144.log`
+  （Probe135 A–D failures=0）。
+- 紅線 qqq／zxw／shg 零候選、fan→方 #9；E 組 27 條／F 組 6 項
+  （CHECKPOINT v1.0.43／v1.0.44 節）。
+- 階段日誌五點（v1.0.27-5，`OfflineVoiceInput.kt`）。
+- 遠端 `app/src` 無 `androidTest` 目錄（gh_api 實查 2026-12-10）。
