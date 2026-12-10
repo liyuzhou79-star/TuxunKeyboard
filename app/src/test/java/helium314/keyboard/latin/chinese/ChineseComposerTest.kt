@@ -1140,10 +1140,40 @@ class ChineseComposerTest {
         // ghost-level exact entry (freq 12) and still lands first.
         assertEquals("很久没见", top10("henjiumeijian").first())
         assertEquals("开会了", top10("kaihuile").first())
-        // "hebeishui" is the documented miss: per-chunk top words only
-        // (和/被), so 喝杯水 needs character-level disambiguation the
-        // assembler does not do — the user picks 喝杯 #2, then types shui.
-        assertTrue("喝杯水" !in top10("hebeishui"))
+        // v1.0.35: "hebeishui" now reaches 喝杯水 #1 — the chunk re-rank
+        // swaps 河北 for 喝杯 on the 杯水 boundary word (see
+        // phraseAssemblyRerankHebeishui); the v1.0.32 documented miss
+        // is fixed, so the old "not in top 10" pin is rewritten, not kept.
+        assertEquals("喝杯水", top10("hebeishui").first())
+    }
+
+    @Test fun phraseAssemblyRerankHebeishui() {
+        // v1.0.35: the chunk re-rank fixes the three reparable "cup of
+        // water" phrases — 喝杯 / 两杯 / 三杯 are each their key's #2
+        // word, and the 杯水 boundary word outranks the top-word split.
+        // No correction runs for these inputs (hint stays null).
+        for ((input, phrase) in listOf(
+            "hebeishui" to "喝杯水", "liangbeishui" to "两杯水",
+            "sanbeishui" to "三杯水"
+        )) {
+            val c = ChineseComposer(PinyinEngine(pinyinDict))
+            c.typeAll(input)
+            assertEquals(phrase, c.candidates.first().text, "$input: ${c.candidates.take(5).map { it.text }}")
+            assertNull(c.correctionHint, input)
+        }
+    }
+
+    @Test fun phraseAssemblyRerankGuards() {
+        // v1.0.35: single-syllable chunks are never re-ranked — 喝完水
+        // keeps 水 (not 税; the 完税 boundary word is below the 10k line
+        // anyway) and 听电台 keeps 听 (not 停; the 停电 boundary word
+        // cannot reach a single-syllable chunk). Pins the re-rank
+        // against walking over two already-fixed #1s.
+        for ((input, phrase) in listOf(
+            "hewanshui" to "喝完水", "tingdiantai" to "听电台"
+        )) {
+            assertEquals(phrase, top10(input).first(), "$input: ${top10(input)}")
+        }
     }
 
     @Test fun correctionStrongNihakToNihai() {
