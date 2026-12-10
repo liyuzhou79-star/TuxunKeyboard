@@ -1126,6 +1126,34 @@ class ChineseComposerTest {
         assertEquals("zuodianxin → zuidianxin", c.correctionHint)
     }
 
+    @Test fun correctionTierWeakAssemblyHebeishu() {
+        // v1.0.37-0: the v1.0.36 side effect, restored. 和倍数 is a weak
+        // assembly (weakest chunk 倍数 102170 < 160k), so the partial
+        // hefeishu block inserts ahead of it exactly as in v1.0.32:
+        // 合肥 back to #1, 和倍数 behind it, hint still fires.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("hebeishu")
+        val top = c.candidates.take(10).map { it.text }
+        assertEquals("合肥", top[0], "hebeishu: $top")
+        assertTrue(top.indexOf("和倍数") > 1, "hebeishu: $top")
+        assertEquals("hebeishu → hefeishu", c.correctionHint)
+    }
+
+    @Test fun correctionTierWeakAssemblyShengwanfan() {
+        // v1.0.37-0: same shape — 生晚饭 is a weak assembly (weakest
+        // chunk 晚饭 75725 < 160k), so the partial chengwanfan block
+        // (six single characters, each 1/3) inserts at 0 and 成 is #1
+        // again. The intended 盛碗饭 is still MISS — this test pins
+        // the #1 slot, not the intent.
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("shengwanfan")
+        val top = c.candidates.take(12).map { it.text }
+        assertEquals("成", top[0], "shengwanfan: $top")
+        assertTrue(top.indexOf("生晚饭") > 0, "shengwanfan: $top")
+        assertTrue("盛碗饭" !in top, "shengwanfan: $top")
+        assertEquals("shengwanfan → chengwanfan", c.correctionHint)
+    }
+
     @Test fun correctionTierCompleteBlockXihuna() {
         // v1.0.36-0: the guard nail — the xihuna block is complete
         // (喜欢 covers 2/2 of xihuan), so the v1.0.32 rule applies

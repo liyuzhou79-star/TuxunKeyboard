@@ -499,6 +499,10 @@ class ChineseComposer(val engine: ChineseEngine) {
         // partials: a correction comes from the fixed input, an assembly
         // from the raw typo'd one ("xihuna": 喜欢 beats 西湖那).
         val assembledWords = HashSet<String>()
+        // v1.0.37-0: weakest-chunk frequency of each assembled phrase
+        // (assemblePhrase's second value) — the assembly-strength gate
+        // in the insertAt block below reads it, not the set above.
+        val assembledMinFreq = HashMap<String, Long>()
         val result = ArrayList<Candidate>()
         val lastIncomplete = !syl.last().complete
         for (count in syl.size downTo 1) {
@@ -770,6 +774,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                     val assembled = assembleWithFallback(base.map { it.key }, raw.toString(), ::exactCached)
                     if (assembled != null) {
                         assembledWords.add(assembled.first)
+                        assembledMinFreq[assembled.first] = assembled.second
                         put(ConversionDictionary.Entry(assembled.first, assembled.second.toInt()), assembled.second / CORRECTED_PENALTY)
                     }
                 }
@@ -1319,28 +1324,36 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // 西湖那) — the predicate splits on complete/partial,
                 // never on raw/corrected, or xihuna flips.
                 val blockComplete = correctedResults.any { it.text in fullKeyWords }
+                // v1.0.37-0: assembly-strength gate. A partial correction
+                // block steps aside only for a STRONG assembly (weakest
+                // chunk >= ASSEMBLY_STRONG_MIN_FREQ: 发微信／看微信／做点心
+                // keep their v1.0.36 #1); a weak assembly (和倍数／生晚饭)
+                // no longer outranks the block, so the block inserts ahead
+                // of it exactly as in v1.0.32 (合肥／成 back to #1). An
+                // assembled word whose frequency was never recorded counts
+                // as weak (fail-closed). One predicate, used identically in
+                // all three places below.
+                fun assemblyStrong(word: String): Boolean =
+                    (assembledMinFreq[word] ?: 0L) >= ASSEMBLY_STRONG_MIN_FREQ
                 val maxCorrectedChars = correctedResults.maxOf {
                     it.text.codePointCount(0, it.text.length)
                 }
                 val promotedShort = promotedFrom > 0 &&
                     result[0].text.codePointCount(0, result[0].text.length) < maxCorrectedChars
-                val firstAssembled = if (blockComplete) {
-                    result.indexOfFirst { it.text in assembledWords }
-                        .takeIf { it >= 0 } ?: result.size
-                } else {
-                    result.size
-                }
+                val firstAssembled = result.indexOfFirst {
+                    it.text in assembledWords && (blockComplete || !assemblyStrong(it.text))
+                }.takeIf { it >= 0 } ?: result.size
                 val insertAt = if (promotedShort) {
                     val afterLastFull = result.indexOfLast {
                         val chars = it.text.codePointCount(0, it.text.length)
                         if (blockComplete) chars >= tier && it.text !in assembledWords
-                        else chars >= tier || it.text in assembledWords
+                        else chars >= tier || (it.text in assembledWords && assemblyStrong(it.text))
                     }.let { if (it >= 0) it + 1 else 0 }
                     minOf(firstAssembled, afterLastFull)
                 } else {
                     result.indexOfFirst {
                         it.text.codePointCount(0, it.text.length) < tier ||
-                            (it.text in assembledWords && blockComplete)
+                            (it.text in assembledWords && (blockComplete || !assemblyStrong(it.text)))
                     }.takeIf { it >= 0 } ?: result.size
                 }
                 result.addAll(insertAt, correctedResults)
@@ -1407,6 +1420,16 @@ class ChineseComposer(val engine: ChineseEngine) {
          * as CORRECTED_MIN_FREQ, same rationale — the battery's legitimate components are all >= 100k,
          * the observed ghosts sit in the 100s (中古 5137 is already below the line). */
         private const val ASSEMBLY_MIN_FREQ = 10_000
+        /** Minimum weakest-chunk frequency for an assembled phrase to count
+         * as "strong" (v1.0.37-0): a strong assembly still outranks a
+         * partial correction block (发微信／看微信／做点心 keep #1); a weak
+         * one (和倍数 102170, 生晚饭 75725) steps back to the v1.0.35
+         * ordering. 160,000 is a fitted value: assembly score
+         * (weakest chunk /16) >= 10,000, inside the measured gap
+         * (102170...345920), 1.57x above its lower edge and 2.16x below
+         * its upper edge — biased toward the lower edge so a real phrase
+         * is rarely killed by mistake. */
+        private const val ASSEMBLY_STRONG_MIN_FREQ = 160_000
         /** How many top words of a multi-syllable chunk the v1.0.35 re-rank tries (喝杯 is #2). */
         private const val ASSEMBLY_TOP_WORDS = 4
         /** Combination cap for the v1.0.35 re-rank; over it the DP top-word combination stands. */
