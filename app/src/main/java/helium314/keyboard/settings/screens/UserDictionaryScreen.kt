@@ -27,9 +27,11 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxDefaults
+import androidx.compose.material3.SwipeToDismissBoxState
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -195,7 +197,7 @@ fun UserDictionaryScreen(
             } else {
                 LazyColumn(Modifier.weight(1f)) {
                     items(shown, key = { it.word }) { entry ->
-                        val dismissState = rememberSwipeToDismissBoxState()
+                        val dismissState = remember { SwipeToDismissBoxState(initialValue = SwipeToDismissBoxValue.Settled, positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold) }
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = false,

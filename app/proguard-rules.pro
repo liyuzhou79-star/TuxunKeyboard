@@ -26,3 +26,12 @@
 # file itself). Keep the class so R8's resource shrinking sees the references
 # and does not strip those strings from the APK.
 -keep class helium314.keyboard.latin.utils.DynamicResourceKeep { *; }
+
+# v1.0.38-1: enums saved in Bundles (e.g. SwipeToDismissBoxValue via
+# SwipeToDismissBoxState.Saver) are deserialized reflectively — Enum.valueOf
+# calls the synthetic values(), which R8 strips when nothing calls it
+# directly. Keep values()/valueOf() on all enums.
+-keepclassmembers enum * {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
