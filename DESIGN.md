@@ -3506,3 +3506,138 @@ E 组 27 条（写清每条预期名次；shengwanfan 写「胜者 成、意向 
 ② 坐地铁切分平手回溯（v136 笔记 §9 备选 B）：`zuo dian tie` vs `zuo di tie` 的切分平手处理。
 ③ 买／卖语料实测：拿到真数之前，买点东西／买点菜不上表（v136 §6 长期规则）。
 ④ `pin→ping` 类 in 尾漏 g（v1.0.39 后续议题 ②，原样带过来）。
+
+## 鲸鱼键盘 v1.0.41 设计卡（打字：F 组 6 项逐项定罪＋纠正层三改）
+
+## v1.0.41-0. 总览／测量基线
+
+- 任务：F 组 6 项（v1.0.39 遗留、v1.0.40 验收记进已知限度）逐项定罪＋立设计卡。只做设计卡，不动生产码、不升版、不派 CI（实装另派路）。
+- 核查来源：v1.0.40 设计工作（`hidden/v140-work/design/NOTES.md` §6，远端 main v1.0.39 代码＋原词典实测）；本版在 v1.0.40 代码＋实产词典上重跑并逐项定罪（`hidden/v141-work/design/NOTES.md`）。
+- 基线（实测＋API 取回原文，行号皆指远端 main `f7f47043`＝v1.0.40）：DESIGN.md 3508 行；`app/build.gradle.kts` versionCode 10040／versionName 1.0.40；applicationId `com.tuxun.keyboard`。
+- 代码基线：`ChineseComposer`／`ChineseEngine`／`ConversionDictionary`／`PinyinOptions`／`NextWordStore`／`UserDictionary` 六档与 v1.0.39 一字不差（diff 实查）；`build_dicts.py` 只多 `--supplement`（v1.0.40 已有）。
+- 词典基线：`pinyin_simp.dict` blob `bebdbc43…`，437,135 条，14,161,602 B，sha256 `7d191dd9…`——与 v140 模拟词典逐字节一致（v1.0.40 实装即该模拟产物）。
+- F 组基线（实产 v1.0.40 词典上重跑 Probe140fdeep，日志 `probe141fdeep.log`，与 v140 日志逐字一致）：nizho 你周／你中缺席（44 条）、tain 天缺席（43 条）、dain 点缺席（48 条）、zhau 抓 #17（68 条，hint 错指 zhu）、zeh 这 #20（43 条，hint NONE）；控制 dagn 当 #5、hint 正确。
+- 探针基线无用户词、无联想词（与 v140 同款）；本地 `~/workspace/tuxun-keyboard-project/` 是 v1.0.0 旧版快照，全程未用；所有数字皆以远端 main blob 与本地 harness 实测为准。
+
+## v1.0.41-1. 逐项定罪（6 项）
+
+定罪三分法：词典缺词／切分＋门挡／排名问题。每项给：切分、门状态、K 规则、词典数字、修法。
+
+- nizho → 你周／你中：**词典缺词＋门挡（但修法不走门）**。
+  - `exact("ni zhou") = []`；`exact("ni zhong") = [泥中 5780]`。你周／你中在 437,135 条词典里无处可寻——纠正层就算开了门，`exact("ni zhou")`／`exact("ni zhong")` 也查不到这两个词，还是缺席。词典缺词是第一死因。
+  - 门：切分 `[ni:C, zho:i]`，续接 `prefix("ni zho") = 泥中 5780`（key `"ni zhong"` 的前缀）→ `exactlyConvertible` TRUE，纠正层不跑。是第二死因，但不是修法的路。
+  - 修法不走门的原因：补表后两词进主迴圈前綴補全（`dict.prefix("ni zho")`，同音节数，/2 计分）——你周／你中各 20000/2 = 10000 分，排在 你只 169005/16 = 10562 之后、你做 92330/16 = 5770 之前，预期 #2／#3。门开不开都不影响这个名次；开门反而多一路纠正层，守卫面更大。所以 nizho 只补表，不动门。
+  - 附带：你周末不在词典里（`exact("ni zhou mo") = []`）；补表后 `nizhoumo` 可走拼装（你周 20000 ≥ `ASSEMBLY_MIN_FREQ` 10000，末 137858），探针验证项，不写死名次。
+- tain → 天：**切分＋门挡，词典没问题**。
+  - 天在词典里，`exact("tian") = 天 6,797,499 #1`。切分 `[ta:C, yin:i]`，`exact("ta yin") = 他因 22240` → 门关，K5 产出的 tian 进不了候选表。纠正规则本身没错（`correctRaw` 首位就是 tian），门是唯一死因。
+  - 只开门不够：纠正层跑起来后，天进纠正块，`insertAt` 插在 17 个双字候选之后 → #18，仍在 12 条外。17 个在前面的全是主迴圈双字词（他因／他一／拓印／发音……），其中只有 3 个是 exact（他因 22240、拓印 5905、他引 128），其余是模糊／逐音节纠正／前缀补全。
+  - 修法：G1b 开门＋P1 提拔（天 6,797,499 ÷ 他因 22,240 ＝ 305 倍）→ #1，hint `tain → tian`。
+- dain → 点：**同款，但倍数小得多，是 P1 阈值的决定项**。
+  - 点在词典里，`exact("dian") = 点 3,978,856 #1`。切分 `[da:C, yin:i]`，`exact("da yin") = 打印 500344` → 门关，K5 的 dian 进不来。
+  - 只开门 → #25（前面 24 个双字词：打印／答应／打赢／大赢／大印……）。
+  - 修法：G1b 开门＋P1：点 3,978,856 ÷ 打印 500,344 ＝ 7.95 倍。阈值 5x → #1；阈值 10x → 不提拔，#25。本卡把阈值写成待电池定的候选值（5x／10x），不先拍板（见 v1.0.41-2）。
+- zhau → 抓 #17：**排名问题，门本来就开**。
+  - 切分 `[zha:C, u:i]`，`prefix("zha u")` 为空 → `exactlyConvertible` FALSE，纠正层有跑。抓进来了，但排在 16 个词后面：前面 8 个是模糊前缀补全（榨油 5725／渣油 3450／栅距／咋呼／诈和／诈唬／乍富／炸服，/16），后面 8 个是删除纠正 zhu 的字（住 2,114,870、主、注、助、著、朱、珠、诸，`VARIANT_LIMIT` 8 个）。
+  - 死因：纠正层内按 bestFreq 排，删除纠正 zhu（最优词 住 2,114,870）排在 K9 纠正 zhua（最优词 抓 82,875）前面——通用删除凭高频字压住了 Rime 式规范化。hint 也因此错指 zhu（`zhau → zhu`），不是 zhua。
+  - 抓本身的频度没有低：`exact("zhua") = 抓 82,875 #1`（爪 74,674 #2）。不是频度问题，是纠正层内排序问题。修法：R1（K 纠正优先）→ 抓 #9，hint `zhau → zhua`。不碰频度，不碰补全。
+- zeh → 这 #20：**门挡＋名次结构问题，两层都要修**。
+  - 这在词典里，`exact("zhe") = 这 17,648,808 #1`。切分 `[ze:C, h:i]`，续接 `prefix("ze h") = 则会 110305` → 门关，K11 的 zhe 进不来。hint NONE。
+  - 只开门不够，而且开门也只修一半：这已经在主迴圈里（模糊 ze→zhe，/8 ＝ 2.2M 分），但它是 count=1 候选，前面 19 个双字补全（则会／这话／这回／这还／这会／这和／这幅／这很／折合／这副／折服／这行／这番／这封／这方／折返／责罚／泽合／则否）全排在它前面——主迴圈按音节数分组、长在先，分高也没用。开门后纠正块同样插在 19 个双字词之后 → 这还是 #20，只不过 hint 对了（`zeh → zhe`）。
+  - 修法：G1b 开门＋P1 提拔（这 17,648,808 ÷ 则会 110,305 ＝ 160 倍）→ #1。
+- 定罪总表：
+
+| 输入 → 意向 | 类别 | 关键数字 | 门 | 只开门名次 | 修法 | 预期名次 |
+|---|---|---|---|---|---|---|
+| nizho → 你周／你中 | 词典缺词＋门挡 | `exact("ni zhou")=[]`；`exact("ni zhong")=[泥中 5780]`；续接 泥中 5780 | 关 | —（补表不走门） | 补表 2 条 | #2／#3 |
+| tain → 天 | 切分＋门挡 | 天 6,797,499；`exact("ta yin")=他因 22240` | 关 | #18 | G1b＋P1 | #1（305x） |
+| dain → 点 | 切分＋门挡 | 点 3,978,856；`exact("da yin")=打印 500344` | 关 | #25 | G1b＋P1 | #1（5x）／#25（10x） |
+| zhau → 抓 | 排名 | 抓 82,875；zhu 最优词 住 2,114,870；前 8 补全＋8 zhu 字 | 开 | #17（已开） | R1 | #9 |
+| zeh → 这 | 门挡＋名次结构 | 这 17,648,808；续接 则会 110305；前 19 双字补全 | 关 | #20（hint 对） | G1b＋P1 | #1（160x） |
+
+## v1.0.41-2. 修法：补表 2 条＋作曲器三改
+
+### 补表 2 条（nizho 专用）
+
+- `supplement_phrases.tsv` +2 条：`ni zhou` 你周 20000、`ni zhong` 你中 20000（24→26 条）。`(key, word)` 皆追加、无一撞现有条目（`exact` 实查）；频度 20000 与 E 组同款产品决定。
+- 依据与诚实线：你周／你中是片段词（为纠正目标与拼装块而设：你周末、你中有我 5430 的前段），不是 rime-ice 词条；频度 20000 不写语料依据，不许写「你周比泥中常见」之外的频率断言。泥中 5780 退后但仍可见（前缀补全 /2 = 2890，约 #6）。
+- 并列说明：你周／你中同分（10000）同频（20000），主迴圈并列按词典频度再排仍打平，最终顺序以实测为准；验收只钉「两条都在前 12」，不钉谁先谁后（预期 #2／#3，见探针实测）。
+
+### G1b：K 纠正绕过 exactlyConvertible 门（ChineseEngine＋ChineseComposer）
+
+- 改法：引擎新增 `keyCorrections(raw)`：返回 `correctRaw` 里 K 一段（K1–K11）通过 `segmentsFully` 的输出；`correctRaw` 改为复用它，行为不变。门条件（`ChineseComposer.kt:1012`）加 `|| engine.keyCorrections(raw).isNotEmpty()`。
+- 为什么是 K 才绕门：K 规则是 Rime 式规范化（固定拼写模式的转写），不是通用编辑距离——命中 K 说明输入极可能是规范拼写打错了，不是还差一个音节的正常输入。通用纠正（邻键／换位／删字／插字）不绕门，门对它们照旧。
+- 触发面（Probe141raw 实测，见 NOTES §4）：只有 K 命中的输入才开 tier。A–D／E／G 守卫输入皆无 K 输出：`woaizhongguo` 的 K2 输出（`woaizhongguou`／`woaizhongguong`）被 `segmentsFully` 挡掉，不在 `correctRaw` 里；`shijie`／`shijiew`／`shijiee`／`hebeishui`／`hewanshui`／`tingdiantai`／`duanbeish`／`daobeij`／`jiedianhua`／`maiyuebing` 皆无 K 匹配。正确拼写 `tian`／`dian`／`zhua`／`zhe`／`nizhou`／`nizhong` 也无 K 输出，hint 保持 NONE。
+- 仍在打字的代价（写明，不藏）：K 命中是按原串判断的，不知道用户还会不会继续打。打 `tainan`（台南）经过 `tain` 时，tier 会开一键、天 #1＋hint `tain → tian` 闪现，下一键消失。仍在打字链电池（v1.0.41-3）逐条量这个，不许超过 1 键。
+
+### R1：纠正层内 K 纠正优先（ChineseComposer）
+
+- 改法：tier 的 `ranked` 排序改成 K 组在前（组内保持 `correctRaw` 顺序）、通用组在后（组内仍按 bestFreq 降序）。只改顺序，不改准入（`CORRECTION_TIER_MIN_FREQ` 1k、`CORRECTED_MIN_FREQ` 10k 两道底不动）、不改频度、不改 `VARIANT_LIMIT`。
+- 依据：`correctRaw` 本来就把 K 排在通用纠正前面（"v1.0.39 key_correction first"），作曲器再按 bestFreq 重排把这个优先毁了；R1 是把引擎的优先恢复到 tier 里。删除纠正 zhu（住 2,114,870）再常见，也只是「删掉一个字母碰巧是真音节」，不如 K9 的 au→ua 规范化可信。
+- 影响面：zhau 抓 #17→#9、hint → zhua；nizho 的 K2（nizhou／nizhong）在补表之外不再需要（补表已走主迴圈），R1 对 nizho 无额外影响；其余 15 项 F 控制由电池量（名次只许升、不许降）。
+
+### P1：压倒性纠正提拔（ChineseComposer，阈值待电池定）
+
+- 改法：tier 跑完后，若首选纠正（须是 K 纠正）的最优词频度 ≥ THRESHOLD × 当前 #1 词的词典频度，把该词提到 #1 并配 hint（词已在列表里就移动，不在就从纠正块里提到首位；其余纠正词留在原插位不动）。
+- 比率定义：用词的词典频度，不用计分后的分数（/8、/16、/2 各不相同，比分数没有意义）。三项的比率：tain 305x、天；zeh 160x、这；dain 7.95x、点。控制 dagn：当 3,437,226 ÷ 打滚 17,030 ＝ 202x（#5→#1，是改善）。
+- 阈值候选：5x／10x。5x 修三项（tain／dain／zeh）；10x 只修两项（tain／zeh），dain 留 #25。决策规则（写死，实装路照此执行，不许自选）：先跑 5x；若任一守卫／控制移动（除已声明的 dagn #5→#1、zhonguo #2→可能 #1、F 组 6 项外），改 10x 重跑；10x 下 dain 仍 #25 → dain 记入已知限度，不许再降阈值硬修。
+- 张力（写明）：代码里现成的「压倒性」线是 32x（`PER_SYLLABLE_CAP_RATIO`：逐音节纠正 32 倍以上才无条件赢）；5x 比它激进得多。这是 dain 的代价——dain 能不能修，由电池说了算，不是由本卡一句话说了算。
+
+### 否决的修法（想过，不做）
+
+- 门加频度底：没有单一底数能同时开 tain（他因 22240）与 dain（打印 500344）的门——底数高于 500k 会误伤一切 500k 以下的真词输入。v1.0.40 议题 ① 的后半就此作废，改走 K-旁路（G1b）。
+- 改切分：tain 只有 `[ta, yin]` 一种合理切分；dain 同理。切分器没错，不许为这两条加特例。
+- 抬频度：抓 82,875、你周／你中 20000 都是产品决定或上游权重；把抓抬到 200 万去压住就是编造（v1.0.40 卡同款禁令）。
+- R2（纠正块插到 exact 词之后、模糊／补全之前）：会把所有纠正输入都提前（nizho 你周直接 #1），等于废掉「纠正层是 fallback」这条设计原则；P1 是窄得多的频度门，先用 P1。
+
+## v1.0.41-3. 验收探针表（写死）
+
+探针：Probe141sim（新档；A–D 照抄 Probe135，E 组沿用 Probe140sim，F 组写死本卡预期，G 组沿用，T 组仍在打字链新立）。在实产词典＋新代码上重跑，门如下；模拟词典上的结果不能冒充实产词典的结果。
+
+- F 组 6 项（本版主门）：
+  - nizho → 你周 #2、你中 #3，hint NONE（补表走主迴圈，纠正层没开火，NONE 不是回归）。
+  - tain → 天 #1，hint `tain → tian`。
+  - dain → 点 #1（5x）或 #25（10x，见阈值决策规则），hint `dain → dian`（两种阈值下 hint 都对）。
+  - zhau → 抓 #9，hint `zhau → zhua`。
+  - zeh → 这 #1，hint `zeh → zhe`。
+- E 组 24 条：23 条 #1，`jiedianhua` → 借电话 #2（不动）；`chidianfan`／`shengwanfan` hint NONE（v1.0.40 已定）；排除 3 条仍 MISS（`maidiandongxi`／`maidiancai`／`zuodiantie`）。
+- A 固定 3 条（#1＋hint NONE）；B 守护 2 条（#1）；C 红线：qqq／zxw／shg 零候选；fan 方 #9；`shijiee` 世界 #1＋hint；`shijiew`／`woaizhongguo`／`shijie` hint NONE；`woaizhonggup` 我爱中国 #1＋hint；D 效率四条 never-empty。
+- G 中途前缀：`duanbeish` 端杯水 #1；`daobeij` 倒杯酒 #2。
+- F 组其余 15 项控制（名次只许升、不许降、不许消失）：dagn→当 #1（P1 改善，原 #5，期望更新）；zhonguo→中国 #2（可能升 #1，记录、不判失败）；yign→应、hoa→好、jv→居、qv→去、xv→许、yv→玉、zon→宗、zhon→中、din→定、xiagn→想、xeu→学、zhuagn→装、snu→孙（在前 12 内，名次实测记录）。
+- T 组仍在打字链（新电池，逐键记录 top1＋hint；验收：最终态与 v1.0.40 基线一致；中间态只许 F 组 6 项声明的移动，且每处只许持续 1 键，逐条列入实测清单）：tainan、dainan、nizhou、nizhong、zehe、zhaoyu、shijie→shijiew→shijiewei、woaizhongguo、hebeishui、jiedianhua。
+- 回归：Probe110c／131／132／133／135 在实产词典上重跑，与 v1.0.40 基线 diff 只许毫秒噪声＋上述已声明的 rank 移动；核心单测 135/135。
+- 附加验证项（记录，不设门）：`nizhoumo` → 你周末出现（拼装：你周＋末）；supplement 26 条 `(key, word)` 全追加、无一撞现有条目。
+
+## v1.0.41-4. 实作路
+
+1. 旧档加 2 条：`tools/chinese/supplement_phrases.tsv` 加 `ni zhou` 你周 20000、`ni zhong` 你中 20000（文件头注释加一句：你周／你中是产品决定的片段词，非 rime-ice，频度 20000，见 DESIGN.md v1.0.41 卡）。
+2. `build_dicts.py --supplement` 是 v1.0.40 已有的，不用改；`app/src/main/assets/chinese/README.md` 里补表一行 24 条改 26 条。
+3. 词典只走二进制补丁路：**不要跑 rime-ice 重生成**（v1.0.40 那条路被系统执行风险检查拦下未跑成，等用户当次确认后另派一路——本版不要再试）。在已提交的 `pinyin_simp.dict`（`bebdbc43…`）上加 2 条、同款排序重写（`hidden/v140-work/design/supplement_dict.py` 同款变换，输出名改 `pinyin_simp141.dict` 做中转）；VERIFY OK（after == before + 2 条）＋实产二进制上重跑 Probe141sim 全过，就是本版的门。`--supplement` 重生成路的交叉验证等用户确认后另派一路补做，不许在本版静默手改二进制后跳过验证。
+4. `ChineseEngine.kt`：新增 `keyCorrections(raw)`（K 一段通过 `segmentsFully` 的输出）；`correctRaw` 改为复用它，行为不变（Probe141raw 的 `correctRaw` 输出就是回归基线）。
+5. `ChineseComposer.kt`：① 门条件加 K-旁路（G1b）；② `ranked` 排序 K 优先（R1）；③ tier 后压倒性提拔 P1（阈值常量 `PROMOTION_RATIO`，初值 5，备选 10，按 v1.0.41-2 决策规则执行）。
+6. 版本：versionCode 10041、versionName 1.0.41；跑 CI；交付按「100」规矩报（生产码动了：作曲器三改＋词典 2 条；第一句写清改了啥、等真机看）。
+
+### 誠實邊界（寫進卡，不許刪）
+
+- 本版是设计卡＋模拟验证，不是实测结论：卡里所有「会怎样」在实产词典＋新代码上重跑 Probe141sim 之前，不许写成「已验证」。Probe140fdeep 在实产 v1.0.40 词典上重跑逐字一致，只证明 F 组基线没变，不证明新修法有效。
+- 频度 20000 是产品决定，不是语料数字；你周／你中是片段词，不是 rime-ice 词条；卡里不许写「你周比泥中常见」之外的任何频率断言；#2／#3 就是这句话的写法。
+- P1 的 5x 是待电池定的候选值，不是定论；dain 修不修得上由电池说了算，10x 下 dain #25 是已接受的已知限度，不许为 dain 再降阈值。
+- F 组 6 项是 v1.0.39 的遗留缺口，不是 v1.0.40 的回归，也不是 v1.0.40 的修复范围；交付汇报里要有一句「F 组 6 项的修法与名次，见 v1.0.41 卡」，不许只报「都修好了」。
+
+## v1.0.41-5. 不碰清单＋已知限度
+
+- 不碰清单：语音；`zhg→中国`（仍等他一句話，shg 出手工算不算假陽性未定）；書寫 UI 三項；rime-ice 重生成路（等用户当次确认后另派一路，本版只走二进制补丁路）；任何開關預設；`zhuyin_trad.dict`；E 组 24 条频度；遠端 DESIGN.md 除本卡外的任何行。
+- 已知限度（交付时照实报）：
+  1. dain→点：若电池只过 10x，则 #25（hint 对了 `dain → dian`），记入已知限度。
+  2. 买点东西／买点菜／坐地铁仍 MISS（v1.0.40 原因不变）。
+  3. 借电话 #2（设计如此）。
+  4. tain／dain／zeh 在「tain」等中间态打真词（台南链、dainan 链、zehe 链）时会闪现一键的错 hint／错 #1（以 T 组实测清单为准；超过 1 键或终态错了就是回归，不是已知限度）。
+  5. 你周／你中并列同分同频，最终顺序以实测为准，验收只钉「两条都在前 12」。
+  6. zhg→中國、書寫 UI 三項、語音崩潰仍是上一版留下的待定項，本版一概不動。
+
+### 後續設計議題（不做，留給下一版）
+
+① 坐地铁切分平手回溯（v136 笔记 §9 备选 B，原样带过来）。
+② 买／卖语料实测：拿到真数之前，买点东西／买点菜不上表（v136 §6 长期规则，原样带过来）。
+③ `pin→ping` 类 in 尾漏 g（v1.0.39 后续议题 ②，原样带过来）。
+④ P1 阈值若最终定在 10x，dain 的替代修法（R2 插入位置重排）另立卡评估——本版不做。
+⑤ 整词门频度底（v1.0.40 议题 ① 的后半）已否决：没有单一底数能同时开 tain（22k）与 dain（500k）的门而不误伤常见词，本卡改走 K-旁路（G1b），不再提频度底。
