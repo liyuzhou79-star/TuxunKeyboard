@@ -503,6 +503,11 @@ dependencies {
     // sherpa-onnx engine + real wav on an x86_64 emulator. These are
     // androidTest-only; the Robolectric unit tests above never see them.
     androidTestImplementation("junit:junit:4.13.2")
+    // kotlin-test: the voice e2e tests assert with kotlin.test (assertNotNull
+    // smart-casts the receiver afterwards); without it `kotlin.test` is
+    // unresolved and every assert + every nullable call after it fails
+    // (voice-e2e round 4 died in compileRunTestsAndroidTestKotlin).
+    androidTestImplementation("org.jetbrains.kotlin:kotlin-test:2.4.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test:rules:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
