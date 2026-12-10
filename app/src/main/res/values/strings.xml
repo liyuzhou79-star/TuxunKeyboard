@@ -73,6 +73,8 @@
     <string name="pinyin_fuzzy_pair_an_ang">an ~ ang</string>
     <string name="pinyin_fuzzy_pair_en_eng">en ~ eng</string>
     <string name="pinyin_fuzzy_pair_in_ing">in ~ ing</string>
+    <string name="pinyin_fuzzy_pair_ian_iang">ian ~ iang</string>
+    <string name="pinyin_fuzzy_pair_uan_uang">uan ~ uang</string>
     <string name="pinyin_next_word_title">Predict the next word</string>
     <string name="pinyin_next_word_summary">After you enter a word, suggest likely next words. Learned on your device only, nothing is uploaded.</string>
     <string name="pinyin_correction_title">Pinyin correction</string>

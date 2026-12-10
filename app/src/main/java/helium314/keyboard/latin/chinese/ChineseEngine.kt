@@ -352,18 +352,39 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 else -> null
             }
             // (matched final, replacement)
+            // v1.0.39: longest suffix first, first match wins — and a branch
+            // whose gate is off returns null instead of falling through to
+            // the generic an/ang branch below. That shadowing is what makes
+            // the ian_iang / uan_uang switches real: with ian_iang off,
+            // "xian" matches the ian branch, gets null, and never reaches
+            // the an branch (before v1.0.39 it rode on AN_ANG).
+            // The four bare-syllable mappings are needed because "yang"
+            // ends in "ang", not "iang", and "yan" ends in "an", not "ian":
+            // suffix matching alone would send yan<->yang down AN_ANG
+            // forever. Results must still be real syllables (checked below),
+            // so juang/miang/yuang and the like are filtered by SYLLABLES,
+            // no extra allowlist needed.
             val final: Pair<String, String>? = when {
+                syllable == "yang" -> if (enabled(FuzzyPair.IAN_IANG)) "yang" to "yan" else null
+                syllable == "yan" -> if (enabled(FuzzyPair.IAN_IANG)) "yan" to "yang" else null
+                syllable == "wang" -> if (enabled(FuzzyPair.UAN_UANG)) "wang" to "wan" else null
+                syllable == "wan" -> if (enabled(FuzzyPair.UAN_UANG)) "wan" to "wang" else null
+                syllable.endsWith("iang") -> if (enabled(FuzzyPair.IAN_IANG)) "iang" to "ian" else null
+                syllable.endsWith("ian") -> if (enabled(FuzzyPair.IAN_IANG)) "ian" to "iang" else null
+                syllable.endsWith("uang") -> if (enabled(FuzzyPair.UAN_UANG)) "uang" to "uan" else null
+                syllable.endsWith("uan") -> if (enabled(FuzzyPair.UAN_UANG)) "uan" to "uang" else null
                 syllable.endsWith("ang") -> if (enabled(FuzzyPair.AN_ANG)) "ang" to "an" else null
                 syllable.endsWith("an") -> if (enabled(FuzzyPair.AN_ANG)) "an" to "ang" else null
                 syllable.endsWith("eng") -> if (enabled(FuzzyPair.EN_ENG)) "eng" to "en" else null
                 syllable.endsWith("en") -> if (enabled(FuzzyPair.EN_ENG)) "en" to "eng" else null
                 syllable.endsWith("ing") -> if (enabled(FuzzyPair.IN_ING)) "ing" to "in" else null
                 syllable.endsWith("in") -> if (enabled(FuzzyPair.IN_ING)) "in" to "ing" else null
-                // un/ong is the one genuinely new nasal pair (v1.0.8): ian/iang and
-                // uan/uang already ride on an/ang because their finals end in an/ang,
-                // and üan has no real -ang syllable at all (juang/quang/xuang/yuang
+                // un/ong is the one genuinely new nasal pair (v1.0.8): üan
+                // has no real -ang syllable at all (juang/quang/xuang/yuang
                 // are not syllables). It is gated on AN_ANG, the de-facto
-                // front/back-nasal family gate, so it is coverage, not a 10th pair.
+                // front/back-nasal family gate, so it is coverage, not a 12th pair.
+                // (v1.0.39: ian/iang and uan/uang no longer ride on an/ang —
+                // they have their own pairs above.)
                 syllable.endsWith("ong") -> if (enabled(FuzzyPair.AN_ANG)) "ong" to "un" else null
                 syllable.endsWith("un") -> if (enabled(FuzzyPair.AN_ANG)) "un" to "ong" else null
                 else -> null
@@ -421,14 +442,26 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
                 else -> null
             }
             // (matched final, replacement)
+            // v1.0.39: same longest-suffix-first order as fuzzyAlternates,
+            // so the new switches gate the prefix path too. The four bare
+            // mappings only fire for exactly those whole partials ("ya"
+            // never triggers them).
             val final: Pair<String, String>? = when {
+                partial == "yang" -> if (enabled(FuzzyPair.IAN_IANG)) "yang" to "yan" else null
+                partial == "yan" -> if (enabled(FuzzyPair.IAN_IANG)) "yan" to "yang" else null
+                partial == "wang" -> if (enabled(FuzzyPair.UAN_UANG)) "wang" to "wan" else null
+                partial == "wan" -> if (enabled(FuzzyPair.UAN_UANG)) "wan" to "wang" else null
+                partial.endsWith("iang") -> if (enabled(FuzzyPair.IAN_IANG)) "iang" to "ian" else null
+                partial.endsWith("ian") -> if (enabled(FuzzyPair.IAN_IANG)) "ian" to "iang" else null
+                partial.endsWith("uang") -> if (enabled(FuzzyPair.UAN_UANG)) "uang" to "uan" else null
+                partial.endsWith("uan") -> if (enabled(FuzzyPair.UAN_UANG)) "uan" to "uang" else null
                 partial.endsWith("ang") -> if (enabled(FuzzyPair.AN_ANG)) "ang" to "an" else null
                 partial.endsWith("an") -> if (enabled(FuzzyPair.AN_ANG)) "an" to "ang" else null
                 partial.endsWith("eng") -> if (enabled(FuzzyPair.EN_ENG)) "eng" to "en" else null
                 partial.endsWith("en") -> if (enabled(FuzzyPair.EN_ENG)) "en" to "eng" else null
                 partial.endsWith("ing") -> if (enabled(FuzzyPair.IN_ING)) "ing" to "in" else null
                 partial.endsWith("in") -> if (enabled(FuzzyPair.IN_ING)) "in" to "ing" else null
-                // un/ong, same as fuzzyAlternates: gated on AN_ANG, coverage not a 10th pair.
+                // un/ong, same as fuzzyAlternates: gated on AN_ANG, coverage not a 12th pair.
                 partial.endsWith("ong") -> if (enabled(FuzzyPair.AN_ANG)) "ong" to "un" else null
                 partial.endsWith("un") -> if (enabled(FuzzyPair.AN_ANG)) "un" to "ong" else null
                 else -> null
@@ -519,6 +552,76 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
         }
 
         /**
+         * v1.0.39 key_correction (Rime / libime, report §3.3): deterministic
+         * typo normalizations for one apostrophe-separated chunk of the
+         * ORIGINAL raw input, in rule order K1–K11. The Rime rules are
+         * written correct-form -> accepted-typo, so each one is transcribed
+         * here in reverse (typo -> correct form); the libime CommonTypo /
+         * AdvancedTypo rules are already typo -> correct form.
+         * No chaining: every rule reads the original chunk, never another
+         * rule's output — otherwise ong->on and on->ong would ping-pong
+         * (zhong -> zhon -> zhong...). K8 is the single special case
+         * din -> ding on purpose: it is NOT generalized to in -> ing,
+         * which would bypass the IN_ING fuzzy switch. Candidates are not
+         * validated here; [correctRaw] admits each one only if the whole
+         * rejoined input still segments fully.
+         */
+        private fun keyCorrectionChunk(chunk: String): List<String> {
+            val out = ArrayList<String>()
+            fun accept(cand: String) { if (cand != chunk && cand !in out) out.add(cand) }
+            // K1: ([aeiou])gn$ -> $1ng (dagn -> dang, yign -> ying).
+            if (chunk.length >= 3 && chunk.endsWith("gn") && chunk[chunk.length - 3] in "aeiou")
+                accept(chunk.dropLast(2) + "ng")
+            // K2: ([dtngkhrzcs])o$ -> $1ou / $1ong (nizho -> nizhou / nizhong).
+            if (chunk.length >= 2 && chunk.endsWith("o") && chunk[chunk.length - 2] in "dtngkhrzcs") {
+                accept(chunk.dropLast(1) + "ou")
+                accept(chunk.dropLast(1) + "ong")
+            }
+            // K3: ong followed by more letters -> the separator was dropped
+            // AND the next syllable's initial 'g' was elided with it
+            // (zhonguo -> zhong'guo): duplicate the 'g' as the next
+            // syllable's initial, with a separator in between. A bare "'"
+            // would read zhong'uo (wrong words); the card's candidate form
+            // is zhong'guo, which segments as zhong guo.
+            val ongAt = chunk.indexOf("ong")
+            if (ongAt >= 0 && ongAt + 3 < chunk.length)
+                accept(chunk.substring(0, ongAt + 3) + "'g" + chunk.substring(ongAt + 3))
+            // K4: oa$ -> ao (hoa -> hao).
+            if (chunk.endsWith("oa")) accept(chunk.dropLast(2) + "ao")
+            // K5: a([iu])(o|n|ng)$ -> $1a$2 (tain -> tian, dain -> dian).
+            // Strip the tail first, then swap a trailing ai/au in the stem.
+            val k5 = when {
+                chunk.endsWith("ng") -> chunk.dropLast(2) to "ng"
+                chunk.endsWith("n") -> chunk.dropLast(1) to "n"
+                chunk.endsWith("o") -> chunk.dropLast(1) to "o"
+                else -> null to null
+            }
+            if (k5.first != null) {
+                when {
+                    k5.first!!.endsWith("ai") -> accept(k5.first!!.dropLast(2) + "ia" + k5.second)
+                    k5.first!!.endsWith("au") -> accept(k5.first!!.dropLast(2) + "ua" + k5.second)
+                }
+            }
+            // K6: jv/qv/xv/yv -> ju/qu/xu/yu (v read as ü; whole chunk only).
+            if (chunk.length == 2 && chunk[0] in "jqxy" && chunk[1] == 'v')
+                accept(chunk[0] + "u")
+            // K7: on$ -> ong, per syllable end (zon -> zong, zhon -> zhong).
+            if (chunk.endsWith("on")) accept(chunk.dropLast(2) + "ong")
+            // K8: din -> ding, special case only (never in -> ing in general).
+            if (chunk == "din") accept("ding")
+            // K9/K10: agn$ -> ang (xiagn -> xiang, zhuagn -> zhuang);
+            // eu$ -> ue (xeu -> xue); au$ -> ua (zhau -> zhua).
+            // (The gn$ -> ng part of K9 is K1 above; it is not repeated here.)
+            if (chunk.endsWith("agn")) accept(chunk.dropLast(3) + "ang")
+            if (chunk.endsWith("eu")) accept(chunk.dropLast(2) + "ue")
+            if (chunk.endsWith("au")) accept(chunk.dropLast(2) + "ua")
+            // K11: eh$ -> he (zeh -> zhe); nu$ -> un (snu -> sun).
+            if (chunk.endsWith("eh")) accept(chunk.dropLast(2) + "he")
+            if (chunk.endsWith("nu")) accept(chunk.dropLast(2) + "un")
+            return out
+        }
+
+        /**
          * Corrected forms of raw pinyin [raw] (apostrophes kept), best first.
          * Standard: one letter replaced by a same-row QWERTY neighbour or
          * a diagonal neighbour (v1.0.33), transposition of adjacent
@@ -535,6 +638,19 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             if (chunks.isEmpty()) return emptyList()
             val out = ArrayList<String>()
             fun segmentsFully(r: String) = r.split('\'').filter { it.isNotEmpty() }.all { canSegmentFully(it) }
+            // v1.0.39 key_correction first: normalized candidates go ahead
+            // of the neighbour / transposition / deletion / insertion ones
+            // below and share the same cap of 16 and the same correction
+            // tier (CORRECTED_PENALTY). Each rule reads the original raw,
+            // so nothing chains and nothing is fed back in.
+            for (k in chunks.indices) {
+                val chunk = chunks[k]
+                for (v in keyCorrectionChunk(chunk)) {
+                    val rejoined = chunks.mapIndexed { i, c -> if (i == k) v else c }.joinToString("'")
+                    if (rejoined != raw && rejoined !in out && segmentsFully(rejoined)) out.add(rejoined)
+                    if (out.size >= 16) return out
+                }
+            }
             for (k in chunks.indices) {
                 val chunk = chunks[k]
                 if (chunk.length < 3) continue

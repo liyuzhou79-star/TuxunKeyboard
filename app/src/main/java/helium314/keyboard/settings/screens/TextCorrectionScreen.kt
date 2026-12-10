@@ -407,6 +407,8 @@ private fun fuzzyPairTitleRes(pair: FuzzyPair): Int = when (pair) {
     FuzzyPair.AN_ANG -> R.string.pinyin_fuzzy_pair_an_ang
     FuzzyPair.EN_ENG -> R.string.pinyin_fuzzy_pair_en_eng
     FuzzyPair.IN_ING -> R.string.pinyin_fuzzy_pair_in_ing
+    FuzzyPair.IAN_IANG -> R.string.pinyin_fuzzy_pair_ian_iang
+    FuzzyPair.UAN_UANG -> R.string.pinyin_fuzzy_pair_uan_uang
 }
 
 @Preview
