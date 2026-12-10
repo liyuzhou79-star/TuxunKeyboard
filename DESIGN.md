@@ -3728,3 +3728,122 @@ E 组 27 条（写清每条预期名次；shengwanfan 写「胜者 成、意向 
 ② 两字母删除纠正另立设计——先跑全电池翻面普查，红线不能动。
 ③ `pin→ping` 类 in 尾漏 g（v1.0.39 后续议题 ②，原样带过来）。
 ④ P1 阈值若最终定在 10x，dain 的替代修法（R2 插入位置重排）另立卡评估——本版不做。
+
+## v1.0.43-0. 总览／测量基线
+
+- 基线：远端 main `41d68fe33ea7bf556add6de08ec2819d39900fa2`＝v1.0.42（gh_api.py GET git/ref/heads/main 实查；DESIGN.md blob `8698bcb9d5175ad92d7eac55de0c435616a586ee`，3730 行；`app/build.gradle.kts` versionCode 10042／versionName 1.0.42）。
+- 核心单测：远端 `ChineseComposerTest.kt` 含 **135 个 @Test**——与 v1.0.42 卡所记「核心單測 135/135」逐数相符（**数出来的，不是跑出来的**：本版是设计卡，不在本地旧仓跑建置、不派 CI，执行状态记为「未重跑」）。
+- Probe110c：真機探針（50 輸入 top-12），本處無真機、無本地建置，**未重跑**。基線以 v1.0.42 卡記錄為準：Probe110c 與 v1.0.41 prod 逐字一致、Probe135 A–D failures=0、fan→方 #9、E 組 24 條／F 組 6 項不許掉；遠端 main 自 41d68fe3 未動，故該基線仍是當前基線；實裝版重跑時再以實測為準。
+- 调研依据：`~/workspace/research_notes/other-keyboards-fuzzy-pinyin-accuracy-20261210-0503/report.md` §3.2／§4.1——libime `HistoryBigram` 三池（Pool 0 ≤128 條權重約 0.5、Pool 1 ≤8192 條約 0.25、Pool 2 ≤65536 條約 0.125，新句子進來舊句子逐級下沉；打分 `pr = 0.8·P(cur|prev) + 0.2·P(cur)` 帶平滑 ε）；`learnWord` 規則（不學單字、多音節詞超過 4 音節不學、已在語言模型裡的不重複學；另有 `UserLanguageModel` 用戶一元頻度與系統 KenLM 加權混合）；P0-3 用戶詞典＋選詞調頻、P1-4 HistoryBigram 三池衰減。出處等級：三池數字來自 DeepWiki 對 libime `historybigram.cpp` 的源碼解讀（index 級，非逐行讀過 libime 源碼原文）；不寫成「已讀源碼」。
+- 现有自动学习（远端 main 实读，非本地旧仓）：`UserDictionary.noteCommit`（≥2 字、不在系統詞典、第 2 次自動入庫，`AUTO_LEARN_COUNT=2`；`notePick` 只給用戶詞典詞 freq+1）、`NextWordStore.noteCommit`（詞對計數、**無衰減**、`MAX_PREV=300`，只服務提交後聯想條，不進候選排序）、`ChineseComposer.computeCandidates()`（用戶詞 pin 在最前 `Long.MAX_VALUE - i`；系統精確詞按 `freq`；模糊／8、前綴補全／2、模糊前綴／16；final-only cap）——**系統詞被選後目前沒有任何調頻，這正是本版要補的缺口**。
+- **结论总览：本版只立設計卡。** 生產碼零改動、不升版、不派 CI；實裝（新 store、composer 加分、開關、單測、探針）另派一版。
+
+## v1.0.43-1. 三池怎么分（最近／会话／长期）
+
+- 单位是**词对 (prev, cur)**，不是句子：prev＝上一个提交的词（`ChineseInputHandler.lastCommittedWord`，与现有 `NextWordStore.noteCommit` 的 prev 同一变量、同一语义），cur＝本次提交的词。只记两端都已在词典里的词对（系统词或用户词典词）；**不造新词、不造候选**。
+- 三池容量与权重照抄 libime 原数（不重发明数字）：
+  | 池 | 含义 | 容量上限 | 权重 w |
+  | Pool 0 | 最近／本次会话最新 | 128 条 | 0.5 |
+  | Pool 1 | 近期 | 8192 条 | 0.25 |
+  | Pool 2 | 长期 | 65536 条 | 0.125 |
+- 下沉规则：新对子进 Pool 0（队首）；Pool 0 满时最旧的一条下沉到 Pool 1 队首；Pool 1 满时最旧下沉到 Pool 2 队首；Pool 2 满时最旧一条**丢弃＝彻底遗忘**。重选一个已在低池的对子，把它**提回 Pool 0 队首**（权重回到 0.5）——「刚用过」永远最强。
+- **不做时钟衰减**：键盘进程生灭不定，按墙钟衰减会让用户觉得「昨天会的今天忘了」；容量下沉本身就是衰减，且行为可复现、可探针验证。
+- 存储：一档新文件 `history_bigram.txt`（格式 `prev\tcur\tpool\tlastSeenSeq`，按池分段写），与现有 `user_dict.txt`／`next_words.txt` 同在 `noBackupFilesDir/chinese/`；写路径沿用现有写法（单线程 saver、tmp 写完 rename、try/catch 吞错绝不崩打字）。内存上限即三池容量之和（≤73,856 条），手机上可接受；另设文件硬上限 2 MB，超了丢 Pool 2 最旧（写文件时截断，不断言、不崩）。
+- 空池＝零行为影响：池里没东西时打分路径短路，候选与基线逐字一致（验收 P143-2 就是测这一条）。
+
+## v1.0.43-2. 指数衰减怎么算、选词后频度怎么调
+
+- 打分落点：**只加精确层**（`computeCandidates()` 主循环里 `exactCached(baseKey)` 命中、且非用户词典 pin 的系统词），不碰模糊层（freq/8）、纠错层（1/16）、前綴補全層（/2、/16）、final-only cap 的计算。理由：精确优先是青简与本项目一贯的规矩；学来的加分不许把一个模糊命中抬到精确命中头上。
+- 公式（不改 composer 的 Long 頻度骨架，用乘法加分，不引入浮点排序）：
+  - Unigram（用户一元频度，libime `UserLanguageModel` 的轻量版）：新 store `UserPickStore`，记**系统词被选次数** U(w)。`score = F × (1 + 0.1·min(U, 10))`，最高 ×2。F＝系统词典频度。
+  - Bigram（三池）：若 (prev, cur) 在池 p，`score ×= (1 + w_p)`，w ∈ {0.5, 0.25, 0.125}，最高 ×1.5。
+  - 两项叠加最高 **×3**（2 × 1.5）；超过即截到 3F。用户词典 pin（`Long.MAX_VALUE - i`）永远在上，加分够不着。
+- **选一次的效果（诚实写清，不许夸大）**：选一次只给 unigram ×1.1；若恰好有同一上文，再 ×1.5 bigram，合计最高 ×1.65。**一次选择保证「往前挪」，不保证翻盤奪 #1**；多次选到封頂才可能翻盤。這是守線，不是 bug。驗收探針只許寫「rank Δ≥1」，不許寫「選一次即 #1」。
+- 触发点（不另开触发点，挂现有调用点上）：
+  - 选词：`ChineseInputHandler.onCandidatePicked(key, word)`——已是 `userDictionary.notePick`＋`nextWordStore.noteCommit` 的调用点，新 store 的 `notePick`／`noteCommit(prev, word)` 挂同一处。
+  - 提交整词：`flushAssembly()` 的 `noteCommit(key, word)` 之后，同一 `lastCommittedWord` 语义记 bigram（与现有三處 `nextWordStore.noteCommit` 的触发条件一致：prev 非空、prev ≠ word、两端含 CJK）。
+  - 開關關時讀寫雙短路（見 §5）。
+- 計數封頂（防文件與整數膨脹）：U(w) 存到 1000 停（打分只取 min(U,10)，存多無用）；bigram 不記次數，只記池位與 lastSeen 順序（權重只由池決定，與 libime 一致——次數不參與打分）。
+
+## v1.0.43-3. 怎么防失控（上限、衰减到零、单一词霸榜的守线）
+
+- 上限：三池容量 128／8192／65536 是硬上限（超了下沉／丟棄，不是警告）；文件硬上限 2 MB；U(w) 存 1000 封頂；打分乘數總封頂 ×3。
+- 衰减到零：舊對子不用就一路下沉，Pool 2 滿即丟棄，rank 回落到基線（驗收 P143-3② 就是測「回落」）；unigram 不衰減（一個詞被你選過 10 次，×2 是你親手選出來的，不該偷偷沒收），但它只影響**同一 key 內的精確層**，且永遠低於用戶詞典 pin。
+- 单一词霸榜的三道线：① 一次選擇最多 ×1.65，翻不了大盤（同 key 內頻度差 1.65 倍以上的詞，一次選不動）；② unigram ×2、bigram ×1.5、合計 ×3 封頂，選再多次也不往上加；③ 加分只在精確層，一個詞再熟也不會把模糊／糾錯命中抬上來，也不會在別的 key 下冒出來（加分 keyed by 詞＋key，不跨 key）。
+- 不学的线：① 單字不學（與 `UserDictionary.noteCommit` 的 `word.length < 2` 一致；單字頻度由系統詞典定，不參與調頻）；② HistoryBigram 只記兩端已在詞典裡的詞對，系統詞典裡沒有的詞不進池（它只加分不造詞——qqq／zxw／shg 這類零候選輸入連加分的對象都沒有）；③ ＞4 音節規則約束的是「學新詞進用戶詞典」那條線（libime learnWord 原意；`UserDictionary` 現有實現未設此限，本版不改它，只寫清歸屬——若將來給 noteCommit 加 4 音節上限，另立卡）。
+- 清除口：設置頁同分組「清除學習數據」按鈕（見 §5），一點清零三池＋unigram 計數＋NextWordStore 學習對；清完行為立即回基線（探針可測）。
+- 崩潰面：三個新 store 的讀寫全包 try/catch（沿用 `UserDictionary.save/load` 的寫法：壞檔從空開始、寫壞吞掉），絕不因學習數據崩打字；`computeCandidates()` 裡的加分是純查表，查不到即無加分，不抛錯。
+
+## v1.0.43-4. 和现有用户词典自动学习怎么分工（不许两套互相打架）
+
+| 机制 | 记什么 | 触发 | 影响面 | 文件 | 状态 |
+|---|---|---|---|---|---|
+| UserDictionary（现有） | **新词**（不在系統詞典） | 提交整詞第 2 次 | 候選置頂 pin（`Long.MAX_VALUE - i`） | `user_dict.txt`＋pending | 不動 |
+| UserPickStore（新增） | **系統詞被選次數** U(w) | 每次選詞 | 同 key 精確層 ×(1+0.1·min(U,10))，最高 ×2 | `user_pick_freq.txt` | 本卡新增（實裝版） |
+| HistoryBigram（新增） | **詞對** (prev, cur) 三池 | 每次提交相鄰兩詞 | 同 key 精確層 ×(1+w_pool)，最高 ×1.5 | `history_bigram.txt` | 本卡新增（實裝版） |
+| NextWordStore（现有） | **詞對** (prev→next) 計數，無衰減 | 每次提交相鄰兩詞 | 只服務提交後聯想條，**不進候選排序** | `next_words.txt` | 不動 |
+
+- 裁决（写死，实装版照此执行）：
+  1. **一個詞只走一條 unigram 線**：在用戶詞典裡的詞走 `UserDictionary.notePick`（freq+1，pin 排序）；在系統詞典裡的詞走 `UserPickStore`。兩者互斥，不雙記（`notePick` 查 `byWord` 命中即返回，`UserPickStore.notePick` 只接系統詞——入口處以 `systemDict.exact(key)` 有無此詞分流，與 `noteCommit` 的分流條件同一行邏輯）。
+  2. **NextWordStore 與 HistoryBigram 都記詞對，不打架**：讀路徑完全分開（聯想條 vs 候選排序），寫路徑共用 `onCandidatePicked` 的同一個調用點、各記各的帳。長遠可合併，但本版**不合併**（各就其位，零回歸面；合併是重構，另立卡）。
+  3. **HistoryBigram 不學新詞**：新詞學習唯一入口仍是 `UserDictionary.noteCommit`（2 次、≥2 字、不在系統詞典）；HistoryBigram 的兩端必須是已提交過的詞，它只給已有候選加分。
+  4. **同一調用點、三個寫動作的順序**：`onCandidatePicked` 裡先 `userDictionary.notePick`（用戶詞），再 `UserPickStore.notePick`（系統詞，二者互斥），再 `nextWordStore.noteCommit`＋`historyBigram.noteCommit`（詞對）。任一步抛錯不阻斷後面（各包 try/catch——沿用現有風格，不新發明錯誤處理）。
+  5. **開關是總閘，不是分閘**：`pinyin_history_bigram_enabled` 關時，UserPickStore 與 HistoryBigram 讀寫雙停；UserDictionary 自動學習（`pinyin_user_dict_auto_learn`）與 NextWordStore（`pinyin_next_word_enabled`）各走各的開關，不受它影響。
+
+## v1.0.43-5. 开关放在哪（设置页，默认开）
+
+- 位置：`TextCorrectionScreen.kt` 的 `createPinyinSettings()` 拼音分組，緊挨 `pinyin_user_dict_auto_learn` 開關之下，不另起分組、不改現有開關文案與順序。
+- 新键：`Settings.PREF_PINYIN_HISTORY_BIGRAM_ENABLED = "pinyin_history_bigram_enabled"`（沿用 `Settings.java:134-138` 的 `pinyin_*` 命名）；`SettingsValues.mPinyinHistoryBigramEnabled`；`Defaults` 預設 **true**；`PinyinOptions` 新增字段 `historyBigramEnabled: Boolean = true`（`fromSettings` 讀新鍵；`PinyinOptions` 檔頭「Every feature defaults to on」不變）。
+- **預設開**：沿用用戶「用戶詞典全部默認開」親令（新裝與升級一律開，與五個現有拼音鍵一致——DESIGN.md §1050 行所記「五個設定鍵預設全開」不動，本版只加第六個同樣預設開的鍵）。
+- 开关语义：關＝不記、不加分（讀寫雙短路）；已學數據保留在檔裡，重開即恢復（不清數據——清數據是下面那個按鈕的事）。
+- 清除按钮：同分組一個「清除學習數據」按鈕（需二次確認對話框，沿用項目現有 `ConfirmationDialog`）：清三池＋unigram 計數＋NextWordStore 學習對；**用戶詞典不動**（手動＋自動學的自造詞有自己的逐條刪除入口，見設置→用戶詞典；一點清掉用戶攢的詞是刪數據，須另等用戶拍板——按「100」規則七，刪數據屬六種超級大更改）。
+- 文案（只許寫「這個功能是幹啥的」，不許寫匯報話）：開關標題「越用越準（選詞調頻）」，副文案「記住你常選的詞和詞語搭配，下次排前面。只在本機學習，不上傳。」；清除按鈕標題「清除學習數據」，副文案「清除常選詞與搭配記錄，用戶詞典不受影響。」（最終文案以實裝版 strings.xml 為準，大意不變）。
+- M3E：開關用官方 Switch、清除用 M3E 按鈕（`ButtonDefaults.shapes()`），分組卡排版沿用現有拼音分組，不另起樣式。
+
+## v1.0.43-6. 只做离线本地学习（不许联网、不许上传）
+
+- 三個新檔（`history_bigram.txt`、`user_pick_freq.txt`）與現有兩檔同在 `noBackupFilesDir/chinese/`——該目錄本來就不備份、不上傳；新代碼不申請任何新權限、不加任何網絡調用（HeliBoard 本身不申請聯網權限，本版不碰 manifest）。
+- 學習數據不出本機：不進備份／恢復（`BackupRestorePreference` 的備份集不新增這兩檔——用戶換機重學，與現有 `user_dict.txt` 的待遇一致，見備份清單；若將來要備份，另立卡等用戶拍板）。
+- 不學的內容：密碼框不啟用中文輸入（`ChineseInputHandler.enabled` 已有此門），學習寫入只發生在中文輸入路徑上；剪貼板、聯繫人等不進學習（`noteCommit` 的 CJK 檢查沿用 `NextWordStore` 的 `isCjk`）。
+
+## v1.0.43-7. 验收探针表（写死）
+
+- P143-1 單元探針（純 store，不進真機；實裝版新增單測，寫進 `ChineseComposerTest.kt` 或新檔 `HistoryBigramTest.kt`）：
+  - 池容量與下沉：塞 129 條對子，第 1 條下沉到 Pool 1（權重 0.5→0.25）；Pool 1 塞滿 8192 時最舊下沉 Pool 2；Pool 2 滿 65536 時最舊丟棄（count 不再查到）。
+  - 權重：同一對子在 Pool 0／1／2 的加分分別是 ×1.5／×1.25／×1.125（以 `1+w` 計）。
+  - 重選回 Pool 0：低池對子重選一次，權重回 0.5。
+  - Unigram 封頂：U=10 與 U=100 的加分相同（×2）；U=1 加 ×1.1。
+  - 空池零影響：空 store 的加分函數對任意詞返回 ×1（恆等）。
+- P143-2 引擎探針（harness，**乾淨學習數據**＝空池＋空 U）：Probe110c／131／132／133／135 全套與 v1.0.42 基線**逐字一致**；核心單測 135/135＋新增 store 單測全過；qqq／zxw／shg 零詞典短語（僅原串＋單字）；fan→方 #9；E 組 24 條／F 組 6 項不許掉。
+- P143-3 行為探針（harness，注入學習數據；具體詞對在實裝時以實產詞典頻度核定後填入——**不憑空寫排名**，只定方法與通過標準）：
+  - ① 選過一次的詞下次同音節排前面：取一對同 key、頻度差在 1.65 倍內的詞，選低頻者一次，下次同音節輸入其 rank Δ≥1（往前挪，不要求奪 #1）。
+  - ② 衰減後舊選擇慢慢退回：同一對子在 Pool 0 時加 ×1.5；再塞 128 條新對子把它擠下 Pool 1，加分變 ×1.25（rank 回落可測）；繼續擠到 Pool 2 滿丟棄後，加分歸零、rank 回到基線。
+  - ③ 不學的詞不動：提交單字 10 次，U 不記、池不進；系統詞典裡沒有的詞對不進池；>4 音節組詞不進用戶詞典（沿用現有規則的歸屬，見 §3）。
+  - ④ 紅線：qqq／zxw／shg 在注入學習數據後仍零詞典短語（boost 不造候選）。
+  - ⑤ E 組 24 條／F 組 6 項：乾淨數據下不許掉；注入數據後只許被選過的詞動，未選過的條目 rank 不許動。
+- P143-4 真機探針（等他真機一句話）：同音節選一次下次提前可感；關開關後行為回基線（與 P143-2 同輸出）；點「清除學習數據」後學習歸零（常選詞回落到基線名次）。
+
+## v1.0.43-8. 不碰清单＋已知限度
+
+- 不碰清单：語音；`zhg→中國`（仍等他一句話，shg 出手工算不算假陽性未定）；書寫 UI 三項；rime-ice 重生成路（等用戶當次確認後另派一路，本版不碰）；任何開關預設（五個現有拼音鍵不動，只加一個同樣預設開的新鍵）；`zhuyin_trad.dict`；E 組 24 條／F 組 6 項頻度；遠端 DESIGN.md 除本卡外的任何行；生產碼（本版零改動）。
+- 已知限度（交付時照實報）：
+  1. 本版是設計卡，不是實裝——「越用越準」還沒進包，選詞後下次不會提前；實裝另派一版。
+  2. 選一次不保證奪 #1（§2 誠實寫清）；要翻盤須多次選到封頂。
+  3. Unigram 不衰減：一個詞選夠 10 次後 ×2 長期有效，直到用戶點清除；舊習慣的遺忘只靠 bigram 三池下沉。
+  4. 調頻只在精確層：模糊命中、糾錯命中、前綴補全不吃加分；一個詞在別的 key 下不會因學過而冒出來。
+  5. 跨設備不同步：學習數據只在本機（見 §6）；換機重學。
+
+### 後續設計議題（不做，留給下一版）
+
+① 實裝版（新 store、composer 加分、開關、單測、P143 探針）——本卡的下一版。
+② `UserDictionary.noteCommit` 加 4 音節上限（libime learnWord 原意）——另立卡，先跑全電池翻面普查。
+③ 學習數據備份／恢復（換機帶走）——另立卡，等用戶拍板。
+④ P2-1 離線 n-gram 語言模型（KenLM 三元／octagram .gram）——調研報告 P2 項，本版不碰。
+⑤ NextWordStore 與 HistoryBigram 合併重構——另立卡，本版各就其位。
+
+### 誠實邊界（寫進卡，不許刪）
+
+- 三池容量／權重數字來自 libime HistoryBigram 的二級源碼解讀（DeepWiki＋作者博客），非逐行讀過 libime 源碼原文；照抄的是結構與量級，不是逐行復刻。
+- 核心單測 135 這個數是從遠端 `ChineseComposerTest.kt` 數 @Test 數出來的，不是跑出來的；Probe110c 本版未重跑（無真機、無本地建置），基線以 v1.0.42 卡記錄為準。
+- 驗收探針 P143-3 的具體詞對本卡沒寫——實裝時以實產詞典頻度核定後填入；任何沒填數的 rank 斷言都不許寫進交付匯報當賣點。
+- 「選一次往前挪」是設計承諾，「選一次奪 #1」不是；交付匯報第一句必須寫清本版是設計卡、生產碼零改動，不許報成「越用越準已上線」。
