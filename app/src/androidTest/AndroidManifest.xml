@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- v1.0.45: instrumented-test-only manifest. Declares the bare EditText
+     activity the voice full-flow test (T3b) needs. Merged into the test APK
+     only — the shipping APK never sees it. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity
+            android:name="helium314.keyboard.latin.voice.VoiceTestActivity"
+            android:exported="false"
+            android:windowSoftInputMode="stateVisible|adjustResize" />
+    </application>
+</manifest>

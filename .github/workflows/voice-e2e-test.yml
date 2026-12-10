@@ -1,0 +1,159 @@
+name: Voice e2e test
+
+# v1.0.45: end-to-end voice diagnosis — real sherpa-onnx engine + real wav.
+# workflow_dispatch only: the emulator run is slow (~10 min) and the host
+# probe + connected tests are diagnostics, not part of every build.
+# Runs, in order: (A) host probe (pip sherpa-onnx 2.0.1, same model + wav,
+# config mirrors the app) — a red probe stops the job (design card §5.1);
+# (B) connected test on an x86_64 emulator, -PvoiceTestX86 (test-only x86_64
+# ABI; shipping builds stay arm64-v8a): T1 control + T3a app path, then T2
+# discrimination alone, then one T3b full-flow attempt. T2 and T3b are
+# allowed to fail in-script — their verdict comes from logcat / the test
+# result, recorded below, not from the step exit code.
+
+on:
+  workflow_dispatch:
+
+jobs:
+  voice-e2e:
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+
+      # Same NDK cache as build-debug-apk.yml: the app builds native code
+      # (externalNativeBuild ndkBuild), so the connected test build needs it.
+      - name: Restore NDK 28.0.13004108 cache
+        id: ndk-cache
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.0.13004108
+          key: android-ndk-28.0.13004108-${{ runner.os }}-v1
+
+      - name: Install NDK 28.0.13004108 and accept licenses
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        env:
+          ANDROID_HOME: /usr/local/lib/android/sdk
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          yes | sdkmanager --licenses
+          sdkmanager "ndk;28.0.13004108"
+
+      - name: Save NDK 28.0.13004108 cache
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: /usr/local/lib/android/sdk/ndk/28.0.13004108
+          key: android-ndk-28.0.13004108-${{ runner.os }}-v1
+
+      - uses: gradle/actions/setup-gradle@v3
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # Track A — host probe. downloadParaformerModel fetches the official
+      # tarball (sha256-checked) and extracts model + tokens into assets
+      # plus test_wavs/0.wav + 1.wav into app/build/paraformer-model.
+      - name: Download model + test wavs
+        run: ./gradlew downloadParaformerModel
+
+      - name: Host probe (track A)
+        run: |
+          python3 -m venv /tmp/voice-probe-venv
+          /tmp/voice-probe-venv/bin/pip install --quiet sherpa-onnx==2.0.1
+          /tmp/voice-probe-venv/bin/python tools/voice/host_paraformer_probe.py \
+            --model app/src/main/assets/voice-model/model.int8.onnx \
+            --tokens app/src/main/assets/voice-model/tokens.txt \
+            --wav app/build/paraformer-model/test_wavs/0.wav \
+            --wav app/build/paraformer-model/test_wavs/1.wav
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Connected tests on emulator (track B)
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          disk-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096
+          script: |
+            # Sanity: the connected task for testBuildType=runTests.
+            ./gradlew tasks --all | grep -q connectedRunTestsAndroidTest || { echo "TASK NAME MISMATCH: connectedRunTestsAndroidTest not found"; ./gradlew tasks --all | grep -i connected; exit 1; }
+
+            # T1 control + T3a app path. Must pass: the engine produces text.
+            # A failure here is recorded and fails the job at the end — but
+            # the script keeps going so T2 still yields its diagnosis.
+            T1T3A_STATUS=pass
+            if ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 \
+              --tests "helium314.keyboard.latin.voice.VoiceRealEngineTest.controlNullAssetManagerDecodes" \
+              --tests "helium314.keyboard.latin.voice.VoiceRealEngineTest.appEngineDecodes"; then
+              echo "T1+T3a PASSED"
+            else
+              echo "T1+T3a FAILED"
+              T1T3A_STATUS=fail
+            fi
+            adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t1-t3a.log || true
+            cat voice145-t1-t3a.log
+
+            # T2 discrimination, alone, last. If H1 holds, the native side
+            # _Exit(-1)s inside engine creation and the instrumentation
+            # process dies — the gradle task fails, which is EXPECTED, not a
+            # CI failure. The verdict comes from logcat below.
+            ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 \
+              --tests "helium314.keyboard.latin.voice.VoiceRealEngineTest.appShapeDiesOrDecodes" || true
+            adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t2.log || true
+            cat voice145-t2.log
+            if grep -q "Read binary file: Load" voice145-t2.log && grep -q "You are using an absolute path" voice145-t2.log; then
+              echo "T2 VERDICT: H1 CONFIRMED — absolute-path warnings + FATAL in logcat, process died in engine creation"
+            elif grep -q "appShapeDiesOrDecodes SURVIVED" voice145-t2.log; then
+              echo "T2 VERDICT: H1 FALSIFIED — engine creation with assetManager=assets survived and decoded"
+            else
+              echo "T2 VERDICT: UNCLEAR — neither the H1 signature nor a survival line in logcat; read voice145-t2.log"
+            fi
+
+            # T3b full-flow attempt (once; flaky by design — IME binding
+            # timing. Two flakes and it gets cut, see design card §6.3).
+            adb shell ime enable com.tuxun.keyboard/helium314.keyboard.latin.LatinIME || echo "ime enable failed"
+            adb shell ime set com.tuxun.keyboard/helium314.keyboard.latin.LatinIME || echo "ime set failed"
+            ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 \
+              --tests "helium314.keyboard.latin.voice.VoiceFullFlowTest.wavCommitsIntoEditText" || echo "T3b FAILED (attempt 1 of 2 allowed)"
+            adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t3b.log || true
+            cat voice145-t3b.log
+
+            if [ "$T1T3A_STATUS" = "fail" ]; then
+              echo "T1+T3a failed — failing the job (T2 diagnosis above still stands)"
+              exit 1
+            fi
+
+      - name: Upload voice e2e logs
+        uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: voice-e2e-logs
+          path: |
+            voice145-t1-t3a.log
+            voice145-t2.log
+            voice145-t3b.log
+
+      - name: Archive reports for failed job
+        uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          path: '*/build/reports'
+        if: ${{ failure() }}

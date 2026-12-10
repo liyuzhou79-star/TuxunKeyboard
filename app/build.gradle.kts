@@ -60,8 +60,8 @@ android {
         // Android 5.0-7.0 (API 21-23); the user's Meizu 20 is Android 16, unaffected.
         minSdk = 24
         targetSdk = 37
-        versionCode = 10044
-        versionName = "1.0.44"
+        versionCode = 10045
+        versionName = "1.0.45"
         // 鯨魚鍵盤 v1.0.2 opt: only ship UI strings for English + Chinese. The app's
         // supported languages are zh/en (design card v1.0.0 §7); the other ~110 locale
         // string sets only bloat resources.arsc (3.2 MB, stored uncompressed). Other
@@ -72,7 +72,12 @@ android {
         // only bloat the APK with native code no shipped device runs.
         ndk {
             abiFilters.clear()
-            abiFilters.addAll(listOf("arm64-v8a"))
+            // 鯨魚鍵盤 v1.0.45: -PvoiceTestX86 adds x86_64 for the emulator
+            // voice e2e test only (the test APK runs on an x86_64 emulator);
+            // shipping builds stay arm64-v8a — the voice-e2e workflow is the
+            // only caller that passes the property.
+            abiFilters.addAll(listOf("arm64-v8a") +
+                if (project.hasProperty("voiceTestX86")) listOf("x86_64") else emptyList())
         }
         proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
     }
@@ -116,6 +121,13 @@ android {
         create("runTests") { // build variant for running tests on CI that skips tests known to fail
             isMinifyEnabled = false
             isJniDebuggable = false
+            // 鯨魚鍵盤 v1.0.45: connected (instrumented) tests need the
+            // variant debuggable and signed; runTests is CI-only and never
+            // shipped, so this does not touch debug / release. The debug
+            // signing config is the AGP auto-generated one — app and test
+            // APKs share it, which is what instrumentation requires.
+            isDebuggable = true
+            signingConfig = signingConfigs.getByName("debug")
         }
         create("debugNoMinify") { // for faster builds in IDE
             isDebuggable = true
@@ -188,6 +200,16 @@ android {
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
+        }
+    }
+
+    // 鯨魚鍵盤 v1.0.45: the voice e2e connected test reads real wav files
+    // from the test APK's assets. The wavs come from the official model
+    // tarball (see copyVoiceTestWav below) and live only in the build dir
+    // — never in the repo, never in the shipping APK.
+    sourceSets {
+        getByName("androidTest") {
+            assets.srcDirs("build/voice-test-assets")
         }
     }
 
@@ -300,6 +322,10 @@ val paraformerModelFile = paraformerModelDir.asFile.resolve("model.int8.onnx")
 val paraformerTokensFile = paraformerModelDir.asFile.resolve("tokens.txt")
 val paraformerModelTarball = layout.buildDirectory.file("paraformer-model/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2")
 val paraformerModelSha256 = "da92b3db5218c5be53aad53e57d1b6e63e7fc98a0e054fbdd6dbe18e9c6b1450"
+// 鯨魚鍵盤 v1.0.45: the tarball's own test wavs (real recorded speech) for
+// the voice e2e connected test and the host probe — build dir only, never
+// in src/main/assets, never in the shipping APK (see copyVoiceTestWav).
+val paraformerTestWavsDir = layout.buildDirectory.dir("paraformer-model/test_wavs")
 val downloadParaformerModel = tasks.register("downloadParaformerModel") {
     // Same configuration-cache opt-out as downloadSherpaOnnxAar: the action
     // closes over build-script state.
@@ -307,10 +333,10 @@ val downloadParaformerModel = tasks.register("downloadParaformerModel") {
     // Declare the two files (not the whole dir: NOTICE.txt lives in the same
     // dir, is committed, and must never be treated as a task output).
     outputs.files(paraformerModelFile, paraformerTokensFile)
+    outputs.dir(paraformerTestWavsDir)
     doLast {
         val modelFile = paraformerModelFile
         val tokensFile = paraformerTokensFile
-        if (modelFile.isFile && tokensFile.isFile) return@doLast
         fun sha256(f: File): String {
             val digest = MessageDigest.getInstance("SHA-256")
             f.inputStream().use { input ->
@@ -320,61 +346,112 @@ val downloadParaformerModel = tasks.register("downloadParaformerModel") {
             }
             return digest.digest().joinToString("") { "%02x".format(it) }
         }
-        val tarball = paraformerModelTarball.get().asFile
-        if (!tarball.isFile || sha256(tarball) != paraformerModelSha256) {
-            tarball.parentFile?.mkdirs()
+        // Ensures the downloaded tarball (downloads + sha256-checks only
+        // when missing or corrupt); shared by the model part and the test
+        // wav part below, so a warm checkout (model files present, build
+        // dir wiped) does not re-download when nothing is missing.
+        fun ensureTarball(): File {
+            val tarball = paraformerModelTarball.get().asFile
+            if (!tarball.isFile || sha256(tarball) != paraformerModelSha256) {
+                tarball.parentFile?.mkdirs()
+                try {
+                    URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2")
+                        .toURL().openStream().use { input ->
+                            tarball.outputStream().use { output -> input.copyTo(output) }
+                        }
+                } catch (e: Exception) {
+                    tarball.delete()
+                    throw org.gradle.api.GradleException(
+                        "Cannot download the Paraformer voice model (offline?): ${e.message}. Download it by hand from " +
+                            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2 " +
+                            "and extract model.int8.onnx + tokens.txt into app/src/main/assets/voice-model/, then rebuild."
+                    )
+                }
+                if (sha256(tarball) != paraformerModelSha256) {
+                    tarball.delete()
+                    throw org.gradle.api.GradleException("Paraformer voice model checksum mismatch — deleted the bad copy, please rebuild.")
+                }
+            }
+            return tarball
+        }
+        // Extracts the given tarball members into a scratch dir (caller
+        // copies what it needs out, then deletes the scratch dir).
+        fun extractMembers(tarball: File, members: List<String>, what: String): File {
+            val extractDir = layout.buildDirectory.dir("paraformer-model/extracted").get().asFile
+            extractDir.deleteRecursively()
+            extractDir.mkdirs()
             try {
-                URI("https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2")
-                    .toURL().openStream().use { input ->
-                        tarball.outputStream().use { output -> input.copyTo(output) }
-                    }
+                // Gradle 9 removed Project.exec; use ProcessBuilder (pure JDK, no
+                // Gradle API) so this task compiles on the Gradle 9.7.1 wrapper.
+                val proc = ProcessBuilder(
+                    listOf("tar", "xjf", tarball.absolutePath, "-C", extractDir.absolutePath) + members,
+                ).redirectErrorStream(true).start()
+                val exitCode = proc.waitFor()
+                if (exitCode != 0) throw RuntimeException("tar exited $exitCode")
             } catch (e: Exception) {
-                tarball.delete()
                 throw org.gradle.api.GradleException(
-                    "Cannot download the Paraformer voice model (offline?): ${e.message}. Download it by hand from " +
-                        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-paraformer-zh-small-2024-03-09.tar.bz2 " +
-                        "and extract model.int8.onnx + tokens.txt into app/src/main/assets/voice-model/, then rebuild."
+                    "Cannot extract the Paraformer $what (is `tar` installed?): ${e.message}."
                 )
             }
-            if (sha256(tarball) != paraformerModelSha256) {
-                tarball.delete()
-                throw org.gradle.api.GradleException("Paraformer voice model checksum mismatch — deleted the bad copy, please rebuild.")
-            }
+            return extractDir
         }
-        // Extract only the two files the app needs (not test_wavs / scripts).
-        // `tar` ships on the CI runners (ubuntu-latest); the build fails with
-        // manual instructions when it is missing.
-        val extractDir = layout.buildDirectory.dir("paraformer-model/extracted").get().asFile
-        extractDir.deleteRecursively()
-        extractDir.mkdirs()
-        try {
-            // Gradle 9 removed Project.exec; use ProcessBuilder (pure JDK, no
-            // Gradle API) so this task compiles on the Gradle 9.7.1 wrapper.
-            val proc = ProcessBuilder(
-                "tar", "xjf", tarball.absolutePath, "-C", extractDir.absolutePath,
+        if (!modelFile.isFile || !tokensFile.isFile) {
+            val tarball = ensureTarball()
+            // Extract only the two files the app needs (not test_wavs / scripts).
+            // `tar` ships on the CI runners (ubuntu-latest); the build fails with
+            // manual instructions when it is missing.
+            val extractDir = extractMembers(tarball, listOf(
                 "sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx",
                 "sherpa-onnx-paraformer-zh-small-2024-03-09/tokens.txt",
-            ).redirectErrorStream(true).start()
-            val exitCode = proc.waitFor()
-            if (exitCode != 0) throw RuntimeException("tar exited $exitCode")
-        } catch (e: Exception) {
-            throw org.gradle.api.GradleException(
-                "Cannot extract the Paraformer voice model (is `tar` installed?): ${e.message}. Extract " +
-                    "model.int8.onnx + tokens.txt from the tarball by hand into app/src/main/assets/voice-model/ and rebuild."
-            )
+            ), "voice model")
+            paraformerModelDir.asFile.mkdirs()
+            extractDir.resolve("sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx")
+                .copyTo(modelFile, overwrite = true)
+            extractDir.resolve("sherpa-onnx-paraformer-zh-small-2024-03-09/tokens.txt")
+                .copyTo(tokensFile, overwrite = true)
+            extractDir.deleteRecursively()
         }
-        paraformerModelDir.asFile.mkdirs()
-        extractDir.resolve("sherpa-onnx-paraformer-zh-small-2024-03-09/model.int8.onnx")
-            .copyTo(modelFile, overwrite = true)
-        extractDir.resolve("sherpa-onnx-paraformer-zh-small-2024-03-09/tokens.txt")
-            .copyTo(tokensFile, overwrite = true)
-        extractDir.deleteRecursively()
         if (!modelFile.isFile || !tokensFile.isFile) {
             throw org.gradle.api.GradleException("Paraformer voice model extraction produced no files — please rebuild.")
+        }
+        // 鯨魚鍵盤 v1.0.45: also extract the tarball's own test wavs
+        // (test_wavs/0.wav + 1.wav, real recorded speech) for the voice e2e
+        // connected test and the host probe. Same tarball, same sha256, no
+        // extra download. They live only in the build dir — never in
+        // src/main/assets, never in the shipping APK.
+        val testWavsDir = paraformerTestWavsDir.get().asFile
+        val testWav0 = testWavsDir.resolve("0.wav")
+        val testWav1 = testWavsDir.resolve("1.wav")
+        if (!testWav0.isFile || !testWav1.isFile) {
+            val tarball = ensureTarball()
+            val extractDir = extractMembers(tarball, listOf(
+                "sherpa-onnx-paraformer-zh-small-2024-03-09/test_wavs/0.wav",
+                "sherpa-onnx-paraformer-zh-small-2024-03-09/test_wavs/1.wav",
+            ), "test wavs")
+            testWavsDir.mkdirs()
+            extractDir.resolve("sherpa-onnx-paraformer-zh-small-2024-03-09/test_wavs/0.wav")
+                .copyTo(testWav0, overwrite = true)
+            extractDir.resolve("sherpa-onnx-paraformer-zh-small-2024-03-09/test_wavs/1.wav")
+                .copyTo(testWav1, overwrite = true)
+            extractDir.deleteRecursively()
+        }
+        if (!testWav0.isFile || !testWav1.isFile) {
+            throw org.gradle.api.GradleException("Paraformer test wav extraction produced no files — please rebuild.")
         }
     }
 }
 tasks.named("preBuild").configure { dependsOn(downloadParaformerModel) }
+
+// 鯨魚鍵盤 v1.0.45: copies the test wavs into the directory the androidTest
+// source set reads as assets (see sourceSets above), so the test APK carries
+// 0.wav + 1.wav while the shipping APK never sees them. Runs on every build
+// via preBuild — it is a plain copy out of the build dir, no network.
+val copyVoiceTestWav = tasks.register<Copy>("copyVoiceTestWav") {
+    dependsOn(downloadParaformerModel)
+    from(paraformerTestWavsDir)
+    into(layout.buildDirectory.dir("voice-test-assets"))
+}
+tasks.named("preBuild").configure { dependsOn(copyVoiceTestWav) }
 
 dependencies {
     "robolectricJars"("org.robolectric:android-all-instrumented:16-robolectric-13921718-i7")
@@ -422,4 +499,12 @@ dependencies {
     // 供 instrumented test 用。
     testImplementation("androidx.test:runner:1.7.0")
     testImplementation("androidx.test:core:1.7.0")
+    // 鯨魚鍵盤 v1.0.45: instrumented (connected) voice e2e test — real
+    // sherpa-onnx engine + real wav on an x86_64 emulator. These are
+    // androidTest-only; the Robolectric unit tests above never see them.
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test:rules:1.7.0")
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:core:1.7.0")
 }
