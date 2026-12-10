@@ -28,6 +28,9 @@ class ChineseInputHandler private constructor(
     private val strip: SuggestionStripViewAccessor,
     private val userDictionary: UserDictionary?,
     private val nextWordStore: NextWordStore?,
+    // v1.0.43: learned-frequency stores (pinyin only, null for zhuyin).
+    private val userPickStore: UserPickStore?,
+    private val historyBigram: HistoryBigram?,
 ) {
     private var shownCandidates: List<Candidate> = emptyList()
     private var shownInfos: List<SuggestedWordInfo> = emptyList()
@@ -35,6 +38,10 @@ class ChineseInputHandler private constructor(
 
     // next-word prediction state
     private var lastCommittedWord: String? = null
+    // v1.0.43: whether the last committed word is a dictionary word (for the
+    // next pair's prevKnown); computed in onCandidatePicked with the same
+    // exact(key) check the stores use, true for next-word suggestions.
+    private var lastCommittedKnown: Boolean = false
     private var lastOptions: PinyinOptions = PinyinOptions.DEFAULT
     private var nextWordInfos: List<SuggestedWordInfo> = emptyList()
     private var nextWordCandidates: List<String> = emptyList()
@@ -82,8 +89,16 @@ class ChineseInputHandler private constructor(
                 if (word != null) {
                     commit(word)
                     val prev = lastCommittedWord
-                    if (prev != null && prev != word) nextWordStore?.noteCommit(prev, word)
+                    if (prev != null && prev != word) {
+                        nextWordStore?.noteCommit(prev, word)
+                        // v1.0.43: a picked suggestion has no key, so the pair
+                        // is recorded with prevKnown = true (suggestions come
+                        // from the built-in table or filtered learned pairs).
+                        if (lastOptions.historyBigramEnabled) historyBigram?.noteCommit(prev, word, null, true)
+                    }
                     lastCommittedWord = word
+                    lastCommittedKnown = true
+                    composer.prevWord = word
                     showNextWordsOrClear()
                     return true
                 }
@@ -132,8 +147,14 @@ class ChineseInputHandler private constructor(
         connection.beginBatchEdit()
         commit(word)
         val prev = lastCommittedWord
-        if (prev != null && prev != word) nextWordStore?.noteCommit(prev, word)
+        if (prev != null && prev != word) {
+            nextWordStore?.noteCommit(prev, word)
+            // v1.0.43: same as the digit-key pick above (no key, prevKnown = true).
+            if (lastOptions.historyBigramEnabled) historyBigram?.noteCommit(prev, word, null, true)
+        }
         lastCommittedWord = word
+        lastCommittedKnown = true
+        composer.prevWord = word
         showNextWordsOrClear()
         connection.endBatchEdit()
         return true
@@ -158,14 +179,34 @@ class ChineseInputHandler private constructor(
         lastOptions = PinyinOptions.fromSettings(settings)
         composer.options = lastOptions
         composer.userWords = if (spec == SPEC_PINYIN) userDictionary else null
+        // v1.0.43: learned-frequency stores + previous word for bigram scoring
+        // (the composer reads the switch itself and returns the raw freq when off).
+        composer.userPickStore = userPickStore
+        composer.historyBigram = historyBigram
+        composer.prevWord = lastCommittedWord
     }
 
     private fun onCandidatePicked(key: String, word: String) {
         assembly.add(key to word)
         userDictionary?.notePick(word)
         val prev = lastCommittedWord
+        // v1.0.43: learn from the pick (card §4.4 order — user-dictionary
+        // pick first, then the unigram pick count, then the pair). The switch
+        // off stops both new-store writes; UserDictionary auto-learn and
+        // NextWordStore keep their own switches.
+        if (lastOptions.historyBigramEnabled) {
+            // A user-dictionary word takes the notePick line above and is
+            // never double-counted here.
+            if (userDictionary?.contains(word) != true) userPickStore?.notePick(key, word)
+            if (prev != null && prev != word) historyBigram?.noteCommit(prev, word, key, lastCommittedKnown)
+        }
         if (prev != null && prev != word) nextWordStore?.noteCommit(prev, word)
         lastCommittedWord = word
+        // Whether this word is a dictionary word, for the next pair's
+        // prevKnown — the same exact(key) check the stores use.
+        lastCommittedKnown = userDictionary?.contains(word) == true ||
+            userPickStore?.systemDict?.exact(key)?.any { it.word == word } == true
+        composer.prevWord = word
     }
 
     /**
@@ -285,7 +326,12 @@ class ChineseInputHandler private constructor(
             val composer = ChineseComposer(engine)
             val userDict = if (nonNullSpec == SPEC_PINYIN) UserDictionary.get(context).also { it.systemDict = dict } else null
             val nextWords = if (nonNullSpec == SPEC_PINYIN) NextWordStore.get(context) else null
-            return ChineseInputHandler(nonNullSpec, composer, connection, strip, userDict, nextWords)
+            val pickStore = if (nonNullSpec == SPEC_PINYIN) UserPickStore.get(context).also { it.systemDict = dict } else null
+            val bigram = if (nonNullSpec == SPEC_PINYIN) HistoryBigram.get(context).also {
+                it.systemDict = dict
+                it.userDictionary = userDict
+            } else null
+            return ChineseInputHandler(nonNullSpec, composer, connection, strip, userDict, nextWords, pickStore, bigram)
         }
 
         private fun fullWidthPunctuation(cp: Int): String? = when (cp) {

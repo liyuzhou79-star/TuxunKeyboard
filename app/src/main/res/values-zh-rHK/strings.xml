@@ -119,4 +119,11 @@
     <string name="label_search_key">"搜尋"</string>
     <string name="label_pause_key">"暫停"</string>
     <string name="label_wait_key">"等候"</string>
+    <!-- Pinyin learn-from-picks (v1.0.43) -->
+    <string name="pinyin_history_bigram_title">"越用越準（選詞調頻）"</string>
+    <string name="pinyin_history_bigram_summary">"記住你常選的詞和詞語搭配，下次排前面。只在本機學習，不上傳。"</string>
+    <string name="pinyin_clear_learned_title">"清除學習數據"</string>
+    <string name="pinyin_clear_learned_summary">"清除常選詞與搭配記錄，用戶詞典不受影響。"</string>
+    <string name="pinyin_clear_learned_button">"清除"</string>
+    <string name="pinyin_clear_learned_confirm">"確定要清除常選詞與搭配記錄嗎？用戶詞典不受影響。"</string>
 </resources>

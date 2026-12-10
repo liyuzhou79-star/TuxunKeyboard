@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
@@ -59,6 +61,9 @@ import androidx.core.content.edit
 import helium314.keyboard.keyboard.internal.PopupKeySpec
 import helium314.keyboard.latin.chinese.CorrectionStrength
 import helium314.keyboard.latin.chinese.FuzzyPair
+import helium314.keyboard.latin.chinese.HistoryBigram
+import helium314.keyboard.latin.chinese.NextWordStore
+import helium314.keyboard.latin.chinese.UserPickStore
 import helium314.keyboard.settings.preferences.CheckboxPreference
 import helium314.keyboard.settings.preferences.SliderPreference
 import helium314.keyboard.settings.preferences.TextInputPreference
@@ -92,6 +97,8 @@ fun TextCorrectionScreen(
         Settings.PREF_PINYIN_NEXT_WORD_ENABLED,
         Settings.PREF_PINYIN_CORRECTION_STRENGTH,
         Settings.PREF_PINYIN_USER_DICT_AUTO_LEARN,
+        Settings.PREF_PINYIN_HISTORY_BIGRAM_ENABLED,
+        SettingsWithoutKey.CLEAR_LEARNED_DATA,
         R.string.settings_category_space,
         Settings.PREF_KEY_USE_DOUBLE_SPACE_PERIOD,
         Settings.PREF_AUTOSPACE_AFTER_PUNCTUATION,
@@ -382,6 +389,42 @@ fun createPinyinSettings(context: Context) = listOf(
         R.string.pinyin_user_dict_auto_learn_title, R.string.pinyin_user_dict_auto_learn_summary
     ) {
         SwitchPreference(it, Defaults.PREF_PINYIN_USER_DICT_AUTO_LEARN)
+    },
+    // v1.0.43: learn from your picks — system words you pick often and the
+    // word pairs you actually type score higher next time (on by default,
+    // same as every other pinyin feature).
+    Setting(context, Settings.PREF_PINYIN_HISTORY_BIGRAM_ENABLED,
+        R.string.pinyin_history_bigram_title, R.string.pinyin_history_bigram_summary
+    ) {
+        SwitchPreference(it, Defaults.PREF_PINYIN_HISTORY_BIGRAM_ENABLED)
+    },
+    Setting(context, SettingsWithoutKey.CLEAR_LEARNED_DATA,
+        R.string.pinyin_clear_learned_title, R.string.pinyin_clear_learned_summary
+    ) {
+        // v1.0.43: clears the learned-frequency data (three bigram pools +
+        // unigram pick counts + NextWordStore learned pairs). The user
+        // dictionary is untouched — custom words have their own per-word
+        // delete entry. M3E Button + confirmation dialog.
+        var showConfirmDialog by rememberSaveable { mutableStateOf(false) }
+        val ctx = LocalContext.current
+        Button(
+            onClick = { showConfirmDialog = true },
+            shapes = ButtonDefaults.shapes(),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        ) {
+            Text(stringResource(R.string.pinyin_clear_learned_button))
+        }
+        if (showConfirmDialog) {
+            ConfirmationDialog(
+                onDismissRequest = { showConfirmDialog = false },
+                onConfirmed = {
+                    HistoryBigram.get(ctx).clear()
+                    UserPickStore.get(ctx).clear()
+                    NextWordStore.get(ctx).clearLearned()
+                },
+                content = { Text(stringResource(R.string.pinyin_clear_learned_confirm)) }
+            )
+        }
     },
 ) + FuzzyPair.ALL.map { pair ->
     Setting(context, Settings.PREF_PINYIN_FUZZY_PAIR_PREFIX + pair.prefSuffix,

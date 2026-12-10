@@ -126,6 +126,7 @@ object Defaults {
     const val PREF_PINYIN_FUZZY_PAIR = true // default for each individual fuzzy pair
     const val PREF_PINYIN_NEXT_WORD_ENABLED = true
     const val PREF_PINYIN_USER_DICT_AUTO_LEARN = true
+    const val PREF_PINYIN_HISTORY_BIGRAM_ENABLED = true
     const val PREF_PINYIN_CORRECTION_STRENGTH = "standard"
     const val PREF_SUGGEST_PUNCTUATION = false
     const val PREF_SUGGEST_CLIPBOARD_CONTENT = true

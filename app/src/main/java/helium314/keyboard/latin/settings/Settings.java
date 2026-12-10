@@ -135,6 +135,7 @@ public final class Settings implements SharedPreferences.OnSharedPreferenceChang
     public static final String PREF_PINYIN_FUZZY_PAIR_PREFIX = "pinyin_fuzzy_pair_";
     public static final String PREF_PINYIN_NEXT_WORD_ENABLED = "pinyin_next_word_enabled";
     public static final String PREF_PINYIN_USER_DICT_AUTO_LEARN = "pinyin_user_dict_auto_learn";
+    public static final String PREF_PINYIN_HISTORY_BIGRAM_ENABLED = "pinyin_history_bigram_enabled";
     public static final String PREF_PINYIN_CORRECTION_STRENGTH = "pinyin_correction_strength";
     public static final String PREF_SUGGEST_PUNCTUATION = "suggest_punctuation";
     public static final String PREF_PUNCTUATION_SUGGESTIONS = "punctuation_suggestions";

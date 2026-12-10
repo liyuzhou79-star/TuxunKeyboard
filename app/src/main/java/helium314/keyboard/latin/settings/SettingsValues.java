@@ -110,6 +110,7 @@ public class SettingsValues {
     public final int mPinyinFuzzyPairs; // bitmask, see helium314.keyboard.latin.chinese.FuzzyPair
     public final boolean mPinyinNextWordEnabled;
     public final boolean mPinyinUserDictAutoLearn;
+    public final boolean mPinyinHistoryBigramEnabled;
     public final String mPinyinCorrectionStrength; // "off", "standard", or "strong"
     public final boolean mSuggestPunctuation;
     public final boolean mCenterSuggestionTextToEnter;
@@ -251,6 +252,7 @@ public class SettingsValues {
         mPinyinFuzzyPairs = fuzzyPairs;
         mPinyinNextWordEnabled = prefs.getBoolean(Settings.PREF_PINYIN_NEXT_WORD_ENABLED, Defaults.PREF_PINYIN_NEXT_WORD_ENABLED);
         mPinyinUserDictAutoLearn = prefs.getBoolean(Settings.PREF_PINYIN_USER_DICT_AUTO_LEARN, Defaults.PREF_PINYIN_USER_DICT_AUTO_LEARN);
+        mPinyinHistoryBigramEnabled = prefs.getBoolean(Settings.PREF_PINYIN_HISTORY_BIGRAM_ENABLED, Defaults.PREF_PINYIN_HISTORY_BIGRAM_ENABLED);
         mPinyinCorrectionStrength = prefs.getString(Settings.PREF_PINYIN_CORRECTION_STRENGTH, Defaults.PREF_PINYIN_CORRECTION_STRENGTH);
         mSuggestPunctuation = prefs.getBoolean(Settings.PREF_SUGGEST_PUNCTUATION, Defaults.PREF_SUGGEST_PUNCTUATION);
         mSuggestClipboardContent = prefs.getBoolean(Settings.PREF_SUGGEST_CLIPBOARD_CONTENT, Defaults.PREF_SUGGEST_CLIPBOARD_CONTENT);

@@ -11,6 +11,8 @@ data class PinyinOptions(
     val fuzzyPairs: Int = FuzzyPair.ALL_BITS,
     val nextWordEnabled: Boolean = true,
     val userDictAutoLearn: Boolean = true,
+    /** Learn from picks: unigram pick counts + history-bigram pools (v1.0.43). */
+    val historyBigramEnabled: Boolean = true,
     val correction: CorrectionStrength = CorrectionStrength.STANDARD,
 ) {
     fun fuzzyPairEnabled(pair: FuzzyPair): Boolean = fuzzyEnabled && fuzzyPairs and pair.bit != 0
@@ -25,6 +27,7 @@ data class PinyinOptions(
                 fuzzyPairs = settings.mPinyinFuzzyPairs,
                 nextWordEnabled = settings.mPinyinNextWordEnabled,
                 userDictAutoLearn = settings.mPinyinUserDictAutoLearn,
+                historyBigramEnabled = settings.mPinyinHistoryBigramEnabled,
                 correction = CorrectionStrength.fromKey(settings.mPinyinCorrectionStrength),
             )
     }

@@ -84,6 +84,12 @@
     <string name="pinyin_correction_strong">Strong</string>
     <string name="pinyin_user_dict_auto_learn_title">Auto-learn custom words</string>
     <string name="pinyin_user_dict_auto_learn_summary">A custom word you type twice is added to your dictionary automatically. Stored on your device only.</string>
+    <string name="pinyin_history_bigram_title">Learn from your picks</string>
+    <string name="pinyin_history_bigram_summary">Remembers words and word pairs you pick often, and shows them first next time. Learned on your device only, nothing is uploaded.</string>
+    <string name="pinyin_clear_learned_title">Clear learned data</string>
+    <string name="pinyin_clear_learned_summary">Clears picked-word and word-pair records. Your user dictionary is not affected.</string>
+    <string name="pinyin_clear_learned_button">Clear</string>
+    <string name="pinyin_clear_learned_confirm">Clear your picked-word and word-pair records? Your user dictionary is not affected.</string>
     <!-- User dictionary (v1.0.1) -->
     <string name="dictionary_tab_system">System dictionaries</string>
     <string name="dictionary_tab_user">User dictionary</string>

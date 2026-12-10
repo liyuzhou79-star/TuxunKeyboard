@@ -33,6 +33,13 @@ class ChineseComposer(val engine: ChineseEngine) {
     /** User words, consulted before the system dictionary so custom words rank first. */
     var userWords: UserWordSource? = null
 
+    /** Learned-frequency stores (v1.0.43): null in tests / zhuyin, so no boost there. */
+    var userPickStore: UserPickStore? = null
+    var historyBigram: HistoryBigram? = null
+
+    /** Word committed just before this composition, for bigram scoring (set by the handler). */
+    var prevWord: String? = null
+
     /** Called with (dictionary key, word) for every word picked from the candidates. */
     var onPick: ((key: String, word: String) -> Unit)? = null
 
@@ -464,6 +471,39 @@ class ChineseComposer(val engine: ChineseEngine) {
         return null
     }
 
+    /**
+     * Learned-frequency boost for one exact-layer word (v1.0.43): the
+     * unigram half counts how often this system word was picked, the bigram
+     * half counts whether it directly followed the previously committed word.
+     * score = F x (1 + 0.1 x min(U, 10)) x (1 + w_pool), capped at 3F.
+     * Only the exact layer is boosted — fuzzy (freq/8), correction (1/16)
+     * and prefix-completion (1/2, 1/16) scores are untouched, so a learned
+     * word never climbs above an exact match through a fuzzy path, and the
+     * boost never creates a candidate (a word not in the exact list scores
+     * nothing here). User-word pins (Long.MAX_VALUE - i) always win: put()
+     * keeps the higher score, so a boosted system score can never displace
+     * a pin. Integer arithmetic throughout (no float sorting): the bigram
+     * factor is (3,2) / (5,4) / (9,8) by pool, i.e. x1.5 / x1.25 / x1.125.
+     * With no learning data the result is exactly F, so clean-data probes
+     * are byte-identical to the pre-1.0.43 baseline; with the switch off the
+     * stores are never even consulted.
+     */
+    private fun boostedScore(word: String, freq: Long): Long {
+        if (!options.historyBigramEnabled) return freq
+        val pickStore = userPickStore
+        val bigram = historyBigram
+        if (pickStore == null && bigram == null) return freq
+        val m = pickStore?.count(word)?.coerceIn(0, 10) ?: 0
+        val (bNum, bDen) = when (bigram?.poolOf(prevWord, word)) {
+            0 -> 3 to 2
+            1 -> 5 to 4
+            2 -> 9 to 8
+            else -> 1 to 1
+        }
+        if (m == 0 && bNum == 1) return freq
+        return minOf(freq * (10 + m) * bNum / (10 * bDen), freq * 3)
+    }
+
     private fun computeCandidates(): List<Candidate> {
         val syl = syllables
         if (syl.isEmpty()) {
@@ -541,7 +581,8 @@ class ChineseComposer(val engine: ChineseEngine) {
             // v1.0.2 merge (opt + accuracy): cached lookups from opt, order-preserving
             // user-word pinning + prefix completions (incl. fuzzy final syllable) from accuracy.
             userWords?.let { for ((i, e) in it.exact(baseKey, limit).withIndex()) put(e, Long.MAX_VALUE - i) }
-            for (e in exactCached(baseKey).take(limit)) put(e, e.freq.toLong())
+            // v1.0.43: learned-frequency boost, exact layer only (see boostedScore).
+            for (e in exactCached(baseKey).take(limit)) put(e, boostedScore(e.word, e.freq.toLong()))
             val variants = fuzzyCached(base.map { it.key })
             // v1.0.20 final-only cap: a whole-key variant whose every changed
             // syllable changed only in its final (an~ang, en~eng, in~ing,

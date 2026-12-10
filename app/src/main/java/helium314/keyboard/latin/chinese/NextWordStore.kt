@@ -60,6 +60,12 @@ class NextWordStore(private val dir: File) {
 
     @Synchronized fun learnedCount(): Int = learned.values.sumOf { it.size }
 
+    /** Clears the learned pairs (settings "clear learned data", v1.0.43). Built-ins are code, not data, so they survive. */
+    @Synchronized fun clearLearned() {
+        learned.clear()
+        saveAsync()
+    }
+
     private fun Char.isCjk() = this in '\u4E00'..'\u9FFF' || this in '\u3400'..'\u4DBF'
 
     private fun saveAsync() {

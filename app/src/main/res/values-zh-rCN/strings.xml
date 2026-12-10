@@ -119,6 +119,12 @@
     <string name="pinyin_correction_strong">强</string>
     <string name="pinyin_user_dict_auto_learn_title">自动收录自造词</string>
     <string name="pinyin_user_dict_auto_learn_summary">同一个自造词打过两次后，自动收到用户词典里，只存本机。</string>
+    <string name="pinyin_history_bigram_title">越用越准（选词调频）</string>
+    <string name="pinyin_history_bigram_summary">记住你常选的词和词语搭配，下次排前面。只在本机学习，不上传。</string>
+    <string name="pinyin_clear_learned_title">清除学习数据</string>
+    <string name="pinyin_clear_learned_summary">清除常选词与搭配记录，用户词典不受影响。</string>
+    <string name="pinyin_clear_learned_button">清除</string>
+    <string name="pinyin_clear_learned_confirm">确定要清除常选词与搭配记录吗？用户词典不受影响。</string>
     <!-- User dictionary (v1.0.1) -->
     <string name="dictionary_tab_system">系统词典</string>
     <string name="dictionary_tab_user">用户词典</string>
