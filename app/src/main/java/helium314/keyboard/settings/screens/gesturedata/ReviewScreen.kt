@@ -171,7 +171,8 @@ fun ReviewScreen(
             val deleteJobs = remember { mutableMapOf<Long, Job>() }
             LazyColumn(state = wordListState) {
                 items(gestureDataInfos, { it.id }) { item ->
-                    val dismissState = remember { SwipeToDismissBoxState(initialValue = SwipeToDismissBoxValue.Settled, positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold) }
+                    val positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold
+                    val dismissState = remember { SwipeToDismissBoxState(initialValue = SwipeToDismissBoxValue.Settled, positionalThreshold = positionalThreshold) }
                     // todo: how to prevent SwipeToDismissBox from taking the EndToStart gesture? because of this we can't swipe up nicely...
                     //  in general it should be less sensitive to swiping the wrong direction
                     SwipeToDismissBox(

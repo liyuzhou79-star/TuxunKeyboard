@@ -197,7 +197,8 @@ fun UserDictionaryScreen(
             } else {
                 LazyColumn(Modifier.weight(1f)) {
                     items(shown, key = { it.word }) { entry ->
-                        val dismissState = remember { SwipeToDismissBoxState(initialValue = SwipeToDismissBoxValue.Settled, positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold) }
+                        val positionalThreshold = SwipeToDismissBoxDefaults.positionalThreshold
+                        val dismissState = remember { SwipeToDismissBoxState(initialValue = SwipeToDismissBoxValue.Settled, positionalThreshold = positionalThreshold) }
                         SwipeToDismissBox(
                             state = dismissState,
                             enableDismissFromStartToEnd = false,
