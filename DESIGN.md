@@ -2766,3 +2766,146 @@
   拼裝短語在糾正塊面前的排位規則要另立設計。
   ④ 單字塊消歧的另一條路——hewanshui／tingdiantai 證明鄰字 bigram
   不能動單字；若將來有短語頻度表，單字塊重排要重議（連同 hebeijiu 一家）。
+
+## 鲸鱼键盘 v1.0.36 设计卡（打字：纠正层插位——完整原始拼装排在部分纠正块前面）
+
+## v1.0.36-0. 总览／测量基线
+
+- 任务来源：v1.0.36 原任務「短語頻度表」已被設計工人裁決 **(B) 做不了**
+（`hidden/v136-work/design/NOTES.md` §6：授權乾淨的現成物全是詞級，
+唯一內容對口的 RIME-LMDG 是 366MB octagram；自己算要 ≥3 段管線）。
+本版改做備選 A（筆記 §8，v1.0.35 卡尾後續議題 ③）。
+「100」持續模式。不升版、不跑 CI——本卡是設計卡，生產碼由實裝工人按卡施工。
+- 基線（遠端 main `66ed5e4f`＝v1.0.35，kotlinc 2.5.0＋真詞典 harness，全部實測，
+不憑空寫排名）：核心單測 129 項全過；Probe110c／131／133 與 v135 基線
+（v1.0.34 行為）逐字一致（除毫秒噪聲）；Probe132 恰好 1 行變
+（hebeishui MISS→#1）；Probe135 A–D failures=0、E 組 27 條全仍 MISS。
+診斷探針 Probe136diag4（本地 harness，不進倉庫；診斷過程見
+`hidden/v136-work/impl/NOTES.md` §1）。
+- 定罪（數字見 v1.0.36-1，複述最要緊的三行）：
+1. **三條不是 bug，是 v1.0.32 的規則按設計跑出來的**：faweixin→發微信 #12、
+kanweixin→看微信 #12、zuodianxin→做點心 #9——意向短語都已拼出來，
+只是排在糾正塊後面。對照組 jiaweixin→家微信 #1、zuodianche→做電車 #1
+（同家族、同分塊，糾正層沒開火就是 #1），證明問題只在插位。
+2. **領頭假設已實測驗證，不是猜的**（Probe136diag4，見 v1.0.36-1）：
+糾正塊的詞全是糾正後輸入的「部分讀法」，意向短語是原始輸入的「完整讀法」；
+反例 xihuna 的糾正詞喜歡是糾正後輸入的「完整讀法」，所以它不在部分塊裡。
+3. **只動一處**：`ChineseComposer.kt` 候選列表組裝末尾、糾正塊插入點
+`insertAt` 的計算。不動糾正層本身、不動拼裝 DP、不動重排規則、
+不動整詞門／形狀門。
+
+## v1.0.36-1. 机制：完整／部分謂詞（寫死）＋新 insertAt
+
+- 原文（遠端 main `ChineseComposer.kt`，v1.0.32 立的意，實讀原文）：
+非 promoted 分支的 `insertAt` 取 result 裡第一個「短於 tier 或是拼裝詞」的
+位置——`it.text in assembledWords` 這一析取項故意把整個糾正塊插到
+第一個拼裝詞前面（註解原話：corrections insert ahead of shorter
+partials — and ahead of assembled phrases, which rank with corrections,
+not with exact matches；例證是 xihuna：糾正的喜歡排在拼裝的西湖那前面）。
+- 實測（Probe136diag4，逐詞覆蓋＝詞:覆蓋音節數／糾正後音節總數）：
+- faweixin：result[0] 就是發微信/3A；糾正塊
+[他为:2/3, 她为:2/3, 它为:2/3, 他:1/3, 她:1/3, 它:1/3, 塔:1/3,
+踏:1/3, 拓:1/3, 塌:1/3, 榻:1/3]——全是部分，塊內無一完整詞；
+tier=3、promotedFrom=0、insertAt=0。
+- kanweixin：同款，看微信/3A 在 0；塊 [安慰:2/3, 安危:2/3, 暗卫:2/3,
+按:1/3, 安:1/3, 暗:1/3, 案:1/3, 岸:1/3, 俺:1/3, 黯:1/3, 庵:1/3] 全部分。
+- zuodianxin：同款，做點心/3A 在 0；塊 [最:1/3, 嘴:1/3, 罪:1/3,
+醉:1/3, 蕞:1/3, 咀:1/3, 槜:1/3, 觜:1/3] 全部分。
+- xihuna（反例）：result[0] 是西湖那/3A；糾正塊 [喜欢:2/2, 西环:2/2,
+洗换:2/2]——喜歡完整（2/2）。
+- 其餘必守釘的塊也全是完整：zhongvuo [众多:2/2, 中国:2/2, …]、
+mingtianjiam [明天见:3/3]、buhaoyisj [不好意思:4/4, …]、
+woaizhonggup [我爱中国:4/4]、jintina [今天:2/2]。
+- 電池目錄（Probe110c／131／132／133／135 全電池，插樁版實測）：
+  糾正層共開火 56 次（110c 0 次、131 20 次、132 13 次、133 15 次、
+  135 8 次），其中 54 次塊完整、僅 2 次部分塊；`promotedShort=true`
+  在全電池 0 次（promoted 分支的改法是對稱防護，未在電池裡觸發，
+  改了一樣要跑全電池驗）。
+- 預期副作用（規則一致應用的結果，不是假陽性，先寫死在卡上）：
+  全電池裡除 A 組三條外，只有以下兩處輸入的頂部會變——都是「完整原始
+  拼裝本來就在 result[0]、舊規則被糾正塊壓住」的同款形狀：
+  - hebeishu（打 hebeishui 的中途前綴，不是完整輸入）：top-1 合肥→和倍数。
+    機制：resultBefore[0] 是和倍数/3A（完整原始拼裝），糾正塊
+    [合肥:2/3, 河肥:2/3] 部分；新規則下塊排到河北/2 前面，和倍数升 #1。
+    最終輸入 hebeishui 糾正層不跑（hint=NONE），#1 仍是喝杯水，不受影響。
+  - shengwanfan（E 組 #27）：top-1 成→生晚饭。機制：resultBefore[0] 是
+    生晚饭/3A（完整原始拼裝 [sheng][wan fan]），糾正塊 6 個單字全 1/3 部分；
+    新規則下生晚饭升 #1。意向 盛碗饭仍 MISS（E 組結論不變，只是勝者換人——
+    Probe136 E 組對本條只斷言意向仍 MISS，並記錄新勝者生晚饭，不許寫成
+    「與基線逐字一致」）。
+  兩處的共同點：升上來的都是「用戶實際打出的字的完整讀法」，不是生造詞；
+  規則若只修 A 組三條而不動這兩處，反而要寫特例——不寫。
+- 謂詞定義（寫死）：
+- 覆蓋音節數：詞 w 的覆蓋數＝`Candidate.syllables`，即該詞消耗的糾正後
+音節數（counts 迴圈裡的 count；糾正組裝短語以 `correctedSyl.size` 計）。
+- 分母：產生 w 的那條糾正的糾正後音節總數 `correctedSyl.size`
+（同一條糾正內各 count 共用同一分母）。
+- 逐詞完整／部分：w 完整 iff `syllables == correctedSyl.size`；否則部分。
+- 整塊完整／部分：塊完整 iff 塊內至少有一詞完整（any）；否則部分塊。
+混合塊判完整塊——塊是整塊插入（一次 `addAll`），取塊內最強一詞定性；
+塊內已按 syllables 降序排，完整詞在前。
+- 原始側：`assembledWords` 裡每個詞都是完整原始讀法——主迴圈拼裝只跑在
+count==syl.size 的整長 pass，`assembleWithFallback` 也只試整串 raw 的
+切分；所以「完整原始拼裝」＝`text in assembledWords`，無須另算覆蓋數。
+- 實現（只動 insertAt 的計算，不改 Candidate 結構、不改排序、不改糾正生成）：
+- 在 `addCorrected` 內、`seen.add` 成功時，若 `count == confirmFullCount`
+（＝當前糾正的 `correctedSyl.size`）把詞記進 `fullKeyWords` 集；
+糾正組裝短語分支同樣記（其 syllables == correctedSyl.size，恆完整）。
+詞在 `correctedResults` 裡唯一（`seen` 保證），集裡殘留的已刪詞無害——
+判定只對仍在塊裡的詞查集。
+- insertAt 處：`blockComplete = correctedResults.any { it.text in fullKeyWords}`。
+- 非 promoted 分支：舊 `charCount < tier || text in assembledWords` 改成
+`charCount < tier || (text in assembledWords && blockComplete)`。
+部分塊時：完整拼裝不再觸發插入，塊排到第一個「短於 tier 的非拼裝詞」前面——
+faweixin 的 resultBefore 是 [發微信/3A, 乏味/2, …]，新 insertAt=1，
+發微信 #1；kanweixin／zuodianxin 同理。
+- promotedShort 分支（同款門檻，兩分支一起改）：`firstAssembled` 只在
+blockComplete 時才限位（部分塊時視為 result.size，不限位）；
+`afterLastFull` 的「整長」在部分塊時把拼裝詞也算整長
+（條件 `charCount >= tier || text in assembledWords`），完整塊時維持舊條件
+（`charCount >= tier && text!in assembledWords`）。
+即：部分塊時 promoted 分支也不把塊插到完整拼裝前面。
+- xihuna 守住的機制：喜歡 2/2 → blockComplete=true → 兩分支都走舊規則原樣
+→ insertAt=0 → 喜歡仍 #1 在西湖那前面。謂詞必須用「完整／部分」分，
+不許用「原始／糾正」分——若用原始／糾正分，喜歡（糾正詞）會被排到
+西湖那（原始拼裝）後面，立刻翻面。
+- 假陽性防護：
+- 不動糾正生成、不動 hint 判定邏輯——hint 仍在才算合格（hint 沒了＝動到
+糾正層本身，不合格）。
+- fan→方 #9：completion rescue 在 insertAt 之前跑，不受影響。
+- qqq／zxw／shg 零候選：糾正層不跑／mixed gate 不動。
+- E 組 27 條不碰：本版不改拼裝，預期名次與 `probe135-base136.log` 一致。
+- 本版不改任何頻度、不改任何門檻常數（`CORRECTION_TIER_MIN_FREQ`、
+`CORRECTED_MIN_FREQ` 一字不動）。
+
+## v1.0.36-2. 验收标准（写死）＋必守清单＋新单测
+
+- A 組（修好 3 條）：faweixin→發微信 **#1**（hint 仍在：faweixin → taweixin）、
+kanweixin→看微信 **#1**（hint 仍在：kanweixin → anweixin）、
+zuodianxin→做點心 **#1**（hint 仍在：zuodianxin → zuidianxin）。
+- B 組必守釘（全部不許動）：xihuna→喜歡 #1（在西湖那前面）；
+zhongvuo→中國 #2（眾多 #1）；mingtianjiam→明天见 #1＋提示；
+buhaoyisj→不好意思 #1＋提示；woaizhonggup→我爱中国 #1＋提示；
+shijiee→世界 #1＋提示且實際不在列；jintina→今天 #1＋提示；
+hebeishui／liangbeishui／sanbeishui→#1；hewanshui／tingdiantai→#1
+（聽電台）。
+- C 組紅線：qqq／zxw／shg 零候選；fan→方 #9。
+- D 組效率：逐鍵永不空＋ms／鍵同量級。
+- E 組 27 條意向仍 MISS（與 `probe135-base136.log` 的意向名次一致，本備選
+  不碰 E 組）；唯一例外是勝者：shengwanfan 的勝者由 成→生晚饭
+  （見 v1.0.36-1 預期副作用，意向 盛碗饭仍 MISS）。
+- 舊探針：Probe110c／131／132／133 與 v1.0.35 基線逐字一致
+（除毫秒噪聲；若有非預期差異，逐行定罪，不許「中性變化」一筆帶過）；
+核心單測 129 項全過（＋新增插位單測 4 題，129→133）。
+- 新單測（`ChineseComposerTest.kt`，放在 `correctionTierBlockOrderZhongvuo` 旁）：
+- `correctionTierPartialBlockFaweixin`／`Kanweixin`／`Zuodianxin`：
+各自意向短語 #1，且 `correctionHint` 仍是對應的糾正名。
+- `correctionTierCompleteBlockXihuna`：喜歡 #1、西湖那在後面（index>0）、
+hint 仍是 `xihuna → xihuan`——釘住「完整塊走舊規則」。
+- 本版不做的：E 組 27 條（短語頻度表，裁決 B 做不了）；
+zhg→中國（等他拍板，shg 出手工撞明令）；語音；回彈／?123／朋友圈；
+書寫 UI 三項（等他放行，若中途放行了也不併進本版，滾進 v1.0.37）。
+- 後續設計議題（不做，留給下一版）：
+① 備選 B 切分平手回溯——zuodiantie 坐地铁（筆記 §9）；
+② 短語頻度表將來立項（筆記 §7 提綱：整短語表＋U2 獨立候選源＋定標實測）；
+③ v1.0.35 卡尾議題 ④ 單字塊消歧的另一條路（連同 hebeijiu 一家，等表）。
