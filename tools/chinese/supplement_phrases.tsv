@@ -1,6 +1,6 @@
 # TuxunKeyboard supplement phrases — product-decided dictionary entries.
 # Format: <pinyin key, syllables separated by single spaces>\t<word>\t<freq>
-# Source of truth for these 24 entries; merged into pinyin_simp.dict by
+# Source of truth for these 26 entries; merged into pinyin_simp.dict by
 # tools/chinese/build_dicts.py (supplement overrides on (key, word) conflict).
 # NOT from rime-ice: each line is a deliberate product decision from the
 # v1.0.38 design card (DESIGN.md, v1.0.38-2), E-group 27 phrase check.
@@ -38,3 +38,8 @@ shao wan fan	烧晚饭	20000
 chi jian bing	吃煎饼	20000
 he wan tang	喝碗汤	20000
 sheng wan fan	盛碗饭	20000
+# v1.0.41 (DESIGN.md v1.0.41 card): 你周 / 你中 are product-decided fragment
+# words, not rime-ice entries (seams for 你周末 / 你中有我 5430), freq 20000
+# like the E-group entries above.
+ni zhou	你周	20000
+ni zhong	你中	20000

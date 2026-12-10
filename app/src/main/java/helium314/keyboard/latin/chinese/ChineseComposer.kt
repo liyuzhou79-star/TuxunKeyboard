@@ -503,6 +503,12 @@ class ChineseComposer(val engine: ChineseEngine) {
         // (assemblePhrase's second value) — the assembly-strength gate
         // in the insertAt block below reads it, not the set above.
         val assembledMinFreq = HashMap<String, Long>()
+        // v1.0.41 (P1): dictionary frequency of each word the main loop
+        // and the correction tier put in the list (assembled phrases are
+        // not dictionary words, so they are deliberately left out — a
+        // promotion against an assembled #1 fails closed). The promotion
+        // below compares dictionary frequencies, not scores.
+        val dictFreq = HashMap<String, Long>()
         val result = ArrayList<Candidate>()
         val lastIncomplete = !syl.last().complete
         for (count in syl.size downTo 1) {
@@ -979,6 +985,9 @@ class ChineseComposer(val engine: ChineseEngine) {
             taken.forEach {
                 result.add(Candidate(it.entry.word, count))
                 seen.add(it.entry.word)
+                // v1.0.41 (P1): record the dictionary frequency (assembled
+                // phrases excluded — see dictFreq above).
+                if (it.entry.word !in assembledWords) dictFreq[it.entry.word] = it.entry.freq.toLong()
             }
         }
         // Correction (fallback): only when the typed input cannot be converted at
@@ -1009,7 +1018,27 @@ class ChineseComposer(val engine: ChineseEngine) {
         // only corrections are suppressed. Mixed case ("Ni'Hao") keeps the
         // tier: a casual capital is not caps lock.
         val allCaps = rawUpper.isNotEmpty() && rawUpper.all { it }
-        if (options.correction != CorrectionStrength.OFF && !allCaps && (!exactlyConvertible(syl, dict, ::exactCached, fullPrefix) || tailTypo)) {
+        // v1.0.41 (G1b): a K (Rime-style normalization) correction bypasses
+        // the exactlyConvertible gate — a K hit means the input is almost
+        // certainly a mistyped canonical spelling, not a still-typing
+        // prefix. Generic corrections still need the gate.
+        // Credibility floor (added in implementation, see NOTES §2): a K
+        // correction only opens the gate when its best reading is at least
+        // CORRECTED_MIN_FREQ — the same floor the codebase already demands
+        // of per-syllable corrections. Without it, the mid-typing prefix
+        // "woa" (of 我爱中国) opened the tier via K4 "wao" and flashed a
+        // wrong hint "woa → wao" for one keystroke, for a single rare word
+        // (哇哦 9999 — one below the floor). Opening the gate is a bigger
+        // deal than admitting one word once it is open, so it takes the
+        // stricter bar. All six F items clear it easily (lowest: 你周
+        // 20000); a user word for the corrected key counts as credible.
+        val keyCorrectionList = engine.keyCorrections(raw.toString())
+        val keyOpensGate = keyCorrectionList.any { corrected ->
+            val key = engine.segment(corrected).joinToString(" ") { it.key }
+            val userHit = userWords?.exact(key, 1)?.isNotEmpty() == true
+            userHit || (exactCached(key).firstOrNull()?.freq ?: 0) >= CORRECTED_MIN_FREQ
+        }
+        if (options.correction != CorrectionStrength.OFF && !allCaps && (!exactlyConvertible(syl, dict, ::exactCached, fullPrefix) || tailTypo || keyOpensGate)) {
             val correctedResults = ArrayList<Candidate>()
             // v1.0.36-0: words of the correction block that cover their
             // whole corrected key (count == that correction's
@@ -1035,6 +1064,7 @@ class ChineseComposer(val engine: ChineseEngine) {
             fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int) {
                 for (e in entries) if (seen.add(e.word)) {
                     correctedResults.add(Candidate(e.word, count))
+                    dictFreq[e.word] = e.freq.toLong() // v1.0.41 (P1)
                     if (count == confirmFullCount) fullKeyWords.add(e.word)
                     if (count < confirmFullCount && e.freq >= CONFIRM_MIN_FREQ) confirmCommon = true
                 }
@@ -1042,13 +1072,33 @@ class ChineseComposer(val engine: ChineseEngine) {
             // Rank corrections by how well the whole corrected input matches the dictionary:
             // a correction whose full pinyin is a real phrase (nihao -> 你好) wins over
             // one that only matches part of the input (niano -> 年).
-            val ranked = engine.corrections(raw.toString(), options.correction).map { corrected ->
+            // v1.0.41 (R1): K corrections first, in correctRaw order; generic
+            // corrections after, still by bestFreq descending. correctRaw
+            // already puts K first, but the bestFreq sort below used to undo
+            // that priority (a high-frequency deletion like zhu buried the
+            // K9 zhua for "zhau"). Only the order changes — admission,
+            // floors and VARIANT_LIMIT are untouched.
+            val keySet = keyCorrectionList.toSet()
+            val rankedAll = engine.corrections(raw.toString(), options.correction).map { corrected ->
                 val key = engine.segment(corrected).joinToString(" ") { it.key }
                 val userHit = userWords?.exact(key, 1)?.isNotEmpty() == true
                 val bestFreq = if (userHit) Int.MAX_VALUE
                     else exactCached(key).firstOrNull()?.freq ?: 0
                 corrected to bestFreq
-            }.sortedByDescending { it.second }
+            }
+            val (keyRanked, genericRanked) = rankedAll.partition { (corrected, _) -> corrected in keySet }
+            val ranked = keyRanked + genericRanked.sortedByDescending { it.second }
+            // v1.0.41 (G1b, second half): when the gate opened ONLY because
+            // a K correction exists — the input is exactly convertible and
+            // there is no tail typo — generic corrections still face the
+            // closed gate ("门对它们照旧", card v1.0.41-2): only the K
+            // corrections run. Otherwise a generic insertion rides the K
+            // opening and buries the true reading: for "din" the K8 "ding"
+            // adds nothing (all its words are already listed), while the
+            // insertion "dain" -> 打印/大印 and "diyin" -> 低温/地温 filled
+            // the whole top 12 and pushed 顶/丁/盯/订 out of it.
+            val keyOnly = keySet.isNotEmpty() &&
+                exactlyConvertible(syl, dict, ::exactCached, fullPrefix) && !tailTypo
             // v1.0.7-1.2: the best-ranked correction may add no new word while
             // its best word is already shown — e.g. "shijiee" -> "shijie":
             // 世界 is already in the list, so the old rule fell through to
@@ -1089,6 +1139,10 @@ class ChineseComposer(val engine: ChineseEngine) {
             var firstValidCorrection = true
             var addedCorrection = false
             for ((corrected, corrBestFreq) in ranked) {
+                // v1.0.41 (G1b): in key-only mode a generic correction never
+                // runs at all — it must not consume the first-valid slot,
+                // set a pending hint, or add words.
+                if (keyOnly && corrected !in keySet) continue
                 val correctedSyl = engine.segment(corrected)
                 if (correctedSyl.isEmpty()) continue
                 // v1.0.20: a corrected syllable counts as real when it is
@@ -1358,6 +1412,44 @@ class ChineseComposer(val engine: ChineseEngine) {
                 }
                 result.addAll(insertAt, correctedResults)
             }
+            // v1.0.41 (P1): overwhelming-correction promotion. Runs whenever
+            // the tier ran — NOT only when it added words: for "zeh" every
+            // top-8 word of exact("zhe") is already in the main list (via
+            // the count-1 fuzzy pass), so the tier adds nothing and the
+            // block above never runs, yet 这 must still be promotable from
+            // its main-list seat (#20) — the card's "词已在列表里就移动"
+            // case. If the first K correction's best word is at least
+            // PROMOTION_RATIO times as frequent (dictionary frequency)
+            // as the word currently at #1, move it to #1 with the hint
+            // naming that K correction; the other correction words stay
+            // at their insert position. The comparison is by dictionary
+            // frequency, not by score (/8, /16, /2 differ per path).
+            // Fail-closed: no promotion when the best word is not in
+            // the list at all (its words were gated or dropped), or
+            // when the #1 word has no recorded dictionary frequency
+            // (assembled phrase, raw fallback). Battery decides the
+            // threshold (card v1.0.41-2): 5 repairs tain (305x), zeh
+            // (160x) and dain (7.95x); 10 leaves dain at #25.
+            val firstKey = ranked.firstOrNull { (corrected, _) -> corrected in keySet }
+            if (firstKey != null) {
+                val (firstCorrected, firstBestFreq) = firstKey
+                val firstKeyStr = engine.segment(firstCorrected).joinToString(" ") { it.key }
+                val bestWord = userWords?.exact(firstKeyStr, 1)?.firstOrNull()?.word
+                    ?: exactCached(firstKeyStr).firstOrNull()?.word
+                val topWord = result.firstOrNull()?.text
+                val topFreq = topWord?.let { dictFreq[it] }
+                if (bestWord != null && topWord != null && topFreq != null &&
+                    firstBestFreq.toLong() >= PROMOTION_RATIO * topFreq) {
+                    val at = result.indexOfFirst { it.text == bestWord }
+                    if (at >= 0) {
+                        if (at > 0) {
+                            val moved = result.removeAt(at)
+                            result.add(0, moved)
+                        }
+                        hint = "${engine.rawText(raw.toString())} → ${engine.rawText(firstCorrected)}"
+                    }
+                }
+            }
         }
         // v1.0.20 never empty: while typing, the candidate strip must never
         // be blank — a mistype only lowers the rank, it never clears the
@@ -1409,6 +1501,16 @@ class ChineseComposer(val engine: ChineseEngine) {
         // is 460x 戏团 1090 and 很好 500592 is 176x 很饱 2845, so they win
         // outright. The gap between 18x and 176x is wide; 32 sits in it.
         private const val PER_SYLLABLE_CAP_RATIO = 32L
+
+        // v1.0.41 (P1): a K correction whose best word is at least this many
+        // times as frequent (dictionary frequency) as the current #1 word is
+        // promoted to #1 outright. 5 repairs tain (305x), zeh (160x) and
+        // dain (7.95x); 10 would leave dain at #25 (see card v1.0.41-2).
+        // 5 is far more aggressive than the existing "overwhelming" line
+        // PER_SYLLABLE_CAP_RATIO (32x) above — the battery decides, and a
+        // 10x fallback is the only permitted move (never lower the bar
+        // to rescue dain).
+        private const val PROMOTION_RATIO = 5L
 
         // v1.0.33-5: a partial-count word confirms a pending promotion
         // only if it is at least this common (the floor is between 我啊

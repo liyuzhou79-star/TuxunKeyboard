@@ -25,6 +25,16 @@ interface ChineseEngine {
     /** Corrected forms of [raw] (apostrophes kept), best first. Empty when correction is off or nothing plausible. */
     fun corrections(raw: String, strength: CorrectionStrength): List<String> = emptyList()
 
+    /**
+     * v1.0.41 (G1b): only the K (Rime-style normalization) corrections of
+     * [raw] — the K1–K11 part of [corrections], in the same order. Empty by
+     * default. The composer gate asks for this alone: a K hit means the
+     * input is almost certainly a mistyped canonical spelling, not a
+     * still-typing prefix, so it bypasses the exactlyConvertible gate
+     * that generic corrections still need.
+     */
+    fun keyCorrections(raw: String): List<String> = emptyList()
+
     /** Fuzzy variant keys for [syllables] (dictionary forms), fewest changes first. Empty by default. */
     fun fuzzyVariants(syllables: List<String>, options: PinyinOptions): List<String> = emptyList()
 
@@ -120,6 +130,8 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
     override fun segment(raw: String): List<Syllable> = segmentPinyin(raw)
 
     override fun corrections(raw: String, strength: CorrectionStrength): List<String> = correctRaw(raw, strength)
+
+    override fun keyCorrections(raw: String): List<String> = Companion.keyCorrections(raw)
 
     override fun fuzzyVariants(syllables: List<String>, options: PinyinOptions): List<String> =
         fuzzyKeyVariants(syllables, options)
@@ -622,6 +634,30 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
         }
 
         /**
+         * v1.0.41 (G1b): the K (Rime-style normalization) corrections of [raw],
+         * in [correctRaw] order — keyCorrectionChunk outputs per chunk,
+         * rejoined, admitted only when the whole rejoined input still
+         * segments fully, sharing correctRaw's cap of 16. [correctRaw]
+         * reuses this, so the two can never drift apart; the composer gate
+         * calls this alone to decide the K bypass.
+         */
+        fun keyCorrections(raw: String): List<String> {
+            val chunks = raw.split('\'').filter { it.isNotEmpty() }
+            if (chunks.isEmpty()) return emptyList()
+            val out = ArrayList<String>()
+            fun segmentsFully(r: String) = r.split('\'').filter { it.isNotEmpty() }.all { canSegmentFully(it) }
+            for (k in chunks.indices) {
+                val chunk = chunks[k]
+                for (v in keyCorrectionChunk(chunk)) {
+                    val rejoined = chunks.mapIndexed { i, c -> if (i == k) v else c }.joinToString("'")
+                    if (rejoined != raw && rejoined !in out && segmentsFully(rejoined)) out.add(rejoined)
+                    if (out.size >= 16) return out
+                }
+            }
+            return out
+        }
+
+        /**
          * Corrected forms of raw pinyin [raw] (apostrophes kept), best first.
          * Standard: one letter replaced by a same-row QWERTY neighbour or
          * a diagonal neighbour (v1.0.33), transposition of adjacent
@@ -643,14 +679,11 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             // below and share the same cap of 16 and the same correction
             // tier (CORRECTED_PENALTY). Each rule reads the original raw,
             // so nothing chains and nothing is fed back in.
-            for (k in chunks.indices) {
-                val chunk = chunks[k]
-                for (v in keyCorrectionChunk(chunk)) {
-                    val rejoined = chunks.mapIndexed { i, c -> if (i == k) v else c }.joinToString("'")
-                    if (rejoined != raw && rejoined !in out && segmentsFully(rejoined)) out.add(rejoined)
-                    if (out.size >= 16) return out
-                }
-            }
+            // v1.0.41: the K section is keyCorrections() above; correctRaw
+            // reuses it, behaviour unchanged (the early return keeps the
+            // shared cap: a full K list leaves no room for generic ones).
+            out.addAll(keyCorrections(raw))
+            if (out.size >= 16) return out
             for (k in chunks.indices) {
                 val chunk = chunks[k]
                 if (chunk.length < 3) continue
