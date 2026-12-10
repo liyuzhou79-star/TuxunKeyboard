@@ -10,26 +10,41 @@
 # file has no such problem; the workflow only calls `bash
 # tools/voice/run_e2e.sh`.
 #
+# Why direct adb, not the Gradle connected task (round 6 lesson): the
+# connected task `connectedRunTestsAndroidTest` never even started — the
+# build finished packaging (packageRunTestsAndroidTest 15:48:34) and then
+# sat silent for 54 minutes until the 60-min job timeout, with zero
+# VOICE145 lines in logcat (watchdog polled every minute). The connected
+# task hides install/run behind Gradle with no progress output, so a hang
+# there is undiagnosable. This script does the same work by hand:
+# `adb install` both APKs (built by a pre-step, no emulator needed for
+# that) + `adb shell am instrument` per test group, each guarded by
+# `timeout`, with timestamps before/after every step. If install hangs,
+# `timeout` kills it and the log says so; if the tests run, their
+# VOICE145 lines land in logcat exactly as before.
+#
 # Order: T1 control + T3a app path (must pass), then T2 discrimination
 # alone (its verdict comes from logcat, not its exit code — if H1 holds,
-# the process _Exit(-1)s and the gradle task fails, which is EXPECTED),
-# then one T3b full-flow attempt. Exit 1 iff T1+T3a failed; T2/T3b never
-# fail the job by themselves (their verdicts are printed + logged).
+# the process _Exit(-1)s and the instrumentation reports a crash, which
+# is EXPECTED), then one T3b full-flow attempt. Exit 1 iff T1+T3a failed;
+# T2/T3b never fail the job by themselves (their verdicts are printed +
+# logged).
 #
-# Filtering: `connected*AndroidTest` tasks do NOT accept Gradle's `--tests`
-# option (round 3 died at config: "Unknown command-line option '--tests'").
-# The AGP way is the instrumentation-runner argument property
-# `-Pandroid.testInstrumentationRunnerArguments.class=Class#method`
-# (comma-separated for several methods); the runner itself does the
-# filtering, so the task name stays plain.
+# APKs (runTests variant, no applicationIdSuffix — app id is
+# com.tuxun.keyboard, test id com.tuxun.keyboard.test, default runner
+# androidx.test.runner.AndroidJUnitRunner):
+APP_APK=app/build/outputs/apk/runTests/app-runTests.apk
+TEST_APK=app/build/outputs/apk/androidTest/runTests/app-runTests-androidTest.apk
+TEST_PKG=com.tuxun.keyboard.test
+RUNNER=androidx.test.runner.AndroidJUnitRunner
+
 set -u
 
-# Background watchdog (round 5 lesson): the 30-min job timeout hit while
-# the connected task was installing/running with no Gradle output at all
-# (last line: packageRunTestsAndroidTest 15:16:48, cancelled 15:40:18),
-# so the log could not tell install-hang from slow-test. The watchdog
-# polls logcat every 60s into voice145-watchdog.log, so even a timeout
-# leaves a trail of which VOICE145 stage was last reached.
+# Background watchdog (round 5 lesson): the job timeout once hit while
+# the connected task was installing/running with no output at all, so the
+# log could not tell install-hang from slow-test. The watchdog polls
+# logcat every 60s into voice145-watchdog.log, so even a timeout leaves
+# a trail of which VOICE145 stage was last reached.
 WATCHDOG_LOG=voice145-watchdog.log
 : > "$WATCHDOG_LOG"
 (
@@ -42,21 +57,56 @@ WATCHDOG_LOG=voice145-watchdog.log
 WATCHDOG_PID=$!
 trap 'kill $WATCHDOG_PID 2>/dev/null || true' EXIT
 
+# The pre-build step must have produced both APKs; fail fast and loud
+# if it did not, instead of hanging on a missing file.
+for f in "$APP_APK" "$TEST_APK"; do
+  if [ ! -f "$f" ]; then
+    echo "MISSING APK: $f (pre-build step did not produce it)"
+    exit 1
+  fi
+  echo "apk present: $f $(stat -c%s "$f") bytes"
+done
+
+echo "install app apk start $(date -u +%H:%M:%S)"
+if timeout 300 adb install -r -t "$APP_APK"; then
+  echo "install app apk OK $(date -u +%H:%M:%S)"
+else
+  echo "INSTALL APP APK FAILED (timeout or adb error) $(date -u +%H:%M:%S)"
+  exit 1
+fi
+echo "install test apk start $(date -u +%H:%M:%S)"
+if timeout 300 adb install -r -t "$TEST_APK"; then
+  echo "install test apk OK $(date -u +%H:%M:%S)"
+else
+  echo "INSTALL TEST APK FAILED (timeout or adb error) $(date -u +%H:%M:%S)"
+  exit 1
+fi
+
+# Run one test group via am instrument. The `-e class` filter takes
+# comma-separated Class#method entries (AndroidJUnitRunner). `timeout`
+# bounds each group so a hung group cannot eat the whole job.
+run_group() {
+  local label="$1"; shift
+  local class_arg="$1"; shift
+  echo "$label am instrument start $(date -u +%H:%M:%S)"
+  timeout 600 adb shell am instrument -w -e class "$class_arg" "$TEST_PKG/$RUNNER" || echo "$label instrument exit=$? (non-zero is expected for T2 if H1 holds)"
+  echo "$label am instrument done $(date -u +%H:%M:%S)"
+}
+
 T1T3A_STATUS=pass
 
-echo "T1+T3a gradle start $(date -u +%H:%M:%S)"
-if ./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 -Pandroid.testInstrumentationRunnerArguments.class="helium314.keyboard.latin.voice.VoiceRealEngineTest#controlNullAssetManagerDecodes,helium314.keyboard.latin.voice.VoiceRealEngineTest#appEngineDecodes"; then
+run_group "T1+T3a" "helium314.keyboard.latin.voice.VoiceRealEngineTest#controlNullAssetManagerDecodes,helium314.keyboard.latin.voice.VoiceRealEngineTest#appEngineDecodes"
+adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t1-t3a.log || true
+cat voice145-t1-t3a.log
+if grep -q "VOICE145 appEngineDecodes.*last=done" voice145-t1-t3a.log && grep -q "VOICE145 controlNullAssetManagerDecodes.*last=done" voice145-t1-t3a.log; then
   echo "T1+T3a PASSED"
 else
   echo "T1+T3a FAILED"
   T1T3A_STATUS=fail
 fi
-adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t1-t3a.log || true
-cat voice145-t1-t3a.log
 
 # T2 discrimination, alone, last.
-echo "T2 gradle start $(date -u +%H:%M:%S)"
-./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 -Pandroid.testInstrumentationRunnerArguments.class="helium314.keyboard.latin.voice.VoiceRealEngineTest#appShapeDiesOrDecodes" || true
+run_group "T2" "helium314.keyboard.latin.voice.VoiceRealEngineTest#appShapeDiesOrDecodes"
 adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t2.log || true
 cat voice145-t2.log
 if grep -q "Read binary file: Load" voice145-t2.log && grep -q "You are using an absolute path" voice145-t2.log; then
@@ -71,10 +121,14 @@ fi
 # Two flakes and it gets cut, see design card §6.3).
 adb shell ime enable com.tuxun.keyboard/helium314.keyboard.latin.LatinIME || echo "ime enable failed"
 adb shell ime set com.tuxun.keyboard/helium314.keyboard.latin.LatinIME || echo "ime set failed"
-echo "T3b gradle start $(date -u +%H:%M:%S)"
-./gradlew connectedRunTestsAndroidTest -PvoiceTestX86 -Pandroid.testInstrumentationRunnerArguments.class="helium314.keyboard.latin.voice.VoiceFullFlowTest#wavCommitsIntoEditText" || echo "T3b FAILED (attempt 1 of 2 allowed)"
+run_group "T3b" "helium314.keyboard.latin.voice.VoiceFullFlowTest#wavCommitsIntoEditText"
 adb logcat -d | grep -E "VOICE145|sherpa-onnx" > voice145-t3b.log || true
 cat voice145-t3b.log
+if grep -q "VOICE145 fullFlow.*last=done" voice145-t3b.log; then
+  echo "T3b PASSED"
+else
+  echo "T3b FAILED (attempt 1 of 2 allowed)"
+fi
 
 if [ "$T1T3A_STATUS" = "fail" ]; then
   echo "T1+T3a failed — failing the job (T2 diagnosis above still stands)"

@@ -88,6 +88,14 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Track B pre-build (round 6 lesson): the Gradle connected task hung
+      # after packaging with no output for 54 min, so run_e2e.sh no longer
+      # uses it — it installs the APKs with `adb install` and runs each
+      # group with `adb shell am instrument`. Build both APKs here, before
+      # the emulator starts, so the emulator step only installs + runs.
+      - name: Build runTests + test APKs
+        run: ./gradlew assembleRunTests assembleRunTestsAndroidTest -PvoiceTestX86
+
       - name: Connected tests on emulator (track B)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -109,6 +117,11 @@ jobs:
           # (removed in Gradle 9) and fails task creation (round 1). That
           # is a pre-existing repo issue, unrelated to voice; the connected
           # task below fails loudly on its own if the name is wrong.
+          # Round 6: the connected task itself is bypassed — it hung after
+          # packaging with no output for 54 min. The APKs are built by the
+          # pre-step above; run_e2e.sh installs them with `adb install`
+          # and runs each group with `adb shell am instrument`, each
+          # guarded by `timeout`, so a hang is visible, not silent.
           script: bash tools/voice/run_e2e.sh
 
       - name: Upload voice e2e logs
