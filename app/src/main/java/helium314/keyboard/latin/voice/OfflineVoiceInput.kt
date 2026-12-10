@@ -2,6 +2,7 @@
 package helium314.keyboard.latin.voice
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.media.AudioRecord
 import android.media.MediaRecorder
@@ -9,11 +10,13 @@ import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import androidx.annotation.VisibleForTesting
+import helium314.keyboard.latin.BuildConfig
 import helium314.keyboard.latin.LatinIME
 import helium314.keyboard.latin.R
 import helium314.keyboard.latin.permissions.PermissionsUtil
 import helium314.keyboard.latin.utils.Haptics
 import helium314.keyboard.latin.utils.Log
+import java.io.File
 import java.lang.ref.WeakReference
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -89,6 +92,36 @@ object OfflineVoiceInput {
     @Volatile
     private var pendingText: String? = null
 
+    // 鯨魚鍵盤 v1.0.47: 語音階段落盤——每一步先寫進
+    // no_backup/voice-diagnostic.log 再往下走，每步 fsync；native 崩死
+    // 進程，檔案還在，最後一行就是死在哪一步的證據。只記階段、模型、
+    // 字數、耗時、錯誤類名，絕不記辨識出的文字。寫入器本身永不拋，
+    // 診斷絕不能拖垮語音。
+    @Volatile
+    private var diagnosticLog: VoiceDiagnosticLog? = null
+    @Volatile
+    private var diagContext: Context? = null
+    // 錄音開始的時間（startRecording），供 recording-stopped 的 ms 用；
+    // 假音訊路不走錄音迴圈，也能報出真耗時。
+    @Volatile
+    private var recordingStartMs = 0L
+
+    @VisibleForTesting
+    internal var diagnosticLogOverride: VoiceDiagnosticLog? = null
+
+    private fun diag(context: Context): VoiceDiagnosticLog {
+        diagnosticLogOverride?.let { return it }
+        var log = diagnosticLog
+        if (log == null) {
+            log = VoiceDiagnosticLog(
+                File(context.noBackupFilesDir, VoiceDiagnosticLog.FILE_NAME),
+                "[${BuildConfig.VERSION_NAME}/${BuildConfig.VERSION_CODE}]",
+            )
+            diagnosticLog = log
+        }
+        return log
+    }
+
     // 鯨魚鍵盤 v1.0.25-6: 測試縫（只供單測用，平時全是 null，生產行為一行不改）。
     // 沒有真麥克風／真 ONNX 引擎的 CI 環境測不了錄音硬體，但能測整條接線：
     // 麥克風鍵 → 狀態機 → 錄音 → 辨識回調 → 提交進輸入框。假音訊代替
@@ -114,6 +147,10 @@ object OfflineVoiceInput {
         imeDestroyed = false
         pendingText = null
         imeRef = null
+        diagnosticLog = null
+        diagnosticLogOverride = null
+        diagContext = null
+        recordingStartMs = 0L
         audioSamplesOverride = null
         recognizeOverride = null
         onVoiceRecordingStarted = null
@@ -131,6 +168,11 @@ object OfflineVoiceInput {
             }
             State.IDLE -> {
                 imeRef = WeakReference(latinIME)
+                // v1.0.47: session-start —— 按鍵就是一次語音的開始，先寫再走。
+                diag(latinIME.applicationContext).write(
+                    "session-start",
+                    "model=${VoiceModels.getUsable(latinIME.applicationContext)?.id ?: "none"} state=IDLE",
+                )
                 start()
             }
         }
@@ -227,6 +269,8 @@ object OfflineVoiceInput {
         if (VoiceModels.getUsable(ime) == null) {
             state = State.PREPARING
             toast(ime, R.string.voice_preparing)
+            // v1.0.47: prepare-start —— 拷貝 82MB 模型之前先寫。
+            diag(ime.applicationContext).write("prepare-start", "model=none")
             thread(name = "voice-model-prepare") {
                 // M3E (v1.0.2, S14): preparation runs through VoiceModelDownload
                 // so the settings page can show its progress; the no-model
@@ -236,12 +280,17 @@ object OfflineVoiceInput {
                 // without posting back, sticking the voice key in PREPARING
                 // until the IME restarted. Log the state (which model was
                 // usable) so a repeat report is diagnosable.
+                val prepareStartMs = System.currentTimeMillis()
                 val ready = try {
                     VoiceModelDownload.prepare(ime.applicationContext)
                 } catch (t: Throwable) {
+                    // v1.0.47: prepare-failed —— 寫在 Log.e 同處。
+                    diag(ime.applicationContext).write("prepare-failed", "model=none error=${t.javaClass.simpleName}")
                     Log.e(TAG, "voice model prepare failed", t)
                     false
                 }
+                // v1.0.47: prepare-done —— 回來就寫，ready=false 也寫。
+                diag(ime.applicationContext).write("prepare-done", "ready=$ready ms=${System.currentTimeMillis() - prepareStartMs}")
                 mainHandler.post {
                     state = State.IDLE
                     // v1.0.3 opt: the IME was destroyed while preparing — do
@@ -290,6 +339,7 @@ object OfflineVoiceInput {
         }
         state = State.RECORDING
         stopRequested.set(false)
+        recordingStartMs = System.currentTimeMillis()
         toast(ime, R.string.voice_listening)
         // 鯨魚鍵盤 v1.0.20-3: 錄音列長在輸入法窗口裡（SuggestionStripView），鍵盤保持彈著。
         ime.showVoiceRecording()
@@ -298,15 +348,24 @@ object OfflineVoiceInput {
         // 能指出死在哪一段（錄音／建引擎／辨識／提交），不再是黑盒。只記階段和
         // 字數，不記辨識出的文字內容。
         Log.i(TAG, "voice recording started (model=${descriptor.id})")
+        // v1.0.47: recording-started —— 與現有 Log.i 同處，並排多寫一行。
+        diag(ime.applicationContext).write("recording-started", "model=${descriptor.id}")
         thread(name = "voice-recording") {
             runRecording(ime.applicationContext, descriptor)
         }
     }
 
     private fun runRecording(appContext: android.content.Context, descriptor: VoiceModels.Descriptor) {
+        diagContext = appContext
         // 鯨魚鍵盤 v1.0.25-6: 測試縫——有假音訊時跳過麥克風，直接解碼它。
         val overrideSamples = audioSamplesOverride
         if (overrideSamples != null && descriptor.kind == VoiceModels.Kind.OFFLINE) {
+            // v1.0.47: 假音訊不走錄音迴圈，recording-stopped 在這裡補寫，
+            // 否則接線測試裡這一步永遠缺席；ms 從 startRecording 起算。
+            diag(appContext).write(
+                "recording-stopped",
+                "model=${descriptor.id} samples=${overrideSamples.size} ms=${System.currentTimeMillis() - recordingStartMs}",
+            )
             decodeOfflineSamples(appContext, descriptor, overrideSamples)
             return
         }
@@ -332,6 +391,8 @@ object OfflineVoiceInput {
             // escape here, killing the recording thread with the state stuck
             // in RECORDING. Log it (state: which model was requested).
             Log.e(TAG, "AudioRecord create failed (model=${descriptor.id})", t)
+            // v1.0.47: audiorecord-failed —— 寫在 Log.e 同處。
+            diag(appContext).write("audiorecord-failed", "model=${descriptor.id} error=${t.javaClass.simpleName}")
             null
         }
         if (audioRecord == null || audioRecord.state != AudioRecord.STATE_INITIALIZED) {
@@ -394,6 +455,8 @@ object OfflineVoiceInput {
             // (how much was heard) and fall through to finishing, so
             // whatever was heard so far is all we decode.
             Log.e(TAG, "offline recording failed (model=${descriptor.id}, samples=$totalSamples)", t)
+            // v1.0.47: offline-recording-failed —— 寫在 Log.e 同處。
+            diag(appContext).write("offline-recording-failed", "model=${descriptor.id} samples=$totalSamples error=${t.javaClass.simpleName}")
             // fall through to finishing; a failure here just means whatever
             // was heard so far is all we decode
         } finally {
@@ -404,6 +467,8 @@ object OfflineVoiceInput {
             audioRecord.release()
         }
         Log.i(TAG, "voice recording stopped (model=${descriptor.id}, samples=$totalSamples)")
+        // v1.0.47: recording-stopped —— 與現有 Log.i 同處。
+        diag(appContext).write("recording-stopped", "model=${descriptor.id} samples=$totalSamples ms=${System.currentTimeMillis() - startTime}")
         if (totalSamples == 0) {
             finishWithNoResult()
             return
@@ -435,11 +500,26 @@ object OfflineVoiceInput {
                 it.showVoiceRecognizing()
             }
         }
+        // 鯨魚鍵盤 v1.0.47: creating-engine —— 建引擎之前先寫，死在建引擎裡
+        // 檔案最後一行就是它。假辨識路也寫（接線測試要看到同一串步驟）。
+        val createStartMs = System.currentTimeMillis()
+        diag(appContext).write("creating-engine", "model=${descriptor.id} dir=${descriptor.dirName}")
         // 鯨魚鍵盤 v1.0.25-6: 測試縫——有假辨識時跳過建引擎，直接拿它的結果。
         val text: String
         val override = recognizeOverride
         if (override != null) {
-            text = override.invoke(allSamples)
+            // 假辨識就是測試替身的引擎：沒有 native 載入，建引擎耗時 0，
+            // 但步驟名與真路一致，接線測試才能核對同一串順序。
+            diag(appContext).write("engine-created", "model=${descriptor.id} ms=0")
+            diag(appContext).write("recognizing", "model=${descriptor.id} samples=${allSamples.size}")
+            text = try {
+                override.invoke(allSamples)
+            } catch (t: Throwable) {
+                // 假辨識拋錯：寫下失敗行就停在這裡，不進 finishWithText，
+                // 讓檔尾就是這一行（設計卡 §7.2）。只走測試縫，真機走不到。
+                diag(appContext).write("offline-recognize-failed", "model=${descriptor.id} error=${t.javaClass.simpleName}")
+                return
+            }
         } else {
             // 鯨魚鍵盤 v1.0.27-5: 階段日誌（見 startRecording）：建引擎是 native 載入
             // 82MB 模型那一步，死在這裡 logcat 最後一行就是它。
@@ -455,6 +535,7 @@ object OfflineVoiceInput {
                 // v1.0.9 crash fix: engine creation can fail with an Error
                 // (see ParaformerVoiceEngine.create) — log the state (which
                 // model, whether a previous engine was cached).
+                diag(appContext).write("offline-engine-create-failed", "model=${descriptor.id} error=${t.javaClass.simpleName} hadCached=${offlineEngine != null}")
                 Log.e(TAG, "offline engine create failed (model=${descriptor.id}, hadCached=${offlineEngine != null})", t)
                 null
             }
@@ -462,18 +543,25 @@ object OfflineVoiceInput {
                 finishWithError(R.string.voice_recognition_failed)
                 return
             }
+            // v1.0.47: engine-created —— create 回來非 null 後、recognize 之前。
+            diag(appContext).write("engine-created", "model=${descriptor.id} ms=${System.currentTimeMillis() - createStartMs}")
             engineInUse = true
+            // v1.0.47: recognizing —— recognize 之前先寫，死在解碼裡檔尾就是它。
+            diag(appContext).write("recognizing", "model=${descriptor.id} samples=${allSamples.size}")
             text = try {
                 engine.recognize(allSamples)
             } catch (t: Throwable) {
                 // v1.0.9 crash fix: recognize() already catches Throwable
                 // itself; this is belt-and-braces so an Error can never stick
                 // the voice key in RECOGNIZING.
+                diag(appContext).write("offline-recognize-failed", "model=${descriptor.id} error=${t.javaClass.simpleName}")
                 Log.e(TAG, "offline recognize call failed (model=${descriptor.id}, samples=${allSamples.size})", t)
                 ""
             }
             engineInUse = false
         }
+        // v1.0.47: recognized —— 與現有 Log.i 同處。
+        diag(appContext).write("recognized", "model=${descriptor.id} chars=${text.length}")
         Log.i(TAG, "voice recognized (model=${descriptor.id}, chars=${text.length})")
         finishWithText(text)
     }
@@ -485,6 +573,9 @@ object OfflineVoiceInput {
         audioRecord: AudioRecord,
     ) {
         val ime = imeRef?.get()
+        // v1.0.47: creating-engine —— 建引擎之前先寫（串流路同款）。
+        val onlineCreateStartMs = System.currentTimeMillis()
+        diag(appContext).write("creating-engine", "model=${descriptor.id} dir=${descriptor.dirName}")
         val engine = try {
             if (onlineEngine == null || onlineModelId != descriptor.id) {
                 onlineEngine?.release()
@@ -493,6 +584,7 @@ object OfflineVoiceInput {
             }
             onlineEngine
         } catch (t: Throwable) {
+            diag(appContext).write("online-engine-create-failed", "model=${descriptor.id} error=${t.javaClass.simpleName} hadCached=${onlineEngine != null}")
             Log.e(TAG, "online engine create failed (model=${descriptor.id}, hadCached=${onlineEngine != null})", t)
             null
         }
@@ -501,14 +593,19 @@ object OfflineVoiceInput {
             finishWithError(R.string.voice_recognition_failed)
             return
         }
+        // v1.0.47: engine-created —— create 回來之後、createStream 之前。
+        diag(appContext).write("engine-created", "model=${descriptor.id} ms=${System.currentTimeMillis() - onlineCreateStartMs}")
         val stream = try {
             engine.createStream()
         } catch (t: Throwable) {
+            diag(appContext).write("online-stream-create-failed", "model=${descriptor.id} error=${t.javaClass.simpleName}")
             Log.e(TAG, "online stream create failed (model=${descriptor.id})", t)
             audioRecord.release()
             finishWithError(R.string.voice_recognition_failed)
             return
         }
+        // v1.0.47: stream-created —— createStream 回來後；decode 迴圈太吵不逐次寫。
+        diag(appContext).write("stream-created", "model=${descriptor.id}")
         engineInUse = true
         val shorts = ShortArray(SAMPLE_RATE / 10) // 100 ms per read
         var lastPartial = ""
@@ -531,6 +628,7 @@ object OfflineVoiceInput {
                 val partial = try {
                     engine.decode(stream, samples)
                 } catch (t: Throwable) {
+                    diag(appContext).write("online-decode-failed", "model=${descriptor.id} error=${t.javaClass.simpleName}")
                     Log.e(TAG, "online decode failed (model=${descriptor.id})", t)
                     break
                 }
@@ -550,6 +648,7 @@ object OfflineVoiceInput {
             // Error used to escape with the state stuck in RECORDING.
             // Log the state and fall through to finishing the stream.
             Log.e(TAG, "online recording failed (model=${descriptor.id})", t)
+            diag(appContext).write("online-recording-failed", "model=${descriptor.id} error=${t.javaClass.simpleName}")
             // fall through to finishing the stream; a failure here just means
             // whatever was heard so far is all we commit
         } finally {
@@ -566,6 +665,8 @@ object OfflineVoiceInput {
         runCatching { stream.release() }
         engineInUse = false
         if (finalText.isEmpty()) finalText = lastPartial
+        // v1.0.47: finished —— engine.finish 回來後（已含 lastPartial 兜底）。
+        diag(appContext).write("finished", "model=${descriptor.id} chars=${finalText.length}")
         finishWithText(finalText)
     }
 
@@ -590,12 +691,16 @@ object OfflineVoiceInput {
                 if (ic != null) {
                     ic.commitText(text, 1)
                     Log.i(TAG, "voice text committed (chars=${text.length})")
+                    // v1.0.47: committed —— 與現有 Log.i 同處。
+                    diagContext?.let { diag(it).write("committed", "chars=${text.length}") }
                     Haptics.success()
                 } else {
                     // 鯨魚鍵盤 v1.0.20-3: IME 退下去了，文字不丟——存起來，LatinIME 下次
                     // onStartInput 時自動提交；同時 Toast 明示，不靜默吞。
                     pendingText = text
                     Log.i(TAG, "voice text pending (chars=${text.length}, no input connection)")
+                    // v1.0.47: pending —— 與現有 Log.i 同處。
+                    diagContext?.let { diag(it).write("pending", "chars=${text.length}") }
                     ime?.let {
                         Toast.makeText(
                             it.applicationContext,
@@ -608,6 +713,8 @@ object OfflineVoiceInput {
             } else {
                 ic?.finishComposingText()
                 Log.i(TAG, "voice no text recognized")
+                // v1.0.47: no-text —— 與現有 Log.i 同處。
+                diagContext?.let { diag(it).write("no-text") }
                 ime?.let { toast(it, R.string.voice_not_heard) }
                 Haptics.error()
             }

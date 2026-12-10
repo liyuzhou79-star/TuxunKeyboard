@@ -11,6 +11,7 @@ import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineParaformerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
+import helium314.keyboard.latin.BuildConfig
 import java.io.File
 import org.junit.BeforeClass
 import org.junit.Test
@@ -19,11 +20,16 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 /**
- * Voice end-to-end test (v1.0.46) — REAL sherpa-onnx engine + REAL wav on an
+ * Voice end-to-end test (v1.0.47) — REAL sherpa-onnx engine + REAL wav on an
  * x86_64 emulator. No fakes: no `recognizeOverride`, no silence, no synthetic
  * noise. The wav files (tarball `test_wavs/0.wav` + `1.wav`, real recorded
  * speech) ride in the TEST apk's assets only — never in the repo, never in
  * the shipping APK (see app/build.gradle.kts `copyVoiceTestWav`).
+ *
+ * v1.0.47: T2 also writes the diagnostic markers (`creating-engine` /
+ * `engine-created`) to no_backup/voice-diagnostic.log around engine
+ * creation, so run_e2e.sh can assert the file's last line even if the
+ * process dies inside the recognizer.
  *
  * Runs on the `runTests` variant with `-PvoiceTestX86` (test-only x86_64
  * ABI; shipping builds stay arm64-v8a). Requires the emulator workflow
@@ -168,7 +174,17 @@ class VoiceRealEngineTest {
         val dir = modelDir()
         val t0 = SystemClock.elapsedRealtime()
         Log.i(TAG, "VOICE145 appShapeDecodes creating engine with assetManager=null (app call shape)")
+        // v1.0.47: diagnostic evidence — the same two markers the app writes
+        // around engine creation, so a death inside the recognizer still
+        // leaves a trace in no_backup/voice-diagnostic.log (run_e2e.sh
+        // asserts its last line is creating-engine or engine-created).
+        val diagLog = VoiceDiagnosticLog(
+            File(appContext.noBackupFilesDir, VoiceDiagnosticLog.FILE_NAME),
+            "[${BuildConfig.VERSION_NAME}/${BuildConfig.VERSION_CODE}]",
+        )
+        diagLog.write("creating-engine", "model=${VoiceModels.BUILTIN_ID} dir=${VoiceModels.BUILTIN_DIR_NAME}")
         val recognizer = OfflineRecognizer(assetManager = null, config = buildConfig(dir))
+        diagLog.write("engine-created", "model=${VoiceModels.BUILTIN_ID} ms=${SystemClock.elapsedRealtime() - t0}")
         log("appShapeDecodes", "engine-create", SystemClock.elapsedRealtime() - t0)
         try {
             val samples = VoiceTestUtil.readWav("0.wav")
@@ -188,6 +204,14 @@ class VoiceRealEngineTest {
                 stream.release()
             }
             log("appShapeDecodes", "done", SystemClock.elapsedRealtime() - t0, "done")
+            // v1.0.47: leave the diagnostic tail in logcat too — if the file
+            // cannot be pulled, the script can still read this line.
+            val diagTail = VoiceDiagnosticLog.lastLines(
+                File(appContext.noBackupFilesDir, VoiceDiagnosticLog.FILE_NAME),
+                File(appContext.noBackupFilesDir, VoiceDiagnosticLog.ROTATED_FILE_NAME),
+                1,
+            )
+            Log.i(TAG, "VOICE147 appShapeDecodes diagnostic-last=$diagTail")
         } finally {
             recognizer.release()
         }

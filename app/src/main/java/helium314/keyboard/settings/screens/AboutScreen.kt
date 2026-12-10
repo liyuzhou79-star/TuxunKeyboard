@@ -21,11 +21,14 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -34,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
@@ -58,6 +63,7 @@ import helium314.keyboard.latin.utils.Log
 import helium314.keyboard.latin.utils.SpannableStringUtils
 import helium314.keyboard.latin.utils.getActivity
 import helium314.keyboard.latin.utils.prefs
+import helium314.keyboard.latin.voice.VoiceDiagnosticLog
 import helium314.keyboard.settings.IconOrImage
 import helium314.keyboard.settings.SettingsContainer
 import helium314.keyboard.settings.SettingsWithoutKey
@@ -70,6 +76,8 @@ import helium314.keyboard.latin.utils.Theme
 import helium314.keyboard.latin.utils.previewDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import androidx.core.content.edit
@@ -83,6 +91,25 @@ import java.util.Locale
 fun AboutScreen(
     onClickBack: () -> Unit,
 ) {
+    val ctx = LocalContext.current
+    val diagScope = rememberCoroutineScope()
+    // 鯨魚鍵盤 v1.0.47: 語音診斷對話框（關於 → 偵錯 → 語音診斷）：看最後 40 行、
+    // 能匯出成 txt。對話框開在 AboutScreen 裡面，不新增頁、不新增路由。
+    var showVoiceDiagnostic by rememberSaveable { mutableStateOf(false) }
+    var voiceDiagnosticText by remember { mutableStateOf("") }
+    val diagExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val uri = result.data?.data ?: return@rememberLauncherForActivityResult
+        diagScope.launch(Dispatchers.IO) {
+            ctx.getActivity()?.contentResolver?.openOutputStream(uri)?.use { os ->
+                os.writer().use { writer ->
+                    val current = File(ctx.noBackupFilesDir, VoiceDiagnosticLog.FILE_NAME)
+                    val rotated = File(ctx.noBackupFilesDir, VoiceDiagnosticLog.ROTATED_FILE_NAME)
+                    writer.write(VoiceDiagnosticLog.exportText(current, rotated))
+                }
+            }
+        }
+    }
     val items = listOf(
         SettingsWithoutKey.APP,
         SettingsWithoutKey.VERSION,
@@ -178,10 +205,75 @@ fun AboutScreen(
                         title = stringResource(R.string.settings_group_about_debug),
                         rows = listOf(
                             { SettingsActivity.settingsContainer[SettingsWithoutKey.SAVE_LOG]?.Preference() },
+                            {
+                                // 鯨魚鍵盤 v1.0.47: 語音診斷——點開看最後 40 行、能匯出成 txt。
+                                // 與 SAVE_LOG 同款 Preference 行，麥克風圖示，一眼看出是語音的。
+                                Preference(
+                                    name = stringResource(R.string.voice_diagnostic_title),
+                                    description = stringResource(R.string.voice_diagnostic_summary),
+                                    onClick = {
+                                        diagScope.launch(Dispatchers.IO) {
+                                            val current = File(ctx.noBackupFilesDir, VoiceDiagnosticLog.FILE_NAME)
+                                            val rotated = File(ctx.noBackupFilesDir, VoiceDiagnosticLog.ROTATED_FILE_NAME)
+                                            val text = VoiceDiagnosticLog.lastLines(current, rotated, 40)
+                                            withContext(Dispatchers.Main) {
+                                                voiceDiagnosticText = text.ifEmpty { ctx.getString(R.string.voice_diagnostic_empty) }
+                                                showVoiceDiagnostic = true
+                                            }
+                                        }
+                                    },
+                                    icon = R.drawable.sym_keyboard_voice_rounded,
+                                )
+                            },
                         ),
                     )
                 }
             }
+        }
+        // 鯨魚鍵盤 v1.0.47: 語音診斷對話框（M3E AlertDialog）：最後 40 行，唯讀、
+        // 等寬字、可捲動到底、長行換行；檔是空的就顯示「還沒跑過語音」的文案。
+        // 全限定名：本檔已 import android.app.AlertDialog（HIDDEN_FEATURES 用），
+        // 不能再 import 同名的 material3 版。
+        if (showVoiceDiagnostic) {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { showVoiceDiagnostic = false },
+                title = { Text(stringResource(R.string.voice_diagnostic_title)) },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        Text(
+                            text = voiceDiagnosticText,
+                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        showVoiceDiagnostic = false
+                        val date = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Calendar.getInstance().time)
+                        val intent = IntentUtils.getResolvableTypeIntent(ctx, "text/plain")
+                            .setAction(Intent.ACTION_CREATE_DOCUMENT)
+                            .putExtra(
+                                Intent.EXTRA_TITLE,
+                                ctx.getString(R.string.english_ime_name)
+                                    .replace(" ", "_") + "_voice_diagnostic_$date.txt",
+                            )
+                        diagExportLauncher.launch(intent)
+                    }) {
+                        Text(stringResource(R.string.voice_diagnostic_export))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showVoiceDiagnostic = false }) {
+                        Text(stringResource(R.string.dialog_close))
+                    }
+                },
+            )
         }
     }
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Voice e2e runner (v1.0.46) — runs INSIDE the emulator step of
+# Voice e2e runner (v1.0.47) — runs INSIDE the emulator step of
 # .github/workflows/voice-e2e-test.yml.
 #
 # Why a file, not inline YAML: reactivecircus/android-emulator-runner
@@ -142,6 +142,32 @@ else
   echo "T2 VERDICT: UNCLEAR — neither a decode line nor the H1 signature in logcat; read voice145-t2.log"
   T1T3A_STATUS=fail
 fi
+
+# v1.0.47: diagnostic evidence — T2 wrote creating-engine to
+# no_backup/voice-diagnostic.log before engine creation and engine-created
+# after it returned. Whether T2 decoded or died, the file's last line must
+# be one of the two: a death in creation leaves creating-engine, a return
+# leaves engine-created. runTests is debuggable, so run-as can read the
+# app's no_backup dir; if the pull fails, fall back to the VOICE147 line
+# the test printed in logcat (only present when the test survived).
+DIAG_LAST=""
+if DIAG_TAIL=$(timeout 60 adb shell run-as com.tuxun.keyboard cat /data/user/0/com.tuxun.keyboard/no_backup/voice-diagnostic.log 2>/dev/null | tail -n 1); then
+  DIAG_LAST="$DIAG_TAIL"
+  echo "T2 diagnostic file last line: $DIAG_LAST"
+fi
+if [ -z "$DIAG_LAST" ]; then
+  DIAG_LAST=$(adb logcat -d | grep "VOICE147 appShapeDecodes diagnostic-last=" | tail -n 1 | sed 's/.*diagnostic-last=//')
+  echo "T2 diagnostic last line (logcat fallback): $DIAG_LAST"
+fi
+case "$DIAG_LAST" in
+  *"creating-engine"*|*"engine-created"*)
+    echo "T2 DIAGNOSTIC PASSED (last step creating-engine or engine-created — a death still leaves evidence)"
+    ;;
+  *)
+    echo "T2 DIAGNOSTIC FAILED — diagnostic last line is not creating-engine/engine-created: '$DIAG_LAST'"
+    T1T3A_STATUS=fail
+    ;;
+esac
 
 # T3b CUT after attempt 1 (design card §6.3 allows cutting after two
 # flakes; this is one flake plus a determined outcome). Attempt 1 failed
