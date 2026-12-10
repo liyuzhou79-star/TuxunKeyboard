@@ -3245,3 +3245,170 @@ E 组 27 条（写清每条预期名次；shengwanfan 写「胜者 成、意向 
 ① E 组 27 条词典核查（本版暂停，进度在 `hidden/v138-work/design/NOTES.md`：
 24 条可补、频度 20000、3 条做不了；下一版直接续上）。
 ② 备选 B 切分平手回溯——zuodiantie 坐地铁（v136 笔记 §9）。
+## 鲸鱼键盘 v1.0.39 设计卡（打字：模糊拼音 P0——11 对＋Rime 式 key_correction）
+
+## v1.0.39-0. 总览／测量基线
+
+- 任务：按调研发起 v1.0.39 模糊拼音 P0——11 对模糊音（补 ian/iang、uan/uang 两对）＋Rime 式 key_correction 纠错规则。只做设计卡，不动生产码、不升版、不派 CI（实装另派路）。
+- 调研报告：`~/workspace/research_notes/other-keyboards-fuzzy-pinyin-accuracy-20261210-0503/report.md`（2026-12-10）。本卡引用的每一条规则都以该报告 §1／§2／§3.3 的原文为准，报告里标“推测／未证实”的内容一律不写进机制、不写进探针断言（见“誠實邊界”）。
+- 基线（实测＋API 取回原文，行号皆指远端 main `315477cf`＝v1.0.38）：DESIGN.md 3247 行；核心单测 137 题（v1.0.38 卡）；本地旧仓 `~/workspace/tuxun-keyboard-project/` 是 v1.0.0 旧版快照，本卡不以它为准，所有行号、默认值、排版皆以远端 main blob 为准。
+- 现状（远端 main 原文，已核对）：
+  - 模糊音已有 9 对：`PinyinOptions.kt` 的 `FuzzyPair` 枚举（bits 0–8）——Z_ZH、C_CH、S_SH、N_L、R_L、F_H、AN_ANG、EN_ENG、IN_ING；`FuzzyPair.ALL_BITS` 由枚举自动求和；`PinyinOptions.fuzzyPairEnabled()`＝总开关 `fuzzyEnabled` 与 bit。
+  - 模糊匹配落点：`ChineseEngine.kt` 的 `PinyinEngine.Companion.fuzzyAlternates(:334)`（单音节）、`fuzzyPrefixAlternates(:403)`（未完成末音节前缀）、`fuzzyKeyVariants(:461)`（整串组合）；调用点 `ChineseComposer.kt:491` 的 `fuzzyCached`（当次输入内 memoize）与 `:539`。
+  - 纠正层：`ChineseEngine.kt` 的 `correctRaw(:532)`（整串：QWERTY 邻键替换／换位／删除／插入，上限 16）与 `correctSyllable(:715)`（逐音节一编辑）；调用点 `ChineseComposer.kt:1045`（`engine.corrections(raw, …)`）与 `:689`（逐音节纠正）。
+  - 设置页：`TextCorrectionScreen.kt` 的 `createPinyinSettings()`——总开关 `Settings.PREF_PINYIN_FUZZY_ENABLED`（key `pinyin_fuzzy_enabled`，`Settings.java:134`），逐对开关由 `FuzzyPair.ALL.map` 自动生成（key 前缀 `Settings.PREF_PINYIN_FUZZY_PAIR_PREFIX`＝`pinyin_fuzzy_pair_`，`Settings.java:135`），每对一个 `CheckboxPreference`，总开关关时逐对开关置灰（`disabledDescription`＝`pinyin_fuzzy_pair_enable_first`）；标题资源由 `fuzzyPairTitleRes()` 的 exhaustive `when` 映射（`pinyin_fuzzy_pair_z_zh` 等 9 个）。
+  - 默认值：`Defaults.kt:125-126`——`PREF_PINYIN_FUZZY_ENABLED = true`、`PREF_PINYIN_FUZZY_PAIR = true`（每对默认开）；`PinyinOptions.kt:30` 注释“defaults are all on”。
+  - 分层（实测代码常数，`ChineseComposer.kt:1387-1453`）：exact 记满频（÷1）＞ prefix 补全（`PREFIX_PENALTY = 2`）＞ fuzzy 整词（`FUZZY_PENALTY = 8`）＞ fuzzy 前缀补全（`FUZZY_PREFIX_PENALTY = 16`）＝ corrected（`CORRECTED_PENALTY = 16`，同分时按词频再排）；另有 top-10 floor（`FLOOR_TOP = 10`、`FLOOR_DEEP = 20`、`FLOOR_MIN_SCORE = 100`）只救整词 fuzzy exact，不救前缀／纠正。
+
+## v1.0.39-1. 11 对模糊音表（以搜狗官方 11 对为准）
+
+- 对表（搜狗官方帮助页，报告 §1.1 唯一官方来源）：声母 6 对 z/zh、c/ch、s/sh、l/n、f/h、r/l；韵母 5 对 an/ang、en/eng、in/ing、ian/iang、uan/uang。`üan` 不做独立对（报告 §1.1：没有任何一家把 üan 列为独立模糊音对；juan/quan/xuan/yuan 的前后鼻音问题已被 uan/uang 覆盖；juang/quang/xuang/yuang 根本不是音节，`SYLLABLES` 表里没有）。`eng/ong` 不做独立对（只有青简有，搜狗／libime 均无；现有的 un/ong 覆盖见下文，保持不动）。
+- 11 对全表（前 9 对已在设置里，一字不动；后 2 对新增）：
+
+  | # | 对 | 新／已有 | 设置 key（`pinyin_fuzzy_pair_`＋后缀） | bit | 设置页标题资源（新增） | 默认 |
+  |---|---|---|---|---|---|---|
+  | 1 | z ~ zh | 已有 | `pinyin_fuzzy_pair_z_zh` | `1 shl 0` | `pinyin_fuzzy_pair_z_zh` | 开 |
+  | 2 | c ~ ch | 已有 | `pinyin_fuzzy_pair_c_ch` | `1 shl 1` | `pinyin_fuzzy_pair_c_ch` | 开 |
+  | 3 | s ~ sh | 已有 | `pinyin_fuzzy_pair_s_sh` | `1 shl 2` | `pinyin_fuzzy_pair_s_sh` | 开 |
+  | 4 | n ~ l | 已有 | `pinyin_fuzzy_pair_n_l` | `1 shl 3` | `pinyin_fuzzy_pair_n_l` | 开 |
+  | 5 | r ~ l | 已有 | `pinyin_fuzzy_pair_r_l` | `1 shl 4` | `pinyin_fuzzy_pair_r_l` | 开 |
+  | 6 | f ~ h | 已有 | `pinyin_fuzzy_pair_f_h` | `1 shl 5` | `pinyin_fuzzy_pair_f_h` | 开 |
+  | 7 | an ~ ang | 已有 | `pinyin_fuzzy_pair_an_ang` | `1 shl 6` | `pinyin_fuzzy_pair_an_ang` | 开 |
+  | 8 | en ~ eng | 已有 | `pinyin_fuzzy_pair_en_eng` | `1 shl 7` | `pinyin_fuzzy_pair_en_eng` | 开 |
+  | 9 | in ~ ing | 已有 | `pinyin_fuzzy_pair_in_ing` | `1 shl 8` | `pinyin_fuzzy_pair_in_ing` | 开 |
+  | 10 | ian ~ iang | 新增 | `pinyin_fuzzy_pair_ian_iang` | `1 shl 9` | `pinyin_fuzzy_pair_ian_iang`（标题 “ian ~ iang”） | 开 |
+  | 11 | uan ~ uang | 新增 | `pinyin_fuzzy_pair_uan_uang` | `1 shl 10` | `pinyin_fuzzy_pair_uan_uang`（标题 “uan ~ uang”） | 开 |
+
+- 命名惯例：新枚举项沿用现有 `FuzzyPair(val bit, prefSuffix, label)` 三元组——`IAN_IANG(1 shl 9, "ian_iang", "ian ~ iang")`、`UAN_UANG(1 shl 10, "uan_uang", "uan ~ uang")`，接在 `IN_ING` 之后（枚举末尾）。`ALL_BITS` 自动含新 bit；`SettingsValues.java:245-251` 的 bitmask 读取循环自动含新对；`Defaults.PREF_PINYIN_FUZZY_PAIR = true` 不用改（新对默认开，见 v1.0.39-4）。
+- 设置页排版（`TextCorrectionScreen.kt`，不改布局结构）：逐对独立开关，放在现有模糊拼音区——`FuzzyPair.ALL.map` 自动把新对排在 `in ~ ing` 之后（枚举顺序即列表顺序），仍是 `CheckboxPreference`＋同一条 summary（`pinyin_fuzzy_pair_summary`），总开关关时同样置灰。唯一新增代码：`fuzzyPairTitleRes()` 的 `when` 里加两条分支（exhaustive `when`，漏了编译就红，这是天然护栏）＋`strings.xml` 里加两个标题资源。不要另起分组、不要改总开关文案、不要给新对加特殊说明。
+- 旧数据兼容：老用户已存的 `pinyin_fuzzy_pair_*` 偏好一字不动；新 key 首次读取走 `Defaults.PREF_PINYIN_FUZZY_PAIR = true`（开）。`mPinyinFuzzyPairs` 是 Int bitmask，新 bit 不与旧 bit 冲突。
+
+## v1.0.39-2. 匹配机制：等价类展开（学 libime getFuzzy() 的路子，不用相似度打分）
+
+- 机制定调：输入音节按开启的对展开成多条带模糊标记的变体再查词典（报告 §1.2 libime 路子：`PinyinEncoder::getFuzzy()`＋预计算 `PinyinMap`，约 400 标准音节 → 3000+ 变体）。**不要用音节相似度打分、不要算编辑距离、不要运行时逐条扫词典。** Rime 的编译时展开（`derive` 投影、部署时生成 `.prism.bin`）不抄——本项目词典在运行时查表，没有部署步骤。
+- 展开落点（只动这两个函数＋调用它们的组合器，不动切分器）：
+  1. `PinyinEngine.Companion.fuzzyAlternates(syllable, options)`（`ChineseEngine.kt:334`）：单音节展开。展开对象是切分后的**字典 key**（`ChineseComposer.kt:539` 传的是 `base.map { it.key }`，不是 raw；`ALIASES` 已把 `ian→yan`、`iang→yang`、`uan→wan`、`uang→wang` 映射成 key，所以新对在 key 域生效）。
+  2. `PinyinEngine.Companion.fuzzyPrefixAlternates(partial, options)`（`ChineseEngine.kt:403`）：未完成末音节的前缀展开（结果只需是某音节的前缀，不必是整音节）。
+  3. `fuzzyKeyVariants`（`:461`）不变：单改优先、双改其次，上限 16／24 不变；`ChineseComposer.kt:491` 的 `fuzzyCached` memoize 不变。
+  4. 展开发生在**切分之后、查表时**：`segmentPinyin()`（`:237`）先把 raw 切成 `Syllable(raw, key, complete)` 列表，再对 key 展开变体查 `dict.exact()`。不要在切分前改 raw（raw 是用户打的字，`display()`／`remainingRaw()` 都靠它；改 raw 会连累逐键候选与纠正层的输入）。
+- 模糊标记怎么带（与 libime 的差异，写清不假装一样）：libime 的变体带 fuzzy flag、解码路径上有标记位；**本项目没有显式 flag**——现实现用分数惩罚当标记：整词 fuzzy exact 记 `freq / 8`（`FUZZY_PENALTY`），fuzzy 前缀补全记 `freq / 16`（`FUZZY_PREFIX_PENALTY`），`fuzzyExact` 集合只用于 top-10 floor 的救援判定。本版不引入 flag 枚举、不改 `Scored` 结构——惩罚分已够区分精确与模糊，再加 flag 是多余改动。
+- 排序保证（核对，不要倒置）：分层一字不动——exact（÷1）＞ prefix（÷2）＞ fuzzy 整词（÷8）＞ fuzzy 前缀（÷16）＝ corrected（÷16，同分按词频）。新对的变体与旧对走同一条打分路（都是 `fuzzyCached` → `put(e, freq / 8)`），不可能插到精确前面。`fuzzyExact` floor（`FLOOR_TOP = 10`）只救整词 fuzzy exact，不救新对的前缀变体。本版不改任何惩罚常数。
+- **本版最关键的一处改法——韵母分支必须按最长后缀优先，否则新开关失灵（实装路必读）：**
+  - 现状坑：`fuzzyAlternates`／`fuzzyPrefixAlternates` 的韵母 `when` 是按 `endsWith("ang")`／`endsWith("an")` 匹配——`xian` 以 `an` 结尾、`xiang` 以 `ang` 结尾，今天都搭 `AN_ANG` 的车（`ChineseEngine.kt:356-357` 附近的注释自己也写了：ian/iang、uan/uang 已经搭 an/ang 的便车）。新对若只加枚举不改这段，`ian_iang` 关了、`an_ang` 开着时 `xian→xiang` 照样展开——开关是假的。
+  - 改法：韵母分支改为**最长后缀优先、单分支先中先得**（现有的 `when` 已是先中先得，不叠加）：`iang→ian`、`ian→iang`、`uang→uan`、`uan→uang` 四条新分支插在 `ang→an`／`an→ang` 之前，各自只认自己的 pair（`IAN_IANG`／`UAN_UANG`）；`eng／en`、`ing／in` 分支不动；`un／ong` 覆盖保持 `AN_ANG` 门不动（v1.0.8 的决定，本版不重审——它不是第 10 对，是覆盖，见 `fuzzyAlternates` 里的注释原文）。
+  - y/w 裸音节显式映射（不写这四条，新开关仍有漏）：字典 key `yang` 以 `ang` 结尾而不是 `iang`、`yan` 以 `an` 结尾而不是 `ian`——只靠后缀判，`yan↔yang` 永远走 `AN_ANG`。所以在通用 `an/ang` 分支之前加四条整串显式映射：`yang→yan`、`yan→yang`（门 `IAN_IANG`）、`wang→wan`、`wan→wang`（门 `UAN_UANG`）。`fuzzyPrefixAlternates` 里同样先于通用分支，但只对恰好是这四个整串的 partial 生效（`ya` 这种半截不触发）。
+  - `SYLLABLES` 成员检查已是天然护栏：展开结果必须落在 `SYLLABLES` 表里才保留——`juang／quang／xuang／yuang`（uan→uang 的无意义方向）和 `miang／diang／tiang`（ian→iang 的无意义方向）自动被滤掉，不用另写白名单。反方向同理：`yuan` 以 `uan` 结尾，`uan→uang` 产 `yuang`，不在表里，丢弃。
+  - 声母分支不动：z/zh、c/ch、s/sh、n/l、r/l、f/h 六对的 `startsWith` 匹配与新对无交集。
+
+## v1.0.39-3. Rime 式 key_correction 纠错规则（报告 §3.3 逐条抄入）
+
+- 方向说明（先读懂再写码，写错方向整表反掉）：报告 §3.3 的 Rime 五条是 **Rime 代数方向（正形 → 接受的错形）**，即“把正形派生成错形、让错形也能查到正形”；本项目没有部署派生步骤，所以转写时必须**反向**成正向归一化（错形 → 正形），每条下面同时写 Rime 原文与本项目正向形式，两边都抄进卡，实装按正向形式写。
+- 接入点（关键决策）：**在现有纠正层之前先做 key_correction 归一化，再进现有纠正层**——具体落点是 `ChineseEngine.corrections()` → `PinyinEngine.correctRaw()`（`ChineseEngine.kt:532`）的入口最前面：先对 raw 跑 key_correction 生成归一化候选，归一化候选排在 `correctRaw` 现有候选（邻键／换位／删除／插入）之前、与它们走同一纠正层（`CORRECTED_PENALTY = 16`，即 ÷16，排在 fuzzy 整词 ÷8 之后、与 fuzzy 前缀同级）。不进 `segment()`（不改切分）、不进 `fuzzyVariants`（不与模糊标记混淆）、不改 `display()`／`remainingRaw()`、不改 `correctSyllable`（逐音节纠正不动）。
+- 生成方式（防乒乓）：每条规则**从原始 raw 各生一个候选，不链式、不回灌**——规则 A 的输出不喂给规则 B。否则 `ong→on` 与 `on→ong` 两条互为反向的规则会来回倒（`zhong→zhon→zhong…`）。候选去重（与 `correctRaw` 既有候选重复的只留一份，key_correction 的在前），与 `correctRaw` 共用上限 16（`correctRaw` 现有的 `out.size >= 16` 截断不变，key_correction 候选先占位）。
+- 适用范围：只对拼音引擎（`PinyinEngine`）生效，注音引擎（`ZhuyinEngine`）不动；只在 `CorrectionStrength != OFF` 时跑（与 `correctRaw` 同一个总开关，`OFF` 时 key_correction 也不出候选）；每条规则按 chunk（`'` 分隔）逐段应用，段首段尾都算（`$` 锚在 chunk 末尾，不跨 chunk）。
+- 逐条表（Rime 原文按报告 §3.3 照抄；正向形式是本卡的转写，实装按它写；“已有覆盖”指现有 `correctRaw`／`correctSyllable` 已能产出同一候选，key_correction 只负责排前面＋去重，不算新行为）：
+
+  | # | 来源 | Rime／libime 原文（报告 §3.3 照抄） | 本项目正向形式（实装按此写） | 探针输入 → 期望候选（纠正层出现即可，不争首选） |
+  |---|---|---|---|---|
+  | K1 | Rime `key_correction` | `([aeiou])ng$/$1gn/`（报告例：`dagn→dang`） | `([aeiou])gn$ → $1ng`（chunk 末尾 gn→ng） | `dagn` → 当（dang）；`yign` → 应／硬（ying；讯飞公开例证 `gn=ng`，同一条规则） |
+  | K2 | Rime `key_correction` | `([dtngkhrzcs])o(u\|ng)$/$1o/`（报告例：`zho→zhong/zhou`） | `([dtngkhrzcs])o$ → $1ou` 与 `$1ong` 两个候选（末尾单 o 补 ou／ong） | `nizho` → 你周／你中（zhou／zhong；两个候选都要有） |
+  | K3 | Rime `key_correction` | `ong$/on/`（报告例：`zhonguo→zhong guo`，解决 ong 后少打分隔符） | 在 `ong` 后插分隔符再切分：`zhonguo → zhong'guo`（候选形）；与现有 insertion（`correctChunk` 的插入，`ChineseEngine.kt` 注释已写 `zhonguo → zhongguo`）产出同一候选时去重、只留一份 | `zhonguo` → 中国（纠正层） |
+  | K4 | Rime `key_correction` | `ao$/oa/`（报告例：`hoa→hao`） | `oa$ → ao`（chunk 末尾 oa→ao） | `hoa` → 好／号（hao） |
+  | K5 | Rime `key_correction` | `([iu])a(o\|ng?)$/a$1$2/`（报告例：`tain→tian`） | `a([iu])(o\|n\|ng)$ → $1a$2`（ai／au 换位成 ia／ua，限末尾 o／n／ng 之前） | `tain` → 天（tian）；`dain` → 点（dian） |
+  | K6 | libime `CommonTypo` ① | `jv／qv／xv／yv` 写法 | `jv→ju`、`qv→qu`、`xv→xu`、`yv→yu`（v 读 ü 的异写；只认这四个整音节） | `jv` → 居／句；`qv` → 去；`xv` → 许；`yv` → 玉 |
+  | K7 | libime `CommonTypo` ② | `on→ong`（漏 `g`，报告例：`zon→zong`） | `on$ → ong`（逐音节末尾 on→ong） | `zon` → 宗／总（zong）；`zhon` → 中（zhong） |
+  | K8 | libime `CommonTypo` ③ | 专案 `din→ding` | 只做专案映射 `din → ding`，**不推广成 `in→ing` 通则**（通则等于绕过 `IN_ING` 开关，模糊与纠正两层职责混淆；其余 in 尾漏 g 如 `pin→ping` 留后续议题） | `din` → 定／顶（ding；探针时把 `IN_ING` 开关关掉，证明这条不依赖模糊开关） |
+  | K9 | libime `CommonTypo` ④ | `ng／ue／ua／uan` 换位（报告例：`ying→yign`、`xiang→xiagn`、`xue→xeu`、`zhua→zhau`） | 拆成四条正向：`gn$→ng`（同 K1，去重不重复记）、`a([iu])…`（`xiagn→xiang`，同 K5 的换位方向，`agn$ → ang`）、`eu$→ue`（`xeu→xue`）、`au$→ua`（`zhau→zhua`）；其中 `xeu`、`zhau` 两条现有 `correctSyllable` 换位已能产出，key_correction 只排前面 | `xiagn` → 想（xiang）；`xeu` → 学（xue）；`zhau` → 抓（zhua） |
+  | K10 | libime `CommonTypo` ⑤ | `uang` 换位（报告例：`zhuang→zhuagn`） | `agn$ → ang`（同 K9 的 `agn` 换位，`zhuagn→zhuang`） | `zhuagn` → 装／庄（zhuang） |
+  | K11 | libime `AdvancedTypo` | 韵母内相邻字符系统性交换（2／3／4 字母韵母）、`zh／sh／ch` 的 `xh` 换位、`un` 换位、三字母特例 `zhe→zeh` | 本版**只纳入两条能写成确定性规则的**：`eh$ → he`（`zeh→zhe`，三字母特例的正向）、`un` 换位正向 `nu$ → un`（`snu→sun`；现有换位已能产出，只排前面）。其余系统性韵母内换位与 `xh` 换位**不纳入**（报告只给了一句话描述、没有逐条规则原文，不凭猜测补规则；`xh` 换位的准确含义需读 libime 源码才能定论，列为后续议题） | `zeh` → 这（zhe）；`snu` → 孙（sun） |
+  | K12 | 讯飞（报告 §3.3） | 按键纠错：`gn=ng`（`yign→硬／应`）；误按键纠错（邻键） | `gn=ng` 同 K1，不重复立项；邻键纠错已有 `correctRaw`／`correctSyllable` 的 QWERTY 邻键表覆盖，不另做 | 不另设探针（K1 的 `yign` 探针即是） |
+
+- Rime `spelling_correction`（合法异写：报告 §3.3——`nue=nve、ju=jv、gun=guen、gui=guei、jiu=jiou`）**不纳入本版**：那是“合法异写”不是手误，且 `ju=jv` 与 K6 方向相反（一个认 jv 为 ju、一个认 ju 为 jv），混进来会打架；留后续议题。
+- 不用 Levenshtein 编辑距离：报告 §3.3 已定论——libime／Rime 的纠错是“预计算变体表＋查表”，不是运行时算编辑距离（距离 2 的候选会爆炸）；本版 key_correction 也是查表式（规则生成候选 → `canSegmentFully` 校验 → 进纠正层），不引入编辑距离计算。
+
+## v1.0.39-4. 预设值（重要：用户命令优先于调研建议）
+
+- **11 对全部默认开。** 现有 9 对保持默认开（`Defaults.PREF_PINYIN_FUZZY_PAIR = true` 不动），新补的 `ian_iang`、`uan_uang` 两对也默认开（走同一个 `Defaults.PREF_PINYIN_FUZZY_PAIR`）。
+- 依据：用户 2026-12-09 亲令——模糊拼音全部预设开。调研报告 §4.1 的 P0-1 建议是“默认全关”（抄青简／libime 前端默认值），但那只是调研建议；**用户的命令优先于调研建议，本卡不照抄调研发起的“默认全关”**。报告 §1.1 自己也写了：搜狗官方帮助页未说明默认值、Rime 的默认与否取决于发行方案——“默认关”不是哪家的官方定论，只是青简一家的做法。
+- 诚实记录：默认全开的代价报告 §2 已写清——前后鼻音模糊会扩大候选池、首选准确率可能下降（微信用户 `feichan→非馋` 的抱怨）；本项目的抵消办法是现有分层（精确 ÷1 永远在模糊 ÷8 前面）＋用户调频（选词即学习），不是改默认。用户若真机反馈某对污染首选，再议单对默认，不在本版预设里打折。
+
+## v1.0.39-5. 前后鼻音特别处理（采不采青简那条，写清）
+
+- 报告 §2 的结论：前后鼻音在各家都没有独立的特殊机制，它就是模糊音里的一组韵母对；**唯一值得抄的是青简“韵母对只对完整音节生效”**（四个韵母对只在完整音节上生效；输入到一半时不触发韵母模糊，避免候选爆炸）。
+- **本版不采纳这条硬性规则，理由三条：**
+  1. 本项目切分器把“完整”定义为“不是更长音节的前缀”（`segmentPinyin` 的 `SYLLABLE_PREFIXES_STRICT` 逻辑）：`xian` 在输入中途恒为未完成（它是 `xiang` 的前缀），`dan` 同理（它是 `dang` 的前缀）。若韵母模糊只对完整音节生效，`xian→xiang`、`dan→dang` 这类最常见的模糊在逐键输入时永远不触发，用户要多打一个分隔符（`'`／空格）才生效——体验倒退，且与现有“逐键永不空”红线冲突。
+  2. 候选爆炸已有控制，不用再加一扇门：fuzzy 整词 ÷8 惩罚、fuzzy 前缀每 key 限 8 条、`fuzzyKeyVariants` 上限 16／24、top-10 floor 只救整词 fuzzy exact。青简加这条门是因为它没有同款惩罚分层；本项目有。
+  3. 报告 §2 的微信 `feichan→非馋` 式首选污染，在本项目里已有 exact ÷1 ＞ fuzzy ÷8 的分层挡着——精确匹配永远在前，模糊候选抢不了首选（除非精确匹配本身不存在）。
+- 采纳其精神的一条软性约束（不写死成开关）：`fuzzyPrefixAlternates`（前缀补全路径）里韵母替换保持现状不变（它只产前缀、不产整词），不另加“完整音节”门；若实装后探针或用户真机反馈某韵母对在前缀路径上污染首选，再单独给该对加门（留口子，见“後續設計議題”）。
+- libime 的做法（5 个独立 flag：`AN_ANG／EN_ENG／IN_ING／IAN_IANG／UAN_UANG`）本版已采纳——即 11 对逐对独立开关本身；Rime 社区 `([aei])n$` 一条正则顺带覆盖 ian／uan 的捆绑写法**不抄**（本版要逐对开关，必须拆规则，见 v1.0.39-2 的最长后缀优先）。
+
+## v1.0.39-6. 验收探针表（写死）
+
+- 探针运行方式（沿用旧例）：本地 harness（不进仓库）＋核心单测（进仓库）；探针输入均为逐键输入（无分隔符），除非另有说明；“出现”指在候选列表里找得到（不凭空写排名），“首选”才断言第几位。
+- 11 对逐对验证（每对一个正例子＋一个反例子；开关操作只动该对一处，其余对保持默认开；正例在总开关开的前提下测）：
+
+  | 对 | 正例（该对开 → 模糊候选出现） | 反例（该对关 → 模糊候选消失，精确候选不受影响） |
+  |---|---|---|
+  | z ~ zh | 打 `zi` → 有 只（zhi） | 关 `z_zh` 后打 `zi` → 无 只，有 子／字 |
+  | c ~ ch | 打 `ci` → 有 吃（chi） | 关 `c_ch` 后打 `ci` → 无 吃，有 此／次 |
+  | s ~ sh | 打 `si` → 有 是／十（shi；报告搜狗例） | 关 `s_sh` 后打 `si` → 无 是／十，有 四／思 |
+  | n ~ l | 打 `na` → 有 拉（la） | 关 `n_l` 后打 `na` → 无 拉，有 那／拿 |
+  | r ~ l | 打 `ri` → 有 里（li） | 关 `r_l` 后打 `ri` → 无 里，有 日 |
+  | f ~ h | 打 `fa` → 有 哈（ha） | 关 `f_h` 后打 `fa` → 无 哈，有 发 |
+  | an ~ ang | 打 `dan` → 有 当（dang） | 关 `an_ang` 后打 `dan` → 无 当，有 单／但 |
+  | en ~ eng | 打 `ren` → 有 扔（reng） | 关 `en_eng` 后打 `ren` → 无 扔，有 人／认 |
+  | in ~ ing | 打 `jin` → 有 经（jing） | 关 `in_ing` 后打 `jin` → 无 经，有 今／金 |
+  | ian ~ iang（新） | 打 `xian` → 有 想（xiang） | 关 `ian_iang` 后打 `xian` → 无 想，有 先／线 |
+  | uan ~ uang（新） | 打 `guan` → 有 光（guang） | 关 `uan_uang` 后打 `guan` → 无 光，有 管／观 |
+  | ian ~ iang 裸音节 | 打 `yan` → 有 阳（yang） | 关 `ian_iang` 后打 `yan` → 无 阳，有 言／眼 |
+  | uan ~ uang 裸音节 | 打 `wan` → 有 王（wang） | 关 `uan_uang` 后打 `wan` → 无 王，有 晚／完 |
+
+- **解绑交叉矩阵（新对成败的关键探针，缺一不可）：**
+  - `an_ang=开、ian_iang=关`：打 `xian` → 无 想（证明 ian/iang 不再搭 an/ang 的车）；打 `dan` → 有 当（证明 an/ang 本身还活着）。
+  - `an_ang=关、ian_iang=开`：打 `xian` → 有 想；打 `dan` → 无 当。
+  - `an_ang=开、uan_uang=关`：打 `guan` → 无 光；打 `dan` → 有 当。
+  - `an_ang=关、uan_uang=开`：打 `guan` → 有 光；打 `dan` → 无 当。
+  - `an_ang=关、ian_iang=开`：打 `yan` → 有 阳（裸音节显式映射走新对）；打 `dan` → 无 当。
+  - `an_ang=关、uan_uang=开`：打 `wan` → 有 王；打 `dan` → 无 当。
+  - 总开关关（`pinyin_fuzzy_enabled=关`）：打 `xian` → 无 想、打 `guan` → 无 光、打 `si` → 无 是（全部模糊消失，精确候选照常）。
+- key_correction 探针（v1.0.39-3 表里每条一个，输入 → 期望候选在**纠正层**出现；不争首选——纠正层 ÷16 本来就在 fuzzy 整词 ÷8 之后）：`dagn→当`、`yign→应`、`nizho→你周／你中（两个都要有）`、`zhonguo→中国`、`hoa→好`、`tain→天`、`dain→点`、`jv→居`、`qv→去`、`xv→许`、`yv→玉`、`zon→宗`、`zhon→中`、`din→定`（`IN_ING` 关着测）、`xiagn→想`、`xeu→学`、`zhau→抓`、`zhuagn→装`、`zeh→这`、`snu→孙`。另：`K3` 与现有 insertion 去重探针——`zhonguo` 的纠正候选里 中国只出现一次（不重复记两份）。
+- 旧红线（全守，一条都不能破）：`qqq／zxw／shg` 零候选；`fan → 方 #9`（补全救援位不动）；逐键永不空（每敲一键都有候选）；`shijiew／woaizhongguo／shijie` hint 全 NONE（纠正层 hint 判定一字不动）。
+- Probe110c 基线对照：与 v1.0.38 基线逐字一致（除毫秒噪声），**除**本版有意改动的部分——11 对探针里新对的候选、交叉矩阵、key_correction 探针；其余行（精确／前缀／旧 9 对／纠正旧行为）任何差异都要逐行定罪，不许以“本版动了中文代码”为由含糊过去。
+- 新单测（`app/src/test`，断言写死，文件名由实装路按仓库现状定，建议与中文引擎同主题的新文件，不硬性指定）：
+  - 逐对开关：11 对每对各一题（开→变体含目标音节，关→不含），共 11 题。
+  - 解绑矩阵：6 组交叉开关各一题（见上表），共 6 题。
+  - y/w 裸音节：`yan↔yang`、`wan↔wang` 各一题（开关关→不展开）。
+  - key_correction：K1–K11 每条规则至少一题（输入 → 归一化候选第一位是期望形），共 11 题；另去重一题（`zhonguo` 的 中国只出现一次）。
+  - 惩罚分层不动：`FUZZY_PENALTY／PREFIX_PENALTY／FUZZY_PREFIX_PENALTY／CORRECTED_PENALTY` 四个常数各不断言值（或单测里钉死数值，防手滑改掉）。
+  - 核心单测总数：137 题 → 137＋新增（新增题数以实装路落袋为准，卡里不预填总数）。
+
+## v1.0.39-7. 不碰清单＋实装路要注意的坑
+
+- 不碰清单：语音（约 5 秒崩溃另案）；`zhg→中国`（等用户一句“shg 出手工算不算假阳性？”的拍板，本版不碰）；书写 UI 三项（取消固定工具列键后出白圆盘／中文候选格子超长词半字切断无省略号／中文候选字与展开箭头按压反馈跟主题脱节——已被系统执行风险检查拦住，等用户放行，另案）；E 组 24 条补表（已备好在 `hidden/v138-work/design/supplement_phrases.tsv`＋`supplement_dict.py`，留给 v1.0.40，本版不併）；Rime `spelling_correction`（合法异写）；`AdvancedTypo` 的系统性韵母内换位与 `xh` 换位；任何云端／账号同步。
+- 不要动的档案：`SYLLABLES` 表（不加音节——`juang` 等本来就不是音节）；`pinyin_simp.dict` 词典文件（本版不补词）；`Defaults.PREF_PINYIN_FUZZY_ENABLED`（总开关默认开不动）；惩罚常数（`FUZZY_PENALTY／PREFIX_PENALTY／FUZZY_PREFIX_PENALTY／CORRECTED_PENALTY／FLOOR_*` 一字不动）；`correctSyllable`（逐音节纠正不动）；`ZhuyinEngine`（注音不动）；`un／ong` 的 `AN_ANG` 门（v1.0.8 决定不动）；`build.gradle.kts`／ProGuard 规则。
+- 实装路坑（按踩中代价排序）：
+  1. 新开关失灵坑（v1.0.39-2）：只加枚举不改韵母分支＝白加。`fuzzyAlternates` 与 `fuzzyPrefixAlternates` 两处韵母 `when` 都要改（只改一处，另一处仍漏——逐键输入走两条路：整词变体走前者，未完成末音节前缀走后者）。
+  2. `when` 先中先得坑：韵母分支是单分支匹配，新分支必须插在 `an/ang` 分支**之前**；插在之后等于没插（`xian` 先中 `an` 分支走了）。
+  3. `yang／yan／wang／wan` 四条显式映射漏写坑：只靠后缀判，裸音节永远走 `AN_ANG`，`ian_iang` 关了也照样展开。
+  4. `ong→on` 与 `on→ong` 乒乓坑：key_correction 规则必须从原始 raw 各生一个候选、不链式、不回灌（见 v1.0.39-3）。
+  5. `din→ding` 推广坑：不许推广成 `in→ing` 通则（等于绕过 `IN_ING` 开关）；`pin→ping` 之类留后续议题。
+  6. 方向坑：Rime 五条是正形→错形方向，转写时必须反向（见 v1.0.39-3 方向说明）；抄错方向整表反掉，探针会全红。
+  7. 上限坑：`fuzzyKeyVariants` 上限 16／24 与 `correctRaw` 上限 16 不变；新对加进来后单音节变体数最多＋2（ian／iang 各一向、uan／uang 各一向，含声母组合另计），不许以“变体多了”为由放宽上限——上限是性能护栏。
+  8. 设置页 exhaustive `when` 是护栏不是负担：`fuzzyPairTitleRes()` 漏加分支编译就红，实装时先加枚举、等编译报错指路，再补分支与字符串资源。
+
+### 誠實邊界（寫進卡，不許刪）
+
+- 本版是设计卡，不动生产码：卡里所有“会怎样”都是设计断言，不是实测结论；实装路跑完探针之前，不许把卡里的期望写成“已验证”。
+- 调研建议与用户命令冲突时以用户命令为准（v1.0.39-4：默认全开）；报告里标“推测／未证实”的内容（商业输入法内部是否另有打分、libime 模糊命中的排序惩罚分权重、Rime `NearSearchCorrector` 换位是否支持）本卡一律没采用，实装时不许拿它们当依据。
+- libime 的 fuzzy flag 标记位本项目没有（v1.0.39-2）：卡里不许写“模糊候选带 fuzzy 标记”，排序靠的是惩罚分，不是标记位。
+- `AdvancedTypo` 的系统性韵母内换位与 `xh` 换位本版没抄（报告只有一句话描述、没有逐条规则原文）；卡里不许假装它们已包含在 K11 里。
+- key_correction 里 K3／K9 部分条目与现有 insertion／换位重叠（卡里已逐条标“已有覆盖”）：重叠的条目本版只争“排前面＋去重”，不算修好了新问题；交付时向用户写清这一句。
+- 本版不做的：E 组 24 条补表（v1.0.40）；`zhg→中国`；语音；书写 UI 三项。
+
+### 後續設計議題（不做，留給下一版）
+
+① E 组 24 条补表（`hidden/v138-work/design/supplement_phrases.tsv`＋`supplement_dict.py`，v1.0.40 直接续上）。
+② `pin→ping` 类 in 尾漏 g（K8 只做了 `din→ding` 专案，通则化等用户报或下一版议）。
+③ `AdvancedTypo` 系统性韵母内换位与 `xh` 换位（需读 libime `pinyindata.cpp` 源码原文再定规则，不凭报告一句话补）。
+④ 前后鼻音“韵母对只对完整音节生效”若实装后探针或真机反馈某对在前缀路径上污染首选，再单独给该对加门（v1.0.39-5 的留口子）。
+⑤ Rime `spelling_correction` 合法异写（`nue=nve、gun=guen、gui=guei、jiu=jiou`）是否纳入（与 K6 方向冲突，需先定方向规则）。
