@@ -4646,3 +4646,313 @@ H1 即坐實；若沒出現，H1 降級，照 §6 繼續測。
   （CHECKPOINT v1.0.43／v1.0.44 節）。
 - 階段日誌五點（v1.0.27-5，`OfflineVoiceInput.kt`）。
 - 遠端 `app/src` 無 `androidTest` 目錄（gh_api 實查 2026-12-10）。
+
+# v1.0.46 設計卡：H1 修復——把接線改對（assetManager 傳 null）
+
+設計工人：v1.0.46-0。**本路只寫設計卡，不動生產碼、不寫實裝測試。**
+實裝由下一路按此卡執行；卡裡寫死的檔案、行號、參數、預期，實裝路逐項核對，
+對不上的停下回報，不許自行改卡。
+
+任務來源：v1.0.45 診斷閉環（2026-12-10）：H1 已坐實兩次——引擎本體沒壞、
+模型能出字，崩是 App 把絕對路徑＋assetManager 一起交給 sherpa-onnx，
+native 開不到檔就 `exit(-1)` 自殺。修復是本版的事，只改接線，不動引擎、
+不換模型、不碰打字碼。
+
+## §0 基線與範圍
+
+- 基線：遠端 main **`bb12f818`**＝v1.0.45（2026-12-10 17:22 派發，第九輪
+  voice-e2e SUCCESS；DESIGN.md **4648 行**，547,166 B，blob
+  `38119e95a5e60edd3c0d00e34a8ed0897b0f9e8e`；實裝路先取回核對行數）。
+  （任務單寫的「4188 行」是 v1.0.44 基線的數字，不是本卡基線，見
+  v1.0.45 卡 §0——本卡以實查 4648 行為準。）
+- H1 證據（只記結論，不重查）：
+  - 驗證報告全文：`hidden/v145-work/report.md`；九輪診斷：
+    `hidden/v145-work/impl/notes.md`；logcat 證據：
+    `hidden/v145-work/impl/voice-logs-8/`、`voice-logs-9/`。
+  - T1 對照（assetManager=null，模擬器機上出字，第九輪）：
+    prepare-copy 1546ms、engine-create 6238ms、0.wav decode 781ms
+    出 29 字、1.wav decode 780ms 出 26 字、done 7826ms；兩段文本與
+    host 探針逐字相同。
+  - T2 鑑別（assetManager=assets，App 寫法）：第八、九輪兩次同一簽名，
+    三行警告＋FATAL（`Read binary file: Load '.../tokens.txt' failed`）
+    後進程死，`INSTRUMENTATION_RESULT: shortMsg=Process crashed.`。
+  - T3a（App 原路 prepare→create→recognize）：兩次同款死。
+  - Host 探針第九輪：sherpa-onnx 2.0.1、ORT 1.28.2；engine-create
+    911ms、0.wav 78ms 29 字、1.wav 71ms 26 字。
+- 本版只改兩處呼叫點（§2），其餘生產碼一行不動。
+
+## §1 目標與非目標
+
+### 目標（本版交付三件，缺一件不算做完）
+
+1. **修復 H1**（§3、§5）：兩處 `create` 把 assetManager 傳 null，
+   絕對路徑不變，檔案照舊從 filesDir 讀。
+2. **同款 T1／T2 再驗一遍**（§6）：T2（App 寫法）必須出字、不再死；
+   T1 照常綠；T3a 必須翻綠（v1.0.45 卡 §8 口徑一字面寫「T1／T3a 綠」
+   是錯的——T3a 走 App 原路，H1 成立時它不可能綠；本版修完之後，
+   T3a 綠才是修好的證據，見 v1.0.45 驗證報告 §1 附註）。
+3. **驗證報告＋回歸**（§6、§7）：回歸探針與 v1.0.45 基線逐字一致，
+   紅線與 E／F 組不掉；報告按 §7 擇一口徑，不許混寫。
+
+### 非目標（本版一律不做）
+
+- 不換 Vosk、不換模型、不拆語音鍵；zhg→中國別修；書寫 UI 三項、
+  rime-ice 重生成路一概不碰；不要繞過系統執行風險檢查。
+- 不改檔案佈局、不改 config 值、不改拷貝流程、不改狀態機、不改
+  階段日誌；下載中心不動（§4）。
+
+## §2 兩處呼叫點原文（遠端 main `bb12f818` 實查，blob SHA 見附錄）
+
+本地舊倉 `~/workspace/tuxun-keyboard-project/` 是 v1.0.0 舊版快照，
+以下一律以遠端 main blob 為準；行號是該 blob 的行號。
+
+### §2.1 第一處：`ParaformerVoiceEngine.create`（內置離線模型）
+
+檔案：`app/src/main/java/helium314/keyboard/latin/voice/ParaformerVoiceEngine.kt`
+（blob `f51469b6db74622d17956dbb4395f73f90c39e40`，271 行）。
+
+- L207：`fun create(context: Context, dir: File): ParaformerVoiceEngine?`
+- L213：`model = File(dir, MODEL_FILE).absolutePath`（`MODEL_FILE =
+  "model.int8.onnx"`）
+- L215：`tokens = File(dir, TOKENS_FILE).absolutePath`（`TOKENS_FILE =
+  "tokens.txt"`）
+- L223（兇手行）：`ParaformerVoiceEngine(OfflineRecognizer(context.assets, config))`
+- config 其餘值不動：feat 16kHz／80 維、numThreads 2、modelingUnit
+  `cjkchar`、decodingMethod 預設 `greedy_search`。
+- 路徑從哪來：呼叫方 `OfflineVoiceInput.kt` L450
+  `ParaformerVoiceEngine.create(appContext, VoiceModels.dir(appContext, descriptor))`；
+  `VoiceModels.dir`（`VoiceModels.kt` L147–148）＝
+  `File(context.filesDir, descriptor.dirName)`；內置模型
+  `dirName = BUILTIN_DIR_NAME = "voice-model"`（L43），即
+  `/data/user/0/com.tuxun.keyboard/files/voice-model/` 下的絕對路徑。
+- assetManager 從哪來：`context.assets`，context 是呼叫方傳進來的
+  appContext（`OfflineVoiceInput.kt` L450 的 `appContext`）。
+
+### §2.2 第二處：`SherpaVoiceEngine.create`（下載的串流模型，同款寫法）
+
+檔案：`app/src/main/java/helium314/keyboard/latin/voice/SherpaVoiceEngine.kt`
+（blob `22241c6b94ab645e383e5de6391e1fdd15d952b8`，129 行）。
+
+- L52：`fun create(context: Context, descriptor: VoiceModels.Descriptor): SherpaVoiceEngine?`
+- L53：`val dir = VoiceModels.dir(context, descriptor)`（同 §2.1 的
+  filesDir 算法；串流模型在 `filesDir/voice-models/<id>`，見 §4）。
+- L60–61：串流 Paraformer 的 encoder／decoder 皆
+  `File(dir, ...).absolutePath`；L63：tokens 絕對路徑。
+- L70／72／75：Zipformer 的 model／tokens／bpeVocab 皆
+  `File(dir, ...).absolutePath`。
+- L82（兇手行）：`SherpaVoiceEngine(OnlineRecognizer(context.assets, config))`
+- config 其餘值不動：feat 16kHz／80 維、numThreads 2、modelingUnit
+  `cjkchar`。
+- 路徑從哪來：同 §2.1 的 `VoiceModels.dir`；呼叫方
+  `OfflineVoiceInput.kt` L491
+  `SherpaVoiceEngine.create(appContext, descriptor)`。
+- assetManager 從哪來：同 §2.1，`context.assets`，context 是
+  appContext。
+
+### §2.3 全倉只有這兩處
+
+- 生產碼裡建 recognizer 的只有上面兩行（gh_api 實查：全倉
+  `OfflineRecognizer(`／`OnlineRecognizer(` 各一處，皆在 §2.1／§2.2；
+  其餘 `Recognizer(` 只出現在 androidTest 的 T1／T2 對照測試裡，
+  不是生產碼）。
+- `prepareModelFromAssets` 裡的 `context.assets`（L118）是另一回事：
+  它用相對名 `"voice-model/model.int8.onnx"` 從 APK assets 讀檔拷貝，
+  是合法組合（相對路徑＋非 null assetManager），**不動**。
+
+## §3 二選一：寫死選 assetManager 傳 null（不選相對路徑）
+
+**決定：兩處都把 `context.assets` 改成 `null`，只改這一個實參；
+路徑保持絕對路徑，一字不動。**
+
+改後形狀（兩處各改一行，另加一行註解寫清出處）：
+
+```kotlin
+// sherpa-onnx #2562: absolute paths in filesDir + non-null assetManager
+// makes native ReadFile call AAssetManager_open on an absolute path,
+// which always returns NULL and ends in exit(-1). Pass null here.
+ParaformerVoiceEngine(OfflineRecognizer(null, config))
+SherpaVoiceEngine(OnlineRecognizer(null, config))
+```
+
+### 為什麼選 null（四條論據，缺一條都不算想清楚）
+
+1. **T1 已經在機上證明 null 可行。** v1.0.45 第九輪 T1：
+   `OfflineRecognizer(null, config)`＋同一份絕對路徑，在模擬器上
+   0.wav／1.wav 各出 29／26 字，與 host 探針逐字相同。null 不是
+   猜的，是跑過的。
+2. **sherpa 自己就是這麼說的。** v2.0.1 `csrc/file-utils.cc`
+   `ReadFile` 的警告原文（v1.0.45 報告 §2 照錄）：
+   「You are using an absolute path '...', but assetManager is NOT
+   set to null. / Please set assetManager to null when you load model
+   files from the SD card.」——這是庫作者給配錯者的原地指示，
+   不是第三方的解讀。
+3. **issue #2562 的結論只有兩種合法組合。** 官方正確用法（v1.0.45
+   卡 §3）：asset 相對路徑＋非 null assetManager，或絕對路徑＋
+   assetManager=null。App 的檔案本來就在 filesDir 絕對路徑下，
+   選 null 是順著現有佈局改一個實參；選相對路徑是反過來改佈局。
+4. **相對路徑在這裡根本沒有定義。** 相對誰？sherpa 的
+   `ReadFile(mgr, filename)` 在 mgr 非 null 時走
+   `AAssetManager_open`——相對名只認 APK assets 裡的檔。
+   內置模型拷出 assets 之後、串流模型從下載中心來，根本不在
+   assets 裡；mgr 為 null 時它把字串當檔案系統路徑，相對路徑
+   會解到進程 CWD——App 的 CWD 未定義。相對路徑若選，必須同時
+   回答「檔案到底放哪、誰負責解析」，答案是：要嘛把串流模型也
+   塞進 assets（下載中心整個重寫，且 Zipformer 包授權未明，本來
+   就不許進 APK），要嘛兩條引擎走兩種載入法。null 沒有這個問題：
+   兩處各改一行，零搬檔、零新權限、零分裂。
+
+### 簽名不動
+
+- 兩處 `create` 的簽名（參數表）保持原樣，呼叫方
+  （`OfflineVoiceInput.kt` L450／L491）一行不動。
+  `ParaformerVoiceEngine.create` 裡的 `context` 改完只剩
+  `catch` 塊的日誌不用它——留著，不為了一個未用參數去動
+  呼叫方與測試；`SherpaVoiceEngine.create` 的 `context` 本來就
+  還在 `VoiceModels.dir／isInstalled` 裡用。
+- `catch (Throwable)` 兩處都留著：`exit(-1)` 它本來就攔不到，
+  它攔的是 OOM／UnsatisfiedLinkError（v1.0.9 修復），修完仍有用。
+- 改前核對：`OnlineRecognizer` 第一個參數須與 `OfflineRecognizer`
+  同款可空——v1.0.8 用 javap 驗過 `OfflineRecognizer(AssetManager,
+  OfflineRecognizerConfig)`；實裝路改 L82 之前，對 2.0.1 AAR
+  同法驗 `OnlineRecognizer` 的簽名（可空才改；若不可空，停下回報，
+  不許硬傳 null）。T2 再驗（§6）是第二道門。
+
+## §4 改完之後檔案從哪讀（寫死，不許含糊）
+
+- **讀檔路徑不變：filesDir 絕對路徑。** 內置模型
+  `filesDir/voice-model/model.int8.onnx`＋`tokens.txt`；串流模型
+  `filesDir/voice-models/<id>/` 下各檔。`create` 裡的
+  `File(dir, ...).absolutePath` 一字不動；sherpa 收到
+  assetManager=null 後走 `newFromFile`，用普通檔案系統呼叫開檔。
+- **讀檔不要權限。** filesDir 是 App 私有目錄，`Context.filesDir`
+  本來就有讀寫權；不加 `READ_EXTERNAL_STORAGE`、不加任何新權限。
+  模型檔不是從 SD 卡讀的——sherpa 警告裡的「SD card」是它對
+  「assets 以外的檔案系統路徑」的統稱，App 的路徑在私有目錄，
+  不在共享儲存。
+- **拷貝流程不變。** `prepareModelFromAssets` 照舊把 APK assets
+  裡的模型拷進 filesDir（大小驗證、臨時檔＋改名、取消清理全留著）；
+  拷貝用的 `context.assets`＋相對名是合法組合，不動（§2.3）。
+- **下載中心不動，但走同一條 create。** 下載中心
+  （`VoiceModelDownloader`）只管下載、驗證、寫進
+  `filesDir/voice-models/<id>`，它不建引擎、不呼叫 `create`
+  （gh_api 實查：該檔無 `create` 呼叫）；`VoiceModelDownload.kt`
+  L63 呼叫的也只是 `prepareModelFromAssets`（拷貝，不是建引擎）。
+  建引擎永遠只在 `OfflineVoiceInput`：內置模型走 L450 →
+  `ParaformerVoiceEngine.create`，串流模型（含下載中心的大版／
+  Zipformer）走 L491 → `SherpaVoiceEngine.create`。切換模型只換
+  descriptor（→不同 dir），不換建引擎的路。所以**下載／切換路徑
+  不用同改**——修兩處 `create` 即覆蓋全部模型，含已下載的與將來
+  下載的。實裝路須在報告裡寫清這句是實查結論，不是推斷。
+- **assets 相對路徑不採用**（理由見 §3 第 4 條），檔案不搬家。
+
+## §5 實裝步驟（按順序做）
+
+1. 取回遠端 main `bb12f818`，核對 DESIGN.md 行數（4648）與本卡錨點；
+   升版 versionCode **10046**／versionName **1.0.46**。
+2. 改 `ParaformerVoiceEngine.kt` L223：`context.assets` → `null`，
+   加 §3 的註解一行。改 `SherpaVoiceEngine.kt` L82：同法。
+   改前先對 2.0.1 AAR 用 javap 驗 `OnlineRecognizer` 第一個參數
+   可空（§3 末段）；只改這兩行，不動簽名、不動呼叫方、不動 config。
+3. 改測試斷言（androidTest，不動生產碼以外的新增測試邏輯）：
+   `VoiceRealEngineTest.appShapeDiesOrDecodes`（T2）改名並改斷言——
+   死掉＝失敗，出字（trim 後非空且 ≥10 字元）＝通過；T1
+   （`controlNullAssetManagerDecodes`）與 T3a（`appEngineDecodes`）
+   的斷言不變，T3a 本版必須翻綠。T2 仍最後單獨跑（它若死會帶走
+   整個進程，見 v1.0.45 第八輪教訓）。
+4. 跑 §6 的驗收：host 探針兩段 wav → 本地核心單測 → CI
+   voice-e2e（T1→T2→T3a，沿用 v1.0.45 第九輪的跑法：直接 adb＋
+   分開跑；workflow 與腳本不動，除非 T2 改名逼得改）。
+5. 回歸（§6）＋出貨 APK 守線（arm64-v8a only、wav 不進 APK、
+   啟動器圖標 sha 不變）。
+6. 寫驗證報告＋回報，按 §7 擇一口徑。生產碼只動兩行的版本，
+   交付第一句寫清「這版生產碼只動兩行（兩處 assetManager 傳 null）」，
+   再說能不能裝、等不等真機。
+
+## §6 驗收（本版必過，缺一項不算做完）
+
+1. **T2（App 寫法）必須出字、不再死。** 同款 T2 再驗一遍：
+   `appShapeDiesOrDecodes`（改名後）跑完有字（trim 後非空且
+   ≥10 字元），logcat 裡 §3 的三行警告＋FATAL **不再出現**；
+   進程不死。若 T2 仍死，修復不算做完，按 §7 第二種口徑回報，
+   不許寫「已修好」。
+2. **T1 照常綠。** `controlNullAssetManagerDecodes`：0.wav／1.wav
+   各出字（≥10 字元），全文與 host 探針逐字比對、記錄（差一字
+   只記錄，不硬斷言，見 v1.0.45 卡 §6.2）。
+3. **T3a 必須翻綠。** `appEngineDecodes`：App 原路
+   prepare→create→recognize 出字（≥10 字元）；prepare-copy／
+   engine-create／decode 三段耗時印進報告。
+4. **Host 探針兩段 wav 再跑一遍。** `tools/voice/host_paraformer_probe.py`，
+   0.wav／1.wav 都出字；sherpa-onnx 2.0.1、ORT 版本印出作記錄。
+5. **本地核心單測全綠。** `./gradlew testRunTestsUnitTest` 全綠，
+   含三檔語音測試與核心單測 147/147。
+6. **空池對照逐字一致。** Probe110c／131／132／133／135 與
+   v1.0.45 基線（`hidden/v145-work/logs/probe*-145.log`）逐字一致，
+   除毫秒噪聲外零差異。本版不動打字碼，任一差異＝污染，停下回報。
+7. **紅線：** qqq／zxw／shg 零候選、fan→方 #9 全守。
+8. **E 組／F 組不動：** E 組 27 條、F 組 6 項與 v1.0.45 基線一致。
+9. **出貨 APK 守線：** 不帶 `-PvoiceTestX86` 的 `assembleDebug`
+   仍只有 arm64-v8a 的 .so（`unzip -l` 核對）；wav 不進 APK；
+   啟動器圖標 sha 與 v1.0.45 一致。
+10. **真機驗收（等你真機看看）：** 點麥克風、說話 10 秒、字進
+    輸入框、不崩、鍵盤不縮。CI 綠、包能裝都不能代替他真機驗收。
+
+## §7 兩種可能結論的回報口徑（實裝路按實測擇一，不許混寫）
+
+- **結論一——T2 出字、T3a 翻綠（修好了）：**
+  用戶口徑：「修好了——點麥克風不再崩，說的話能變成字進輸入框；
+  改的只有兩行：兩處建引擎時把 assetManager 改成 null，檔案還是
+  從原來的地方讀。」技術句：「H1 修復驗證通過：T2／T3a 出字、
+  logcat 無警告無 FATAL；T1 照常綠；回歸與 v1.0.45 基線一致。」
+- **結論二——T2 仍死或 T3a 仍紅（沒修好）：**
+  用戶口徑：「還沒修好，卡在……」技術句：寫清最後停步（死在
+  建引擎／解碼／出空串）、logcat 原文（警告還在不在、FATAL 換
+  沒換地方）、耗時；不許寫「已修復」「已優化」。
+- 跑者側／網絡側失敗重跑才綠的，如實寫「跑者那邊斷了，重跑綠的」，
+  不許記成「修好了 CI」；本地全過、CI 紅了，如實寫
+  「本地全過、CI 紅在編譯／某步」，不許說「沒問題」。
+
+## §8 誠實邊界／不許做的事
+
+- 本版是修接線，不是修引擎：引擎、模型、config、拷貝、狀態機、
+  下載中心全不動；修不好就按 §7 結論二說，不許把「只改了傳參」
+  寫成「修好了語音」——T2／T3a 出字才是修好。
+- 不許用假辨識冒充真引擎出字；不許把「本地／host 綠」寫成
+  「手機上修好了」；他真機沒回話之前一律寫「等你真機看看」。
+- 不碰：Vosk、換模型、拆語音鍵、zhg→中國、書寫 UI 三項、
+  rime-ice 重生成路；不要繞過系統執行風險檢查。
+
+## 附錄：數字索引（每個數字出處）
+
+- main `bb12f818`（v1.0.45；本卡 §0；遠端 ref 實查 2026-12-11）。
+- DESIGN.md 4648 行、547,166 B，blob
+  `38119e95a5e60edd3c0d00e34a8ed0897b0f9e8e`（gh_api 實查）。
+- 兩處呼叫點 blob：
+  `ParaformerVoiceEngine.kt`
+  `f51469b6db74622d17956dbb4395f73f90c39e40`（271 行；create L207、
+  兇手行 L223）；`SherpaVoiceEngine.kt`
+  `22241c6b94ab645e383e5de6391e1fdd15d952b8`（129 行；create L52、
+  兇手行 L82）；`OfflineVoiceInput.kt`
+  `9a2937f74446484f353ee826ce69b3305bf13af1`（呼叫方 L450／L491）；
+  `VoiceModels.kt` `b6ca25cdf14a1596317bc58cd735070faf76e841`
+  （`dir` L147–148，`BUILTIN_DIR_NAME` L43）。
+- H1 鏈：`csrc/file-utils.cc`（絕對路徑警告＋`exit(-1)`；PR #2564，
+  2025-09-05，commit 4167b86c，issue #2562）；`kotlin-api/OfflineRecognizer.kt`
+  （init 分流）；`jni/offline-recognizer.cc`（newFromAsset）。
+  詳見 v1.0.45 卡 §3。
+- T1 第九輪：prepare-copy 1546ms、engine-create 6238ms、0.wav
+  781ms 29 字、1.wav 780ms 26 字、done 7826ms
+  （`hidden/v145-work/report.md` §2、`impl/voice-logs-9/voice145-t1.log`）。
+- T2 兩次坐實、T3a 兩次同款死（第八、九輪；
+  `impl/voice-logs-8/`、`voice-logs-9/` 的 `t2.log`／`t3a.log`）。
+- Host 探針第九輪：engine-create 911ms、0.wav 78ms 29 字、1.wav
+  71ms 26 字（sherpa-onnx 2.0.1、ORT 1.28.2）。
+- 模型：model.int8.onnx 81,828,675 B、tokens.txt 75,352 B
+  （`ParaformerVoiceEngine.kt` 檔頭＋v1.0.45 報告 §5）。
+- 官方預期輸出 0.wav 30 字、1.wav 24 字（sherpa 官方文件；
+  v1.0.45 卡 §4）。
+- 核心單測 147/147；探針基線檔
+  `hidden/v145-work/logs/probe*-145.log`
+  （Probe135 A–D failures=0）。
+- 紅線 qqq／zxw／shg 零候選、fan→方 #9；E 組 27 條／F 組 6 項
+  （CHECKPOINT v1.0.44／v1.0.45 節）。
+- 階段日誌五點（v1.0.27-5，`OfflineVoiceInput.kt`）。
