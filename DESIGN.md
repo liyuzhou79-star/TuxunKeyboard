@@ -5712,7 +5712,19 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 
 ### v1.0.49-8. 实现跟进（实测后补，设计卡初版按实测修正）
 
-- （空：实装时填——Probe149 diag、A 组实测排名、回归差异。）
+- 实装：2026-12-11 晚，本地 harness（沿用 v148 harness，远端 main `89665508` 原文）。`correctChunk` 顺序改为换位→删除→代换→插入，总 cap 16 不变；`neighbors()` 去 `if (strong)` 门（与 v1.0.48 被 revert 的实装同款）。
+- diag 八输入：三条预期列表逐字命中——xihuna [xihuan #1, xiuna #2, xihua #3, xihun #4, …]、xiexien [xiexine #1, …, xiexie #6, …]、zhongguoo [zhonggouo #1, …, zhongguo #5, …, zhonggupo #16]，zhonggulo 被截掉；xihua／xihun 进榜（#3／#4）。STANDARD 与 STRONG 八输入 corrections 逐字相同。
+- 长串尾部代换风险：woaizhonggup→woaizhongguo #2、buhaoyisj→buhaoyisi #2、shijiee→shijie #3，均在榜，作曲层 #1＋提示全对——§1 担心的截断没发生。
+- Probe148 A 组 19 条：12 条 #1（somen／hdn／reichang／gianqi／hisi／mingtkan／nihal 你还／cangao／vangbian／bongzuo／nenhao／mintian），16 条进前 10；aing／miu／fong 仍 MISS（已知限度）；nihal 你还 #1、你好 #3、提示 `nihal → nihai`；bqn 办 #3（基线 MISS）。
+- 核心单测：140 题跑 2 红（基线 135/135）：`correctionTierCompleteBlockXihuna`、`phraseAssemblyTailTypos`；新 5 题全绿；FuzzyPinyin139Test 32/32。
+- 回归：Probe110c 与基线逐字一致；Probe135 E 组 27 条同基线、A–D failures=0；Probe131／132 目标排名除 woaichifam 外全回基线（其余仅 top5 内重排，#1 不动）；HistoryBigram 不掉；Probe148 C 组红线全守、D 组全过、E 组全过。
+- **结论：按 §9 收回。**破在三处（见下），生产码未推、未升版（仍 10047／1.0.47）、新单测未进仓库、未派 CI。被 revert 的实装版存 `hidden/v149-work/impl/ChineseEngine-v149-REVERTED.kt`，探针日志全在 `hidden/v149-work/impl/`。
+- 破口与根因（同根：顺序重排不只决定「谁被截掉」，还决定「谁先赢」）：
+  1. woaichifam：我爱吃饭 #1→MISS，提示变 `woaichifam → woaichifa`。不是截断——新旧 corrections 列表是同一 7 项，只换了顺序（基线 [woaichifan, woaichifa, …]，本版 [woaichifa, woaichifan, …]）。根因：两纠正的 bestFreq 打平（整句都不是词典原词条，bestFreq 皆 0），`sortedByDescending` 是稳定排序，平局时保持 correctRaw 顺序，先者赢。卡 §1「整串纠正层取 bestFreq 最高者，与顺序无关」只在 bestFreq 不同时成立，平局时顺序就是胜负手。
+  2. dianbua：电话 #1→MISS，提示变 `dianbua → dianba`。是截断：新列表前 9 位被换位（3）＋删除（6）占满，代换只剩 7 位；b→h 是第 4 个字母的第 5 个邻居，排不上。基线列表 16 项里 dianhua 在 #8、dianba 不在榜；本版反过来。
+  3. `correctionTierCompleteBlockXihuna`：喜欢 #1＋提示都对，但新进榜的删除 xihua 带进 7 个词（细化／细滑／西化／西画／系花／西华／惜花）挤满 top 10，组装的西湖那掉出前 10，守卫钉断言失败。
+- 触发的 §9 条件：① 4 题红未全绿（`correctionTierCompleteBlockXihuna` 仍红）；② Probe132 目标排名未回基线（woaichifam）；另 §6 B 组验收未过（dianbua 电话 #1→MISS，15 条 Probe133 钉只剩 14 条）。
+- 下一版方向（另立设计，不在本版硬改）：顺序重排本身是「截断」与「平局先赢」两处同时失守；只调顺序救不了 woaichifam 这类平局翻转。候选路：① 纠正层胜者改按「纠正类型优先级」（如代换先于删除）或 bestFreq 打平时按类型而非列表顺序；② 分段子 cap（本卡 §1 弃用的那条路）＋平局规则；③ 换位／删除只留「目标明确」的少数位。先跑探针、再写卡。
 
 ### v1.0.49-9. 预先写好的收回规则（照 v1.0.48 §1 的规矩）
 
