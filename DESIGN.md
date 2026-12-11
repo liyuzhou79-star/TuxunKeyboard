@@ -5817,12 +5817,12 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 - 落点：`correctChunk`（`ChineseEngine.kt:700`）的换位循环与删除循环内，把 `accept(cand)` 换成 `acceptIfTargeted(cand)`——`canSegmentFully(cand)` 通过且 `bestFreqOf(cand) >= 1_000` 才计入 `out`；不通过的不占 cap 位（这就是本路修截断的办法：省出来的位全让给代换）。`bestFreqOf` 是 engine 侧新增的小函数，调 `dictionary.exact(key, 1)`（engine 本就持有 `dictionary: ConversionDictionary`，与 composer 的 `exactCached` 同源、只是不走缓存）；用户词命中同样计 MAX。代换／插入循环、`correctSyllable`、K 纠正、删除门（v1.0.32）全不动。效率：每 chunk 最多 (len−1)＋len ≈ 13 次额外查词，与现有的 `canSegmentFully` 调用同量级，D 组效率探针验 ms／键。
 - 生成顺序：v1.0.49 顺序（换位→删除→代换→插入）＋直邻进档（见 §0 共同前提）。顺序的影响变小了——换位／删除先被滤薄，总 cap 很少再截代换。
 - 逐个候选的去留（bestFreq 已知的先定，未知的点名等探针）：
-  - 确定留（bestFreq 远大于 1000，真词）：xihuan（喜欢）、xiexie（谢谢）、zhongguo（中国）。
-  - 预期掉（bestFreq＝0，无全 key 词条）：xiexine、zhonggouo、hongguoo、zongguoo、zhonguoo、iexien、xixien、xieien、xiexin、dainbua、dinabua、dianuba、ianbua、danbua、diabua、dianua、woaichifa（v1.0.49 实测已定罪：woaichifan／woaichifa bestFreq 皆 0，整句不是词典原词条——滤子用同一个 bestFreq，woaichifa 必掉）。以上若有任何一个探针报 ≥ 1000，结论重算（xiexine／zhonggouo 之流即使留下来也不影响胜者——谢谢／中国仍是 bestFreq 最高的那个，这句先写死）。
+  - 确定留（bestFreq 远大于 1000，真词）：xihuan（喜欢）、xiexie（谢谢）、xiexin（写信 83405）、zhongguo（中国）。
+  - 预期掉（bestFreq＝0，无全 key 词条）：xiexine、zhonggouo、hongguoo、zongguoo、zhonguoo、iexien、xixien、xieien、dainbua、dinabua、dianuba、ianbua、danbua、diabua、dianua、woaichifa（v1.0.49 实测已定罪：woaichifan／woaichifa bestFreq 皆 0，整句不是词典原词条——滤子用同一个 bestFreq，woaichifa 必掉）。以上若有任何一个探针报 ≥ 1000，结论重算（xiexine／zhonggouo 之流即使留下来也不影响胜者——谢谢／中国仍是 bestFreq 最高的那个，这句先写死）。
   - 探针先报 bestFreq、再判去留（5 个）：xiuna、xihua、xihun、dianba、dianbu。注：dianba 在 v1.0.49 胜出过，所以 bestFreq＞0，但量级未知（5 还是 50000）；dianbu 同理。
 - 三条预期列表（STANDARD；生成顺序同 v1.0.49，列表由去留决定）：
   - xihuna：[xihuan, （xiuna／xihua／xihun 各 iff bestFreq ≥ 1000）, ＋代换补满 16]→喜欢 #1、提示 `xihuna → xihuan`（xihuan 必留且 bestFreq 最高，与其余三者去留无关）。
-  - xiexien：[xiexie, ＋代换补满 16]（其余换位／删除预期全掉）→谢谢 #1、提示 `xiexien → xiexie`。
+  - xiexien：[xiexin, xiexie, ＋14 代换]（其余换位／删除预期全掉）→谢谢 #1、提示 `xiexien → xiexie`。
   - zhongguoo：[zhongguo, ＋代换补满 16]（其余换位／删除预期全掉）→中国 #1、无提示（回到基线；zhonggulo 代换仍在榜，提示是否触发看 pending-promotion 逻辑，探针定）。
   - dianbua：换位 3 个预期全掉；删除 ianbua／danbua／diabua／dianua 预期全掉，dianba／dianbu 至多留 2 个→换位＋删除合计 ≤ 2 位，代换拿到 ≥ 14 位，dianhua（第 11 个代换）稳进→**电话 #1，预测修复**。稳健界：dianhua 被截需要换位＋删除合计 ≥ 6 位留下来，即 9 个候选里至少 6 个 bestFreq ≥ 1000——diag 先报数，低于 6 即成立。
   - woaichifam：woaichifa 掉（bestFreq 0）→[woaichifan, woaichifama, woaichifame, woaichifami, woaichifamo, woaichifamu]→**我爱吃饭 #1、提示 `woaichifam → woaichifan`，预测修复**（竞争者被滤掉，不靠平局裁决；本路不改 composer :1131）。
