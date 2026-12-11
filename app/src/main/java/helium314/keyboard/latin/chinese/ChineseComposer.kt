@@ -194,6 +194,17 @@ class ChineseComposer(val engine: ChineseEngine) {
     }
 
     /**
+     * Copy another composer's typed-case record into this one (v1.0.53 §1附:
+     * fallback trial composers are built fresh, so their rawUpper is empty and
+     * raw candidates come back lowercase; the live composer passes itself in
+     * via composeWithFallback's caseSource and the trial copies its case).
+     */
+    fun copyCaseFrom(other: ChineseComposer) {
+        rawUpper.clear()
+        rawUpper.addAll(other.rawUpper)
+    }
+
+    /**
      * Whether the syllables can be converted using exact dictionary matches only.
      * Complete syllables must be fully covered by exact matches (user words count):
      * "woaizhongguo" converts as 我爱 + 中国 even though the whole phrase isn't
@@ -1113,6 +1124,14 @@ class ChineseComposer(val engine: ChineseEngine) {
             // words dropped later (non-confirmation) simply are not in
             // correctedResults any more, so the check below stays exact.
             val fullKeyWords = HashSet<String>()
+            // v1.0.53-1: per-word privilege — whether this block word's
+            // correction covers the whole raw input (stripped length >=
+            // raw stripped length). A deletion correction is shorter than
+            // raw and defers behind a complete raw assembly; substitution /
+            // transposition / insertion cover raw and keep the v1.0.32
+            // privilege. First adder wins, same guard as `seen`.
+            val wordCoversRaw = HashMap<String, Boolean>()
+            val rawLenStripped = raw.toString().replace("'", "").length
             // v1.0.33-5: pending-confirmation rule — a pending promotion is
             // only confirmed by a correction that adds a word for its FULL
             // corrected key, or a partial-count word that is genuinely
@@ -1125,8 +1144,9 @@ class ChineseComposer(val engine: ChineseEngine) {
             // 42360). Tracked here per correction, reset each iteration.
             var confirmCommon = false
             var confirmFullCount = -1
-            fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int) {
+            fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int, corrected: String) {
                 for (e in entries) if (seen.add(e.word)) {
+                    wordCoversRaw[e.word] = corrected.replace("'", "").length >= rawLenStripped
                     correctedResults.add(Candidate(e.word, count))
                     dictFreq[e.word] = e.freq.toLong() // v1.0.41 (P1)
                     if (count == confirmFullCount) fullKeyWords.add(e.word)
@@ -1270,7 +1290,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                 confirmFullCount = correctedSyl.size
                 for (count in counts) {
                     val key = correctedSyl.subList(0, count).joinToString(" ") { it.key }
-                    userWords?.let { addCorrected(it.exact(key, VARIANT_LIMIT), count) }
+                    userWords?.let { addCorrected(it.exact(key, VARIANT_LIMIT), count, corrected) }
                     // v1.0.34-1: a whole-input correction contributes its
                     // full-key dictionary words only when its best reading
                     // is reasonably common (corrBestFreq >=
@@ -1282,7 +1302,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                     // words are never gated: they confirm pending
                     // promotions (shijiee -> zhijiee -> 直接).
                     if (count == correctedSyl.size && corrBestFreq < CORRECTION_TIER_MIN_FREQ) continue
-                    addCorrected(exactCached(key).take(VARIANT_LIMIT), count)
+                    addCorrected(exactCached(key).take(VARIANT_LIMIT), count, corrected)
                 }
                 // v1.0.32: the corrected phrase may be a phrase, not a
                 // word ("woaizhonggup" -> "woaizhongguo" -> 我爱中国) —
@@ -1307,6 +1327,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                     if (exactCached(fullKey).isEmpty()) {
                         val assembled = assembleWithFallback(correctedSyl.map { it.key }, corrected, ::exactCached)
                         if (assembled != null && seen.add(assembled.first)) {
+                            wordCoversRaw[assembled.first] = corrected.replace("'", "").length >= rawLenStripped
                             correctedResults.add(Candidate(assembled.first, correctedSyl.size))
                             fullKeyWords.add(assembled.first)
                         }
@@ -1482,7 +1503,47 @@ class ChineseComposer(val engine: ChineseEngine) {
                             (it.text in assembledWords && (blockComplete || !assemblyStrong(it.text)))
                     }.takeIf { it >= 0 } ?: result.size
                 }
-                result.addAll(insertAt, correctedResults)
+                // v1.0.54-A (S3): split the block by per-word privilege
+                // ONLY when the split rescues a real assembly into the
+                // top-10 floor. The privileged (raw-covering) words go at
+                // insertAt exactly as before; deferred (deletion) words go
+                // one past the first assembled word's final position.
+                // Otherwise (no assembly at all, or the assembly would
+                // still land at #11 or worse after the split — meiyuo
+                // #12, tainqi #13) the split is pure list-shuffling: the
+                // assembly jump rescues nothing, and the partition itself
+                // reorders privileged singles ahead of deferred doubles
+                // (tainqi's 8 singles, dianbua's diangua words) even with
+                // no assembly. Those cases keep today's single addAll, so
+                // they are byte-identical to v1.0.52. The gate reuses the
+                // existing FLOOR_TOP = 10; no frequency gate is added or
+                // changed (an assembly-strength gate cannot separate
+                // xihuna from tainqi: ta yin qi 139430 > xi hu na 136290).
+                // Partial blocks (blockComplete == false) keep today's
+                // single addAll, as in v1.0.53. tier / blockComplete /
+                // insertAt / firstAssembled above are all computed on the
+                // whole block, untouched.
+                if (!blockComplete) {
+                    result.addAll(insertAt, correctedResults)
+                } else {
+                    val (privileged, deferred) = correctedResults.partition { wordCoversRaw[it.text] == true }
+                    val origSize = result.size
+                    // The assembly sits at firstAssembled, which is >=
+                    // insertAt whenever one exists (insertAt stops at the
+                    // first assembled word), so inserting the privileged
+                    // words shifts it to firstAssembled + privileged.size.
+                    val rescueLandsInTop10 = firstAssembled < origSize &&
+                        firstAssembled + privileged.size < FLOOR_TOP
+                    if (!rescueLandsInTop10) {
+                        result.addAll(insertAt, correctedResults)
+                    } else {
+                        result.addAll(insertAt, privileged)
+                        if (deferred.isNotEmpty()) {
+                            val deferredAt = firstAssembled + privileged.size + 1
+                            result.addAll(deferredAt, deferred)
+                        }
+                    }
+                }
             }
             // v1.0.41 (P1): overwhelming-correction promotion. Runs whenever
             // the tier ran — NOT only when it added words: for "zeh" every
@@ -1734,6 +1795,7 @@ fun composeWithFallback(
     options: PinyinOptions? = null,
     countAll: Boolean = false,
     quiet: Boolean = true,
+    caseSource: ChineseComposer? = null,
     setup: ((ChineseComposer) -> Unit)? = null
 ): Pair<ComposeOutcome, FallbackDiag> {
     fun runOnce(eng: ChineseEngine): ComposeOutcome {
@@ -1741,6 +1803,7 @@ fun composeWithFallback(
         if (options != null) c.options = options
         setup?.invoke(c)
         rawText.codePoints().forEach { c.type(it) }
+        if (caseSource != null) c.copyCaseFrom(caseSource)
         val std = eng.corrections(rawText, c.options.correction)
         return ComposeOutcome(std, c.candidates, c.candidates.firstOrNull()?.text, c.correctionHint)
     }

@@ -141,6 +141,33 @@ class ChineseComposerTest {
         assertEquals("SHI'XUE'SHENG", c.composingText)
     }
 
+    @Test fun fallbackCopiesLiveCaseFromCapsLock() {
+        // v1.0.54 B: fallback trials are built fresh, so without caseSource
+        // their raw candidates come back lowercase; the live composer passes
+        // itself in via caseSource and the trial copies its case.
+        val engine = PinyinEngine(pinyinDict)
+        val live = ChineseComposer(engine)
+        live.typeAll("QQQ")
+        assertEquals("QQQ", live.candidates.first().text)
+        val (withCase, _) = composeWithFallback("qqq", engine, caseSource = live)
+        assertEquals("QQQ", withCase.candidates.first().text)
+        val (withoutCase, _) = composeWithFallback("qqq", engine)
+        assertEquals("qqq", withoutCase.candidates.first().text)
+    }
+
+    @Test fun fallbackCopiesLiveCaseForCapsLockXihuna() {
+        // v1.0.54 B: caps-lock XIHUNA — the fallback result with caseSource
+        // must match the live composer exactly; without it the bug returns
+        // (correction fires and 喜欢 goes #1 in lowercase context).
+        val engine = PinyinEngine(pinyinDict)
+        val live = ChineseComposer(engine)
+        live.typeAll("XIHUNA")
+        val (withCase, _) = composeWithFallback("xihuna", engine, caseSource = live)
+        assertEquals(live.candidates.take(12).map { it.text }, withCase.candidates.take(12).map { it.text })
+        val (withoutCase, _) = composeWithFallback("xihuna", engine)
+        assertEquals("喜欢", withoutCase.candidates.first().text)
+    }
+
     @Test fun pinyinBackspace() {
         val c = ChineseComposer(PinyinEngine(pinyinDict))
         c.typeAll("ni")

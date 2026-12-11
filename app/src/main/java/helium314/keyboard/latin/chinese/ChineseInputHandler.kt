@@ -252,7 +252,8 @@ class ChineseInputHandler private constructor(
         var displayHint = composer.correctionHint
         if (displayHint == null && composer.engine is PinyinEngine) {
             val (outcome, _) = composeWithFallback(
-                composer.rawInput, composer.engine, composer.options, quiet = true
+                composer.rawInput, composer.engine, composer.options, quiet = true,
+                caseSource = composer
             ) { trial ->
                 trial.userWords = composer.userWords
                 trial.userPickStore = composer.userPickStore
