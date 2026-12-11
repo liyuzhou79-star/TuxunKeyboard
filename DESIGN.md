@@ -5565,7 +5565,40 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 
 ### v1.0.48-5. 实现跟进（实测后补，设计卡初版按实测修正）
 
-- （空：实装时填——Probe148 基线、A 组实测排名、回归差异。）
+- **结论先行：本版未发。**直邻进 STANDARD 实测后红线破了，按 §1「若红线破了，收回直邻（revert）、直邻打错回到已知限度，不硬撑」执行——生产码未推、未升版、未加新单测。远端 main 仍为 v1.0.47（`331af393`）。本节是实测记录，供下一版（cap／顺序另立设计）参考；§3 的排名预期凡与本节实测不符的，以本节为准（v1.0.33 前例）。
+- 基线（v1.0.47，远端 main `331af393`，本地 harness 实测，`hidden/v148-work/probe148-baseline.log`）：
+  - A 组 19 条：18 条 MISS，`hdn` 已 #2 无提示——卡 §0「全部 MISS」写得不准，`hdn` 基线就是 #2。`nihal` 基线：你还 #1＋提示 `nihal → nihai`（l→i 斜邻已进榜），你好 MISS；`nihak` 基线：你好 #1＋提示 `nihak → nihao`，你还 MISS。
+  - B 组：Probe133 A 组 15 条全进前 10（`buhaoyisj` #1＋提示；`meiyuo` 没有 #4；`zhongvuo` 中国 #2——与 `probe133-final.log` 的 #10 不同，是 v1.0.34＋多胜者层已落地的结果，以 v1.0.47 实测为准）。
+  - C 组全守住：qqq／zxw／shg 零词典词、fan 方 #9、zhun 准 #1、nhao／nihap 你好 #1、shijiee 世界 #1＋提示且实际不在列、hint-free 三条（shijiew／woaizhongguo／shijie）、woaizhonggup 我爱中国 #1＋提示、nih（fuzzy off）你好 #4、nag 那个 #1。
+  - D 组全守住：niaho／jintina／xihuna／tainqi #1＋提示；nihaoo／zhongguoo #1 无提示；zhonguo 中国 #2。
+  - 效率基线（max ms／键，首键 JIT 噪声除外）：Probe148 D 组 woaizhongguo 65／womenquchifan 79／tianqizenmeyang 74／hebeishui 70；Probe135 D 组 74／72／64／3。
+  - 核心单测基线：ChineseComposerTest 135/135、FuzzyPinyin139Test 32/32（本地 harness；卡说的 147 是 CI 口径，本地只跑这两个文件）。
+  - Probe135：A–D failures=0；E 组 27 条中 23 条已 #1（v1.0.36＋拼装修复后的状态，不是 v1.0.35 的「全 MISS」），仅 maidiandongxi／maidiancai／zuodiantie MISS，jiedianhua #2。
+  - Probe131 F 组 6 项全守（qqq／zxw／shg／zxqw／jjj／vvv 均原文首位、仅单字）；HistoryBigram：poolOf（你好，世界）＝0、poolOf（你好，中国）＝－1，带 bigram 的 shijie 世界 #1。
+- 实装后（`neighbors()` 去 `if (strong)` 门；diag 八输入两档 corrections 逐字相同，卡 §1「两档纠错行为完全相同」实测证实）：
+  - A 组 19 条：16 条进前 10（卡预期 19 条全进——未达成）；#1 共 11 条（卡预期 14 条——未达成）。逐条实测（目标词排名／提示）：
+    - #1＋提示（或无提示）如预期：somen 我们 #1＋`somen → women`；hdn 很 #1＋`hdn → hen`（基线 #2 无提示）；reichang 非常 #1＋`reichang → feichang`；gianqi 天气 #1＋`gianqi → tianqi`；hisi 意思 #1＋`hisi → yisi`；mingtkan 明天 #1＋`mingtkan → mingtian`；cangao 蛋糕 #1、无提示；vangbian 方便 #1＋`vangbian → fangbian`；bongzuo 工作 #1＋`bongzuo → gongzuo`；nenhao 很好 #1、无提示；mintian 今天 #1、无提示（卡预期前 3——实测更好，明天 #2 是模糊读法）。
+    - 进前 10 但非 #1（改卡，接受）：bqn 办 #3＋`bqn → ban`（半 #2 在前，同 key「ban」频度序，卡本条已写「首词以词典频度为准」）；bzn 办 #2＋`bzn → ban`（半 #1 在前，同 key 频度序）；xje 学 #9＋`xje → xie`（谢／写在前是卡已接受的对头）；xhuo 说 #6＋`xhuo → shuo`（现货等在前）。
+    - 预期被推翻（改卡）：nihal 你好 #3＋提示 `nihal → nihai`（卡预期 #1、无提示——双双不符：l→i 直邻使 nihai 进 STANDARD，你还 363690 频度高于你好 332885，纠正层按 bestFreq 取 nihai 为胜者，提示跟胜者走；你好靠逐音节纠正进 #3）；nihak 你好 #3＋提示 `nihak → nihai`（卡预期 #1＋提示 `nihak → nihao`、你还在后——正好反过来：k→i 直邻的你还胜出，k→o 斜邻的你好排 #3；§3 C 组「k→o 斜邻仍是你好」与「你好比你还更可能是 nihak 的本意」的论证均被实测推翻）。
+    - 仍 MISS（基线也是 MISS，本版没修好它；机制见下「定罪」）：aing 请 MISS＋提示 `aing → iang`（卡预期前 10）；miu 就 MISS、无提示（卡预期前 3＋提示 `miu → jiu`）；fong 容 MISS＋提示 `fong → cong`（卡预期前 10）。
+  - B 组：15 条目标排名全守住；top5 内有新直邻纠正词进入低位（xituan 习惯 #2、henbao 很高 #3、xihkan 心坎／新刊），目标仍 #1。
+  - C 组：全守住（同基线；nihak 见 A 组备注）。
+  - D 组：破两处——xihuna 喜欢 #1＋提示 → MISS（top12 全无）；zhongguoo 中国 #1 无提示 → #5＋提示 `zhongguoo → zhonggulo`。其余守住（niaho／jintina／tainqi #1＋提示；nihaoo #1 无提示；zhonguo 中国 #2）。
+  - 效率：Probe148 D 组 72／66／70／8ms；Probe135 D 组 67／63／71／62ms，同量级。
+  - HistoryBigram：与基线一致（poolOf 0／－1，shijie 世界 #1）。
+- 回归（与 v1.0.47 基线逐字比对，除毫秒噪声）：
+  - Probe110c：逐字一致。Probe135：逐字一致（A–D failures=0；E 组 27 条同基线）。
+  - Probe131：破一处——xihuna 喜欢 #1 → MISS；另有 7 处 top5 内重排，目标排名不变（xihuan 四环进 #4、nihao 你要进 #2、zhongguo 重托进 #3、mingtian 惊天／景天进 #3／#4、yihou 已有进 #2、shangban 伤感进 #5、gaoxing 套型进 #5——均为新直邻逐音节纠正进榜，#1 未动）。
+  - Probe132：破一处——xiexien 提示 `xiexien → xiexie` → NONE，且谢谢由 #1 → MISS（top12 全无）；另 shangban top5 伤感进 #5（#1 未动）。
+  - Probe133：目标排名全守住；top5 内重排 4 处（xihkan 心坎／新刊、xituan 习惯 #2、henbao 很高 #3、ganhei 炭黑 #4）。
+- 定罪（diag：`corrections()` 列表基线 vs 实装后，`hidden/v148-work/probe148diag-*.log`）：
+  - 挤出（cap 16，根因）：`correctChunk` 先产代换、满 16 即返，换位／删除／插入排在后面。xihuna 基线 STANDARD 列表 16 位中换位 xihuan 占第 15 位；实装后新增直邻代换（sihuna、xiyuna、xinuna…）占满 16 位，换位永不生成。xiexien 基线删除 xiexie 占第 16 位；实装后被挤出。zhongguoo 基线删除 zhongguo 占第 13 位；实装后列表满于 zhonguoo（删 g），删 o 的 zhongguo 永不生成，胜者变为直邻代换 zhonggulo（中古）。
+  - 单胜者层：aing／fong 的目标纠正（qing／rong）已进 corrections 列表（第 2／第 3 位），但纠正层只取 bestFreq 最高的一个纠正（iang 的养／cong 的从胜出），目标永不进榜——与 zhongvuo（众多 500365 vs 中国 500000）同款 tier 限制，v1.0.33 已定性为另案。
+  - exactlyConvertible 门：miu 的 jiu 已进列表第 2 位，但 miu 本身可读为谬／缪，整串层不跑；单音节不跑逐音节纠正。
+  - bestFreq 定胜者：nihal／nihak 的 corrections 列表中 nihao 与 nihai 都在，层按 bestFreq 取 nihai（你还 363690 ＞ 你好 332885），提示跟胜者走。
+- 本地核心单测（实装后）：ChineseComposerTest 135 题中 4 题红——`correctionTierCompleteBlockXihuna`、`typoCorrectionStandardTransposition`（xihuna）、`typoCorrectionStandardDeletion`（zhongguoo 提示变 `zhongguoo → zhonggulo`）、`correctionStrongNihakToNihai`（STANDARD 段：你还 #1 而非你好）。其余 131 题绿；FuzzyPinyin139Test 32/32 绿。
+- 决定：按 §1 revert——生产码一行未推（`neighbors()` 的 `if (strong)` 门已在本地恢复原样，远端 main 未动）；不升版（仍 10047／1.0.47）；新单测（somen／reichang／gianqi＋nihal／nihak）未写进仓库——它们钉的是未落地的行为，写了也是红。被 revert 的实装版存于 `hidden/v148-work/ChineseEngine-v148-REVERTED.kt`，探针日志全在 `hidden/v148-work/`（`probe148-*.log`、`Probe1*-fixed.log`、`probe148diag-*.log`、`core-fixed.log`）。
+- 下一版前置（v1.0.49 或纠错重设计版）：① cap／顺序另立设计：代换满 16 即返的顺序必须改（换位／删除／插入留位，或 cap 分段），否则直邻永远挤掉换位／删除——这是本版卡死的根因；② 单胜者纠正层是否改多胜者（aing／fong／zhongvuo 同款）；③ nihal／nihak 的「你好 vs 你还」以实测为准重写预期（你还频度更高，胜者就是你还——若产品上坚持你好 #1，须另立规则，不是邻接表能给的）；④ miu 的 exactlyConvertible 门＋单音节逐音节纠正是否放开（另案）。
 
 ### 诚实边界
 
