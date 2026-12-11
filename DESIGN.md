@@ -9307,7 +9307,59 @@ census 行數不變（neng 的 FB 行本來就不進 census 計數，見 CHECKPO
 
 ## §4 探针跟进（探针工填）
 
-（待填）
+- 实装：`hidden/v161-work/impl/port-v161.py`（G1a／G1b／G2 三处锚点断言全过）
+  ＋`hidden/v161-work/impl/ChineseComposer-v161prod.kt`（2430→2469 行）。
+  M0″：两处 `bandAbsFloor` 改为 `VARIANT_LIMIT * CONFIRM_MIN_FREQ`
+  （8×100,000＝800,000）；M2″：分支门口加 `m2GateMax()`，
+  门为 `PROMOTION_RATIO * VARIANT_LIMIT * FLOOR_TOP`（5×8×10＝400×）
+  乘 rawBestFreq；M1′ 一字未动。六个生产频度门值一字未动；
+  零写死候选（新行字串字面量核对 0 处）；DIAG 插桩零进生产档
+  （唯一一处 "Diag" 字样是 v1.0.58 既有注释 Diag154g）。
+- 三条全中（对生产 v1.0.58 基线实测）：
+  aing→请 **#1**（养 #2、阿英 #3，top12＝[请, 养, 阿英, 答应, 打赢, 那英, 轻, 清,
+  青, 情, 庆, 晴]，庆 #11、晴 #12，hint `aing → qing`，fullN=27，insertAt=4）；
+  miu→就 **#4**（谬 #1、缪 #2 不动，有 #3，目 #19、母 #20，hint `miu → iu`，
+  fullN=49，insertAt=2，block＝[有, 就, 又, 九, 由, 酒, 友, 久]）；
+  fong→容 **#6**（top5＝[富翁, 从, 动, 同, 公] 不动，荣 #11、聪 #12，
+  hint `fong → cong`，fullN=49，insertAt=0，
+  head12＝[富翁, 从, 动, 同, 公, 容, 匆, 东, 通, 工, 荣, 聪]）。
+- xhuan 全表 n=29 与 v1.0.58 基线**逐字相同**（hint `xhuan → zhuan` 不变）；
+  bangfa 全表 n=54 三边（基线／v160／v1.0.61）逐字相同。
+- BAND-SUMMARY（800,000 栏）：multiGe3＝[fong{cong:3173776, dong:3073269,
+  tong:2614683, gong:2055138, rong:1038318}] **仅一项**；
+  twoMember＝[xje{xie:3752167, xue:2566533}, xhuan{zhuan:1276312, chuan:1034638}]；
+  singleOrEmpty＝**369**（总计 372）。500,000 栏对照：
+  multiGe3＝[fong, xhuan]、twoMember＝[bangfa, xje, meiyuo, zhongvuo]、
+  singleOrEmpty＝366，与 v160 实测逐字相同。
+- M2-SUMMARY：triggers＝**[miu] 仅一项**；minRawMargin 仍为 **1.06x@run**；
+  17 个 M2-16 项的 rawBestFreq／gateMax／best 比值与卡 §1.2 的表逐项相同
+  （miu 1,138.49×、neng 154.70×，其余 15 个最高是 run 40.53×；
+  每项 oldAdmit 首项即 gateMax，已逐项核对）。
+- neng 回到基线：hint null、fullN=11、top5＝[冷, 能, 愣, 嫩, 楞]、嗯不出 top12；
+  Probe131 与基线零内容差异（v1.0.60 仅有的两行差异已消失）。
+- Probe148 A **12 条 #1、进前 10 19 条**；B **28 条全进前 10**
+  （meiyuo 没有 #4，top5＝[美国, 没过, 每过, 没有, 煤油]）；
+  Probe154 与基线零差异；Probe131／132／133／135、probe110c／tail／
+  dianbua／woaichifam／probe148x 零内容差异；core **OK (142)**；
+  Fuzzy **32/32**；fb-census 新解析器 **474 行／366 唯一输入／660／1.39／11／118**，
+  与基线逐字相同；计时同量级（Probe152timing pass 2：78/87/91/62ms，
+  基线 9/54/70/5ms，同数十 ms 量级）。
+- 触发清单：M1′ 准入仅 aing（准入 qing，keyOnlyInputs=4）；
+  M2″ 单音节分支触发仅 miu；主层 ≥3 成员 band 仅 fong（5 纠正）；
+  xje 的 band 只有 {xie, xue} 2 个成员，无第 3 个；
+  din 顶／丁／盯／订在 top12 内、hint null、准入集为空；
+  nizho hint null、准入集为空；C 组 xing／sheng／zhang／fang 名次不动
+  （心 #12、深 #4、站 #7、饭 #11）；F 组红线守住。
+- ≥／＞ 取等对照：`ChineseComposer-v161prod-gt.kt` 与生产档只差 2 行
+  （两处 `>= bandAbsFloor` → `> bandAbsFloor`），全套电池重跑完：
+  **15 腿内容全部一致**（core／fuzzy 只差 JUnit `Time:` 计时行
+  3.297s vs 5.398s、0.315s vs 0.589s，结果同为 OK (142)／OK (32)）——
+  取等确实不决定任何结果，800,000 栏上下最近的成员是 meiguo 864,762
+  与 xihuan 501,039，无恰等项（与卡 §1.0 的预测一致）。
+- 驗證方法（本地，全套）：verify-harness（生產碼＋142 題生產單測＋
+  quiet=false＋`.map { it.text }` 適配）對生產基線 harness；
+  日誌在 `hidden/v161-work/impl/verify/logs/`（*-v161.log）與
+  `hidden/v161-work/impl/verify-gt/logs/`（*-v161gt.log，取等對照）。
 
 ## §5 收回条件（任一预设不符即报红，不放宽验收线）
 

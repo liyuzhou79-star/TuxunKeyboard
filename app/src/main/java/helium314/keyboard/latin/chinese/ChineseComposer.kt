@@ -1401,6 +1401,69 @@ class ChineseComposer(val engine: ChineseEngine) {
             val userHit = userWords?.exact(key, 1)?.isNotEmpty() == true
             userHit || (exactCached(key).firstOrNull()?.freq ?: 0) >= CORRECTED_MIN_FREQ
         }
+        // v1.0.59 (M0): per-word correction bookkeeping for the block sort
+        // below and for the single-syllable branch (M2). wordCorrection /
+        // wordCorrectionRank record which correction added each block word
+        // and the word's index inside that correction's taken entries
+        // (assembled words count as rank 0, their correction's first word);
+        // corrBestFreqByCorrection records each correction's bestFreq from
+        // the ranked list. First adder wins, same guard as `seen`.
+        val wordCorrection = HashMap<String, String>()
+        val wordCorrectionRank = HashMap<String, Int>()
+        val corrBestFreqByCorrection = HashMap<String, Int>()
+        // v1.0.59 (M0): block-internal band + first-word-first ordering.
+        // topBest is the highest corrBestFreq among corrections that
+        // contributed words to this block; a correction is a comparable
+        // rival (in-band) when its bestFreq is within PROMOTION_RATIO of
+        // topBest (the same 5x "overwhelming" line P1 already uses, in
+        // reverse: beyond 5x is the long tail and does not join the
+        // first-word race). Within one syllable count, in-band words come
+        // first, ordered by rank inside their correction then by correction
+        // bestFreq; out-of-band words keep their insertion order untouched
+        // (their sort keys are all equal, so the stable sort never moves
+        // them — that is what keeps dianbua byte-identical).
+        // v1.0.61 (M0''): the band's absolute floor moves 500,000 ->
+        // 800,000 — VARIANT_LIMIT * CONFIRM_MIN_FREQ (8 x 100,000, a
+        // derived floor from existing constants, no gate value changed).
+        // 500,000 was a v1.0.60 draft floor that never shipped: xhuan's
+        // xihuan (501,039) cleared it by 0.2%, so xhuan's 3-member band
+        // still started and its chuan words interleaved into the zhuan
+        // group (12th-24th places of the full table). 800,000 kills
+        // xihuan (-37.4%) and keeps fong's rong (1,038,318, +29.8%):
+        // the window (501,039, 1,038,318) is 2.07x wide and 800,000 sits
+        // 10.9% off its geometric midpoint. The floor may live in this
+        // shared function: it cannot hurt miu (iu / jiu are far above
+        // it) — only the count gate (F2) must stay out of here.
+        fun sortCorrectedBlock(block: ArrayList<Candidate>) {
+            val topBest = block.maxOfOrNull { corrBestFreqByCorrection[wordCorrection[it.text]] ?: 0 } ?: 0
+            val bandFloor = topBest.toLong() / PROMOTION_RATIO
+            val bandAbsFloor = VARIANT_LIMIT * CONFIRM_MIN_FREQ
+            fun inBand(cand: Candidate): Boolean {
+                val bf = corrBestFreqByCorrection[wordCorrection[cand.text]] ?: 0
+                return bf.toLong() >= bandFloor && bf.toLong() >= bandAbsFloor
+            }
+            block.sortWith(
+                compareByDescending<Candidate> { it.syllables }
+                    .thenBy { if (inBand(it)) 0 else 1 }
+                    .thenBy { if (inBand(it)) wordCorrectionRank[it.text] ?: 0 else 0 }
+                    .thenByDescending { if (inBand(it)) corrBestFreqByCorrection[wordCorrection[it.text]] ?: 0 else 0 }
+            )
+        }
+        // v1.0.61 (M0''): band member count — distinct corrections in this
+        // block that are in-band (ratio floor AND absolute floor, same
+        // definition as inBand above, floor now 800,000 = 8 x 100,000).
+        // Used ONLY by the main-tier call site (F2 below); the M2 branch
+        // must NOT apply it (miu's band {iu, jiu} has just 2 members and
+        // still has to reorder).
+        fun bandMemberCount(block: ArrayList<Candidate>): Int {
+            val topBest = block.maxOfOrNull { corrBestFreqByCorrection[wordCorrection[it.text]] ?: 0 } ?: 0
+            val bandFloor = topBest.toLong() / PROMOTION_RATIO
+            val bandAbsFloor = VARIANT_LIMIT * CONFIRM_MIN_FREQ
+            return block.mapNotNull { wordCorrection[it.text] }.toSet().count { corr ->
+                val bf = corrBestFreqByCorrection[corr] ?: 0
+                bf.toLong() >= bandFloor && bf.toLong() >= bandAbsFloor
+            }
+        }
         if (options.correction != CorrectionStrength.OFF && !allCaps && (!exactlyConvertible(syl, dict, ::exactCached, fullPrefix) || tailTypo || keyOpensGate)) {
             val correctedResults = ArrayList<Candidate>()
             // v1.0.36-0: words of the correction block that cover their
@@ -1433,8 +1496,10 @@ class ChineseComposer(val engine: ChineseEngine) {
             var confirmCommon = false
             var confirmFullCount = -1
             fun addCorrected(entries: List<ConversionDictionary.Entry>, count: Int, corrected: String) {
-                for (e in entries) if (seen.add(e.word)) {
+                for ((rank, e) in entries.withIndex()) if (seen.add(e.word)) {
                     wordCoversRaw[e.word] = corrected.replace("'", "").length >= rawLenStripped
+                    wordCorrection[e.word] = corrected // v1.0.59 (M0)
+                    wordCorrectionRank[e.word] = rank // v1.0.59 (M0)
                     correctedResults.add(Candidate(e.word, count))
                     dictFreq[e.word] = e.freq.toLong() // v1.0.41 (P1)
                     if (count == confirmFullCount) fullKeyWords.add(e.word)
@@ -1459,15 +1524,6 @@ class ChineseComposer(val engine: ChineseEngine) {
                 corrected to bestFreq
             }
             val (keyRanked, genericRanked) = rankedAll.partition { (corrected, _) -> corrected in keySet }
-            // v1.0.50 route1: tie-break only — when two generic corrections
-            // share bestFreq, the correction TYPE decides (substitution >
-            // transposition > deletion > insertion); bestFreq stays the
-            // primary key. Stable sort keeps list order for full ties.
-            val rawText = raw.toString()
-            val ranked = keyRanked + genericRanked.sortedWith(
-                compareByDescending<Pair<String, Int>> { it.second }
-                    .thenBy { typeRank(it.first, rawText) }
-            )
             // v1.0.41 (G1b, second half): when the gate opened ONLY because
             // a K correction exists — the input is exactly convertible and
             // there is no tail typo — generic corrections still face the
@@ -1479,6 +1535,52 @@ class ChineseComposer(val engine: ChineseEngine) {
             // the whole top 12 and pushed 顶/丁/盯/订 out of it.
             val keyOnly = keySet.isNotEmpty() &&
                 exactlyConvertible(syl, dict, ::exactCached, fullPrefix) && !tailTypo
+            // v1.0.59 (M1): in keyOnly mode a generic correction is admitted
+            // when its bestFreq is at least PROMOTION_RATIO times the best K
+            // bestFreq (same 5x line P1 uses, borrowed not retuned): for
+            // "aing" only qing (8,563,750 >= 5 x 1,019,753) passes, so the
+            // admitted set is the trigger list — any other input showing up
+            // here is a red. keyBestFreq is 0 only when there is no K
+            // correction at all, and then nothing is admitted (fail-closed).
+            // v1.0.60 (M1'): admission gains an absolute floor — a generic
+            // correction is admitted only when its bestFreq is ALSO at
+            // least 10 * CONFIRM_MIN_FREQ (10 x 100,000 = 1,000,000, a
+            // derived floor from an existing constant, no gate value
+            // changed). The 5xK line alone follows K down: with a weak K
+            // (nizho, K 20,000, 5x bar just 100,000) an ordinary generic
+            // (nizhi 169,005) walked in and reddened core. qing
+            // (8,563,750) clears both bars; nizhi does not.
+            val keyBestFreq = keyRanked.maxOfOrNull { it.second } ?: 0
+            val (admittedGeneric, restGeneric) = genericRanked.partition { (_, bestFreq) ->
+                keyOnly && keyBestFreq > 0 && bestFreq.toLong() >= PROMOTION_RATIO * keyBestFreq.toLong() &&
+                    bestFreq.toLong() >= (10 * CONFIRM_MIN_FREQ).toLong()
+            }
+            val admittedSet = admittedGeneric.map { it.first }.toSet()
+            // v1.0.50 route1: tie-break only — when two generic corrections
+            // share bestFreq, the correction TYPE decides (substitution >
+            // transposition > deletion > insertion); bestFreq stays the
+            // primary key. Stable sort keeps list order for full ties.
+            val rawText = raw.toString()
+            // v1.0.59 (M1): in keyOnly mode the admitted generics sort in the
+            // same field as the K corrections, by bestFreq (no longer two
+            // concatenated runs) — qing (8,563,750) lands ahead of iang
+            // (1,019,753) on frequency alone, not by fiat. Outside keyOnly
+            // mode the construction is exactly today's: K in correctRaw
+            // order, generics after, by bestFreq.
+            val ranked = if (keyOnly) {
+                (keyRanked + admittedGeneric).sortedWith(
+                    compareByDescending<Pair<String, Int>> { it.second }
+                        .thenBy { typeRank(it.first, rawText) }
+                ) + restGeneric.sortedWith(
+                    compareByDescending<Pair<String, Int>> { it.second }
+                        .thenBy { typeRank(it.first, rawText) }
+                )
+            } else {
+                keyRanked + genericRanked.sortedWith(
+                    compareByDescending<Pair<String, Int>> { it.second }
+                        .thenBy { typeRank(it.first, rawText) }
+                )
+            }
             // v1.0.7-1.2: the best-ranked correction may add no new word while
             // its best word is already shown — e.g. "shijiee" -> "shijie":
             // 世界 is already in the list, so the old rule fell through to
@@ -1526,7 +1628,9 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // v1.0.41 (G1b): in key-only mode a generic correction never
                 // runs at all — it must not consume the first-valid slot,
                 // set a pending hint, or add words.
-                if (keyOnly && corrected !in keySet) continue
+                // v1.0.59 (M1): except an admitted generic (see above): it
+                // runs exactly like a K correction.
+                if (keyOnly && corrected !in keySet && corrected !in admittedSet) continue
                 val correctedSyl = engine.segment(corrected)
                 if (correctedSyl.isEmpty()) continue
                 // v1.0.20: a corrected syllable counts as real when it is
@@ -1565,6 +1669,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // for a merely-typing input.
                 val allowAssembly = firstValidCorrection
                 firstValidCorrection = false
+                corrBestFreqByCorrection[corrected] = corrBestFreq // v1.0.59 (M0): band arithmetic reads this
                 val before = correctedResults.size
                 // v1.0.33-5: the tier is no longer single-winner — a later
                 // correction still contributes its full-key words
@@ -1620,6 +1725,8 @@ class ChineseComposer(val engine: ChineseEngine) {
                         val assembled = assembleWithFallback(correctedSyl.map { it.key }, corrected, ::exactCached)
                         if (assembled != null && seen.add(assembled.first)) {
                             wordCoversRaw[assembled.first] = corrected.replace("'", "").length >= rawLenStripped
+                            wordCorrection[assembled.first] = corrected // v1.0.59 (M0): assembled counts as its correction's first word
+                            wordCorrectionRank[assembled.first] = 0 // v1.0.59 (M0)
                             correctedResults.add(Candidate(assembled.first, correctedSyl.size))
                             fullKeyWords.add(assembled.first)
                         }
@@ -1708,7 +1815,25 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // one-character "zhong" words). Stable, so equal-length
                 // words keep their order (correction rank, then frequency
                 // within a key). Sorted once, before insertAt is computed.
-                correctedResults.sortByDescending { it.syllables }
+                // v1.0.59 (M0): syllable count stays the primary key; within
+                // one count, in-band corrections' first words come first (see
+                // sortCorrectedBlock above the tier); out-of-band words keep
+                // insertion order.
+                // v1.0.60 (M0'): the count gate lives ONLY here, at the
+                // main-tier call site — never inside sortCorrectedBlock
+                // itself. A band of 1-2 corrections keeps the whole block
+                // in its original insertion order (today's plain syllable
+                // sort): two corrections' first words swapping seats is
+                // exactly what flipped xje / hisi / nihai / vuojia in
+                // v1.0.59, while fong's 5-member band still starts. The M2
+                // branch calls sortCorrectedBlock directly (no gate):
+                // miu's band {iu, jiu} has only 2 members and must still
+                // reorder, or 就 would fall to #11.
+                if (bandMemberCount(correctedResults) >= 3) {
+                    sortCorrectedBlock(correctedResults)
+                } else {
+                    correctedResults.sortByDescending { it.syllables }
+                }
                 // Correction is the fallback tier: it goes after the full-length
                 // exact/fuzzy/prefix candidates, ahead of shorter partial matches,
                 // never ahead of a full exact match (v1.0.2-4.3).
@@ -1893,6 +2018,173 @@ class ChineseComposer(val engine: ChineseEngine) {
                         hint = "${engine.rawText(raw.toString())} → ${engine.rawText(firstCorrected)}"
                     }
                 }
+            }
+            // v1.0.59 (M1, step 3): keyOnly-generic promotion, AFTER P1 (the
+            // order is load-bearing: P1 first moves the K best word — 养 —
+            // to #1, and only then is the generic judged against it. The
+            // other way round P1's 5x test would read against 请's
+            // 8,563,750 and go out, leaving 养 buried). Same move, same
+            // ratio as P1: if the best admitted generic's best word is at
+            // least PROMOTION_RATIO times as frequent as the current #1
+            // word, move it to #1 and rename the hint after it.
+            if (keyOnly) {
+                val bestAdmitted = admittedGeneric.maxByOrNull { it.second }
+                if (bestAdmitted != null) {
+                    val (genCorrected, genBestFreq) = bestAdmitted
+                    val genKeyStr = engine.segment(genCorrected).joinToString(" ") { it.key }
+                    val genBestWord = userWords?.exact(genKeyStr, 1)?.firstOrNull()?.word
+                        ?: exactCached(genKeyStr).firstOrNull()?.word
+                    val genTopWord = result.firstOrNull()?.text
+                    val genTopFreq = genTopWord?.let { dictFreq[it] }
+                    if (genBestWord != null && genTopWord != null && genTopFreq != null &&
+                        genBestFreq.toLong() >= PROMOTION_RATIO * genTopFreq) {
+                        val at = result.indexOfFirst { it.text == genBestWord }
+                        if (at >= 0) {
+                            if (at > 0) {
+                                val moved = result.removeAt(at)
+                                result.add(0, moved)
+                            }
+                            hint = "${engine.rawText(raw.toString())} → ${engine.rawText(genCorrected)}"
+                        }
+                    }
+                }
+            }
+        }
+        // v1.0.59 (M2): single-syllable correction branch. Runs ONLY when the
+        // whole-string tier above did not run at all — the input reads fine
+        // as typed (exactlyConvertible), has no tail typo, and no K
+        // correction opened the gate — AND the raw input is a single
+        // complete syllable ("miu" -> 谬/缪). Multi-syllable readable input
+        // (你好/中国/我爱吃饭...) never enters here, and neither does input
+        // the tier already handled: the two branches are mutually
+        // exclusive, this is not a widening of the tier's gate (widening
+        // it would run generic corrections for every readable input).
+        // Same admission as the tier, plus one 5x bar against the raw
+        // reading: a correction must be exactly convertible, its bestFreq
+        // at least CORRECTION_TIER_MIN_FREQ, and at least PROMOTION_RATIO
+        // times the raw bestFreq (miu: 5 x 15,676 = 78,380 — iu and jiu
+        // pass, the long tail does not).
+        // v1.0.60 (M2'): the branch gate gains a raw rarity cap — it opens
+        // only when the raw syllable itself is rare, rawBestFreq <=
+        // 1 * CONFIRM_MIN_FREQ (1 x 100,000 = 100,000, a derived cap from
+        // an existing constant, no gate value changed). miu's raw (谬
+        // 15,676) is 6.38x under the cap; the 16 common single syllables
+        // that fired in v1.0.59 (chi / shui / yue / dou / neng / zao /
+        // sun / cun / dun / gun / hun / kun / run / tun / xun / chun)
+        // are all common readings and stay shut. Branch-internal
+        // admission, ranking and insertion are untouched.
+        // Only same-syllable-count
+        // corrections count (an insertion like mibu spells two syllables
+        // and belongs to the whole-string tier, not here). Words land in
+        // the same M0-sorted block, inserted right after the raw exact
+        // words (same insertAt rule as the tier — a correction never
+        // overtakes a full exact match), with the hint named after the
+        // first correction that adds words. No P1 promotion runs here:
+        // there is no K correction for firstKey to point at, and 就's
+        // seat comes from the M0 sort alone.
+        // v1.0.60 (M2'): raw bestFreq for the rarity cap above. A local
+        // fun so the lookups only run when every earlier gate condition
+        // already passed (&& short-circuits); the branch body below still
+        // computes the same value the v1.0.59 way. Declared before use:
+        // local funs cannot be forward-referenced.
+        fun m2RawBestFreq(): Int {
+            val key = syl.joinToString(" ") { it.key }
+            return maxOf(
+                userWords?.exact(key, 1)?.firstOrNull()?.freq ?: 0,
+                exactCached(key).firstOrNull()?.freq ?: 0
+            )
+        }
+        // v1.0.61 (M2''): best-correction ratio gate — the branch opens
+        // only when the best single-syllable exactly-convertible
+        // correction towers over the raw reading by at least
+        // PROMOTION_RATIO * VARIANT_LIMIT * FLOOR_TOP (5 x 8 x 10 =
+        // 400x, a derived bar from existing constants, no gate value
+        // changed). The raw cap alone could not tell miu (15,676) from
+        // neng (59,336): both sit under 100,000. The ratio can: miu's
+        // best (iu 17,847,013) is 1,138.49x its raw, neng's best (eng
+        // 9,179,528) only 154.70x. gateMax is the max bestFreq over the
+        // candidate set the admission step sees BEFORE the 5x raw bar —
+        // single-syllable and exactlyConvertible corrections only, same
+        // bestFreq definition as the branch body below (a user hit counts
+        // as Int.MAX_VALUE). This gate lives ONLY here, at the branch
+        // mouth: it decides whether the branch opens, never which
+        // correction is admitted — hanging it on per-correction
+        // admission would drop miu's fullN 49 to 18 and push 目/母 out
+        // of the top 12. Declared before use: local funs cannot be
+        // forward-referenced. It runs only when the raw cap already
+        // passed (&& short-circuits).
+        fun m2GateMax(): Int {
+            var best = 0
+            for (corrected in engine.corrections(raw.toString(), options.correction)) {
+                val correctedSyl = engine.segment(corrected)
+                if (correctedSyl.size != 1) continue
+                if (!correctedSyl.all { engine.isSyllable(it.key) }) continue
+                if (!exactlyConvertible(correctedSyl, dict, ::exactCached)) continue
+                val key = correctedSyl.joinToString(" ") { it.key }
+                val userHit = userWords?.exact(key, 1)?.isNotEmpty() == true
+                val bf = if (userHit) Int.MAX_VALUE
+                    else exactCached(key).firstOrNull()?.freq ?: 0
+                if (bf > best) best = bf
+            }
+            return best
+        }
+        if (options.correction != CorrectionStrength.OFF && !allCaps &&
+            exactlyConvertible(syl, dict, ::exactCached, fullPrefix) && !tailTypo && !keyOpensGate &&
+            syl.size == 1 && lastSyl.complete && m2RawBestFreq() <= 1 * CONFIRM_MIN_FREQ &&
+            m2GateMax().toLong() >= PROMOTION_RATIO * VARIANT_LIMIT * FLOOR_TOP * m2RawBestFreq().toLong()) {
+            val rawKey = syl.joinToString(" ") { it.key }
+            val rawBestFreq = maxOf(
+                userWords?.exact(rawKey, 1)?.firstOrNull()?.freq ?: 0,
+                exactCached(rawKey).firstOrNull()?.freq ?: 0
+            )
+            val m2Block = ArrayList<Candidate>()
+            fun addM2(entries: List<ConversionDictionary.Entry>, corrected: String) {
+                for ((rank, e) in entries.withIndex()) if (seen.add(e.word)) {
+                    wordCorrection[e.word] = corrected
+                    wordCorrectionRank[e.word] = rank
+                    m2Block.add(Candidate(e.word, 1))
+                    dictFreq[e.word] = e.freq.toLong()
+                }
+            }
+            // Same ranking as the tier's generic list: bestFreq first
+            // (typeRank breaks ties), so the insertion order — and the
+            // first correction that adds words, which names the hint — is
+            // the tier's order, not the generator's.
+            val m2Ranked = engine.corrections(raw.toString(), options.correction).map { corrected ->
+                val key = engine.segment(corrected).joinToString(" ") { it.key }
+                val userHit = userWords?.exact(key, 1)?.isNotEmpty() == true
+                val bestFreq = if (userHit) Int.MAX_VALUE
+                    else exactCached(key).firstOrNull()?.freq ?: 0
+                corrected to bestFreq
+            }.sortedWith(
+                compareByDescending<Pair<String, Int>> { it.second }
+                    .thenBy { typeRank(it.first, raw.toString()) }
+            )
+            for ((corrected, corrBestFreq) in m2Ranked) {
+                val correctedSyl = engine.segment(corrected)
+                if (correctedSyl.isEmpty()) continue
+                if (!correctedSyl.all { engine.isSyllable(it.key) }) continue
+                if (correctedSyl.size != 1) continue
+                if (!exactlyConvertible(correctedSyl, dict, ::exactCached)) continue
+                if (corrBestFreq < CORRECTION_TIER_MIN_FREQ) continue
+                if (rawBestFreq <= 0 || corrBestFreq.toLong() < PROMOTION_RATIO * rawBestFreq.toLong()) continue
+                corrBestFreqByCorrection[corrected] = corrBestFreq
+                val fullKey = correctedSyl.joinToString(" ") { it.key }
+                val before = m2Block.size
+                userWords?.let { addM2(it.exact(fullKey, VARIANT_LIMIT), corrected) }
+                addM2(exactCached(fullKey).take(VARIANT_LIMIT), corrected)
+                if (m2Block.size > before && hint == null) {
+                    hint = "${engine.rawText(raw.toString())} → ${engine.rawText(corrected)}"
+                }
+            }
+            if (m2Block.isNotEmpty()) {
+                sortCorrectedBlock(m2Block)
+                val m2Tier = maxOf(syl.size, m2Block.maxOf { it.syllables })
+                val m2InsertAt = result.indexOfFirst {
+                    it.text.codePointCount(0, it.text.length) < m2Tier ||
+                        (it.text in assembledWords)
+                }.takeIf { it >= 0 } ?: result.size
+                result.addAll(m2InsertAt, m2Block)
             }
         }
         // v1.0.20 never empty: while typing, the candidate strip must never
