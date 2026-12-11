@@ -6414,9 +6414,16 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 - B 件（2026-12-11，harness 本地，生产码未动；详见 `hidden/v154-work/b-caps/REPORT.md`）：**绿。拷贝口重验与 v153 逐字相同；全套电池重跑与候选电池逐字相同（除毫秒噪声）；两道新单测已在 harness 验过（core 142 题全绿）。**`caps.log` 与 v153 逐字相同：大写锁定 XIHUNA live top12＝[西湖那, 西湖, 媳妇, 吸附, 西服, 洗护, 潟湖, 稀糊, 戏服, 洗, 西, 喜]、hint NONE；FB＋caseSource top12 与 live 逐字相同、hint NONE、无采用（`adopted=PASS1`）；FB 无 caseSource 对照行复现 bug（喜欢 #1、提示 `xihuna → xihuan`）；MISS 输入 QQQ live＝[QQQ, 去, 起, 前]，FB＋caseSource 相同，无 caseSource 是小写 `qqq`。全套电池 14 腿全 exit=0，与 v153 `*-caps.log` 的 diff 只有毫秒噪声。handler 接线无法在 harness 验——harness 编译集里没有 `ChineseInputHandler`，留给实装工在真机／CI 上验。
 - C 件（2026-12-11，harness 本地，生产码未动；详见 `hidden/v154-work/c-weixing/REPORT.md`）：**红。**54 条电池全数达标（§C），但破 1（M-C1 平权翻转 7 处，Probe148 A #1 12→10 条低于 11 条线；Probe132 5 处目标排名未回基线）与破 2（M-C2 护栏过宽，第二轮已修好并实证）触发卡上两条召回线，不放宽、不出，留给 v1.0.55。M-C2 细化版已验干净，可直接带到 v1.0.55。
 
-### v1.0.54-7. 实装跟进（实装工填）
+### v1.0.54-7. 实装跟进（实装工填，2026-12-11 晚）
 
-- 待填：实装、本地验收、CI 三路、验包、发布页结果。
+- 实装（远端 main `5caed814`，父 `2f06a165`；设计卡先推 `2f06a165`，生产码后推 `5caed814`，5 档逐档重抓核对全 MATCH）：composer 以 A 件 `ChineseComposer-v154cand.kt` 为底（与 v1.0.52 生产版的 diff 只有 v153 的 5 处分流＋S3 门；与 v153cand 的 diff 只有 S3 门一处），再贴 B 件两处加法（`copyCaseFrom`＋`caseSource` 参数＋`runOnce` 内拷贝行）；handler `refresh()` 传 `caseSource = composer`；测试档加 B 的两题（`pinyinCapsLockPickKeepsRemainingCase` 之后）；`app/build.gradle.kts` 10054／1.0.54（远端确是 10052，不是 10053）。
+- **B 件 diff 有一处实测纠正（已修，CI 绿为证）：**DIFF.md 原文把 `caseSource` 加在 `setup` 之后、同时写「`setup` 必须保持最后一个参数」——两句自相矛盾。kotlinc 2.5.0 实测：尾随 lambda 绑的是最后一个参数；`caseSource` 在末位时 handler 的 `{ trial -> ... }` 会绑到 `caseSource: ChineseComposer?` 上报类型错。实装改成 `caseSource` 加在 `setup` 之前、`setup` 真保持最末（与 AGENTS.md 2026-12-03 那条教训一致：新参数放 lambda 参数之前）；handler 呼叫保持原形（具名 `caseSource = composer`＋尾随 lambda 绑 `setup`），另写最小复现验过编译＋运行。DIFF.md 原文照此理解，卡 §B 的「`setup` 之后」以本段为准。
+- 本地验收（生产码，harness `hidden/v154-work/impl/verify-harness/`，日志 `hidden/v154-work/impl/verify/logs/`）：core `OK (142 tests)`（守卫绿＋B 两题绿）；全套电池 14 腿全 exit=0，对 v1.0.52 基线的内容差只有 xihuna 三行（probe148／131／148x；probe148x top12 与卡 §A.3 逐字相同）；与 A 件电池逐字相同（除 core 140→142 与 timing 毫秒噪声）；`caps.log` 与 B 件目录逐字相同；普查 322 输入对基线 top12 差异只有 xihuna 一个，与 A 件普查逐字相同；fallback 普查 420 条 FB 行与基线逐字相同（kanweixin `restorers=anweixin adopted=trial:anweixin`、提示恢复、恢复者唯一；换位排除 95/95）；diag／guard／diag153 非 DBG 行与 A 件逐字相同、与 v152 基线逐字相同（diag 只印 top3，守卫变化在 #4，看不见）；Fuzzy 32/32。收回条件 ⑨ 不触发。
+- CI（三路皆第一轮绿）：打包 Build debug APK run 48808750834 **SUCCESS**；单测 Test build run 48808756745 **SUCCESS**（守卫这回绿了，v1.0.52 那轮只红守卫一题的历史到此为止）；voice-e2e run 48808762999 **SUCCESS**（T1／T2／T3a 在模拟器上出字，改动不涉语音路径）。
+- APK（已验）：`~/workspace/your_files/TuxunKeyboard_1.0.54-debug.apk`，**107,572,451 B，sha256 26172f6c1175fd324ec128719b9c8ba4ec499bbec092bc8d617e94d7afc37056**；com.tuxun.keyboard.debug，10054／1.0.54，minSdk 24、targetSdk 37；凭证 SHA-256 abb46e28…（CN=Tuxun Keyboard Test，钉死的测试 keystore）；启动器图标 sha 9e4b295f…f802b2（与 v1.0.52 一致）；pinyin_simp.dict 在；voice-model 三档在（model.int8.onnx 81,828,675 B）；.so 全 arm64-v8a（6 个）；wav 0 个；dex 里有 copyCaseFrom／composeWithFallback／droppedCorrections／allowOne，`isExtraGVariant`／`promotedWord`／`anweixin` 皆 0 次（C 件代码零进版、无写死候选）。发布页已建、包已挂上：https://github.com/liyuzhou79-star/TuxunKeyboard/releases/tag/v1.0.54（id 478381645，asset id 865925469）。
+- **诚实边界：** CI 三路绿了、包验过了，不等于他验收过；真机仍等他验。handler 接线（`caseSource = composer`）在 harness 里验不了——CI 编译过了（Test build 绿证明 handler 侧编译无误），但行为（大写锁定 XIHUNA 候选列不出现小写语境的喜欢 #1、QQQ 保持 QQQ）只在真机上能验，等他真机回话。
+- 没碰的：C 件 M-C1／M-C2 机制代码一字未进生产码；语音／Vosk／模型／语音键；zhg→中国；书写 UI 三项；rime-ice 重生成；语料第二阶段；九宫格；路②；没改任何频度门值；没写死任何候选。
+- 工作记录：`hidden/v154-work/`（a-guard／b-caps／c-weixing 探针＋staging 远端 blob＋impl 生产 4 档＋verify-harness＋verify/logs 全套生产码日誌＋release-body.md＋fetch_artifact.py＋upload_asset.py）。
 
 ### 诚实边界
 
