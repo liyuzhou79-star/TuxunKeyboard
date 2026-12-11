@@ -5997,3 +5997,141 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 - 路②的四个数是按本电池 diag 算的，换电池、换输入就得重算；件二的 1000 是复用层里已有的线，不改它的值；换位排第二仍是预测、不是实测。
 - 九宫格本版没做（见 §5）：九宫格用户打错键，本版行为与 v1.0.47 完全相同——卡片不许写「九宫格已支持」。
 - 本卡是设计卡：生产码一行未动；组合的预期列表与「预测修复／预测失败」是设计预期，实测为准，§6 填完才算数。
+## 鲸鱼键盘 v1.0.52 设计卡（打字：邻键纠错——运行時放回实验的通用提示保底机制）
+
+### v1.0.52-0. 总览／测量基线
+
+- 任务来源：用户 2026-12-11 13:45 发「100」——持续模式，没他喊停就不许停；v1.0.48、v1.0.49、v1.0.50、v1.0.51 连着四轮按卡收回，都没出、都不算一版。现行最新 v1.0.47（远端 main `94c7d757`，DESIGN.md 5999 行，blob `ab51cd02…`）。本版 versionCode 10052。
+- v1.0.51 没出：组合（路①平局裁决＋路③滤子）探针全绿可实装，但通用提示保底机制验证不通过——按任务明令停下。定罪（STOP-NOTE.md）：闭式前綴頻度规则没有一条只放回 1 個（R1 103／R2 48／R3 154／R4 17／R5 50，电池里实际濾掉的删除候选 162 個（chunk, cand）对、157 個唯一候選）；anweixin 的安慰（`an wei` 197660）与其余 kanweixin 删除的前綴词同一量级，頻度分不开（卡位 `ka wei` 7625、卡内 `ka nei` 14785、堪为 `kan wei` 4290 全过 1000 线；最严的 R4 在 kanweixin 只留 anweixin，但全电池仍放回 17 個）。根因：二音节前綴词无处不在，頻度规则复制不了作曲层真正的「提示来源」性质（validity 检查＋先加词者＋seen 集）。写死 anweixin 被任务明令禁止，实装工无权自定。
+- 本版只做一件事：把 v1.0.51 探针 REPORT.md §3.3 那句「生产版通用机制须另立设计」写成一张可实装的卡——**运行時放回实验的通用提示保底机制**：提示为 null 時，逐个恢复被濾掉的删除候选、重跑作曲层，只留唯一能恢复提示的那個。不写死任何候选（anweixin 也不行）。组合基线（§5）＋本机制一起实装，先探针、再定去留，本卡先行定义，探针按 §4 跑，实测填 §6。
+- 数字总表（来源：v1.0.51 探针 REPORT.md、STOP-NOTE.md、genrule-analysis.txt，不凭感觉）：
+  - 变体 A 实测（探针唯一通过的保底实现，但它是写死单候选，本版不采用其实现、只采用其实验结论）：kanweixin 提示恢复为 `kanweixin → anweixin`，#1 看微信仍对，列表 `[anweixin, lanweixin, …]`（anweixin 回到纠正列表首位，挤掉末位 kuanweixin），top5＝[看微信, 安慰, 安危, 暗卫, 按]；其余电池与纯组合逐字一致；核心单测 140 题 1 红（只剩守卫）；Fuzzy 32/32。
+  - 逐个恢复实验（`restoreA-experiment.log`，Probe151restoreA.kt）：kanweixin 基线列表 16 项、top1 看微信、提示 NONE；9 个删除候选＋8 个换位候选逐个恢复重跑——**恰好 1 个**能让提示回来（anweixin，admitted=true）；其余 4 个可进榜的删除候选（kaweixin／kaneixin／kanweiin／kanweixi，admitted=true）恢复后提示仍是 NONE；4 个删除候选不可切分（knweixin／kanwixin／kanwexin／kanweixn，admitted=false）；8 个换位候选全部不可切分（admitted=false，全部连榜都进不了）。
+  - 部分块频度（`subfreq-combo.log`）：`an wei` 安慰 197660、`an` 按 3826950、wei 为 7309300、wei xin 微信 991180、xin 新 2232035；对照 dianba／dianbu／xihua 的部分块频度同表。单音节子串全是常用词，频度都在百万级——这就是变体 B（子串取最大值）约等于删除滤子关掉、dianbua 重新破的原因。
+  - 组合基线实测（变体 A 电池，即组合＋单候选保底的实测，等于本版机制要达到的线）：v1.0.48 的 4 题红除守卫外全绿；woaichifam 我爱吃饭 #1＋提示；dianbua 电话 #1＋提示，dianhua 在列表 #13；Probe148 A 12 条 #1／16 条进前 10、B 全守、C 红线全守、D 全 #1、E bigram 全对；Probe131／132 回基线；Probe133 15 钉全守；Probe135 A–D failures=0、E 组 27 条同基线；Probe110c 逐字一致；F 组 6 项全守；核心单测 140 题 1 红（只剩守卫）；Fuzzy 32/32；长串尾部均在榜、作曲层 #1＋提示全对。
+  - 守卫现状（三路逐字相同）：xihuna top10＝[喜欢, 西环, 洗换, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花]，西湖那 #11、西湖 #12；喜欢 #1＋提示都对，断言死在西湖那不在 top10。
+  - 频度（复用 v1.0.50 §0）：你还 363690 ＞ 你好 332885；众多 500365 vs 中国 500000；dianhua 电话 502776；xihuan 喜欢 501039；xiexie 谢谢 500835。
+  - 效率（复用 v1.0.51 §4 D 组）：基线 65／79／74／70 ms／键，组合 66／66／69／76 ms／键，同量级；滤子每 chunk 最多约 13 次额外查词。
+
+### v1.0.52-1. 机制设计：运行時放回实验（新引擎 API＋作曲层多遍重跑）
+
+- **决定：提示保底不用任何闭式规则（頻度、前綴、切分、长度一律不用），只用运行時实验：提示为 null 時，把被濾掉的删除候选逐个放回、重跑作曲层，看提示回不回来；回来的那个就是提示来源。实验本身就是判定，实验之外没有第二条判定。**
+- 新引擎 API（两件，缺一件机制就拼不起来）：
+  - 件甲——交出被濾掉的删除候选清單：`PinyinEngine.droppedCorrections(rawText, dict: ConversionDictionary? = null): DroppedCandidates`。它在 `correctChunk` 同一层重放同一套生成循环（顺序换位→删除→代换→插入；只有换位／删除两循环受滤子管辖，代换／插入循环不受滤，不进清单），按 `acceptIfTargeted` 的同一口径收：
+    - `data class DroppedCandidates(val deletions: List<String>, val transpositions: List<String>, val unsegmentableDeletionCount: Int, val unsegmentableTranspositionCount: Int)`。
+    - `deletions`：可切分（`canSegmentFully` 通过）但 `bestFreqOf < 1_000`、且不在已接受的 corrections 列表里的删除候选，按 chunk 顺序、chunk 内按删除位置从左到右（kanweixin 一案就是 anweixin、kaweixin、kaneixin、kanweiin、kanweixi 这个顺序——即删除位置 0、2、3、6、8 的顺序；knweixin／kanwixin／kanwexin／kanweixn 不可切分，不进清单，只计进 `unsegmentableDeletionCount`）。
+    - `transpositions`：同口径的换位候选（可切分但 `bestFreqOf < 1_000`、不在列表里），按换位位置从左到右；**本版只收集、不试验**（见下「试验范围」），只进 diag，供探针每轮复核排除换位的判定依据。
+    - 两份清单都是「滤子删掉、但本来进得了榜」的候选——不可切分的候选恢复了也进不了榜（探针已证实：admitted=false），不算被濾掉，只计数。
+    - 该 API 是纯查询：不改 `corrections()` 的任何行为，不占 cap，不动任何已有调用；`dict` 参数沿用 v1.0.51 件二的同一走法（可选参数，instance 路径传入，companion 直接调用時为 null 则不启用——退回行为与旧版一致）。
+  - 件乙——恢复其中一个重算：`allowOne: String? = null` 参数，沿 `correctChunk`／`correctRaw`／instance `corrections()` 同一条线往下传（落点与 v1.0.51 件二的 `dict` 参数同一位置：`ChineseEngine.kt:700` 的 `correctChunk`、`:675` 的 `correctRaw`、`:132` 的 instance `corrections()`）；`acceptIfTargeted` 里改成「`bestFreqOf(cand) >= 1_000 || cand == allowOne` 才计入 `out`」，其余条件一字不动（仍要求 `canSegmentFully`、仍要求 `cand != chunk`、仍要求 `cand !in out`）。
+    - 语义就是「假装滤子放过了这一个候选」：它按生成顺序进榜、占一个 cap 位；列表满 16 時它挤掉末位（变体 A 实测：anweixin 进首位、kuanweixin 出末位）。默认 null 時行为与组合基线逐字相同。
+    - 为什么用参数、不用探针钩子 `PinyinEngine.restoreOne`（companion var）：探针钩子证明的是**语义**（放回一个候选、重跑、看提示），不是**形态**。companion 全局可变状态在输入法线程里会被并发的 compose 调用互相覆盖；参数形态把「放回谁」钉死在单次调用里，默认 null 就是基线行为，不存在泄漏。探针钩子留在 harness 里，不进生产码。
+- 作曲层多遍重跑的入口与流程（入口名暂定 `composeWithFallback(rawText: String)`，实装時若改名须同步改卡）：
+  - 入口包住的本来就是探针实验跑的那一串操作：`engine.corrections(rawText, STANDARD)`＋全新 `ChineseComposer(engine)`＋逐字 `type()`＋读 `candidates.firstOrNull()?.text`（top1）与 `correctionHint`。第一遍（pass 1）就是这串操作的原样，`allowOne = null`；fallback 是在它外面加的循环，不改它里面任何一步。
+  - 流程（顺序写死，不许跳步）：
+    1. pass 1：正常 compose，`allowOne = null`，得结果 R1（candidates＋top1＋hint）。
+    2. 若 R1.hint != null → 直接返回 R1，fallback 一步都不跑。
+    3. 若 R1.hint == null → 取 `dropped = engine.droppedCorrections(rawText)`；若 `dropped.deletions` 为空 → 返回 R1。
+    4. 试验循环：对 `dropped.deletions` 逐个（顺序见下，至多 16 次）跑一次完整 compose（`allowOne = cand`，全新 engine corrections＋全新 composer＋逐字 type），记下每一次的 hint；hint != null 的记为「恢复者」；恢复者达到 2 個時立即停试（结论已定为「歧义」，再试改不了结论；探针 harness 另有 count-all 模式跑完全部、报完整恢复者清单供诊断）。
+    5. 按 §1 唯一性规则定最终结果并返回。
+  - 每一次试验都是**完整重跑**（不是只重算 hint）：放回候选会改列表、可能改 top1（变体 A 实测：列表首位换人、末位出榜）；被采纳的结果是那次试验的完整 compose 结果（candidates＋top1＋hint 一起拿走），不是只把 hint 字符串贴回 pass 1 的结果上。
+  - 每次试验用全新的 composer 实例（与探针实验同一写法），试验之间不共享状态；`allowOne` 只活在单次 `corrections()` 调用里。
+- 触发条件（只这两条同时满足才跑，别的不触发）：
+  - ① pass 1 的 `correctionHint == null`；② `dropped.deletions` 非空。
+  - 明确不触发：hint 已在時永不跑（不许「顺便」重排一个已经对的结果）；`dropped.deletions` 为空時无物可试；不设第三条触发（不用 top1 置信度、不用 MISS、不用输入长度——MISS 与 hint null 是两回事：MISS 是 corrections 列表空，hint null 是列表非空但无提示；本机制只认 hint null 这一条）。
+  - STANDARD 与 STRONG 两档通用（两档纠正逐字相同，v1.0.51 诚实边界已证实；fallback 只依赖 hint null＋dropped 清单，与档位无关）。
+- 试验范围（只试删除候选，换位本版不试；理由与判定依据写清）：
+  - kanweixin 案的证据：8 个换位候选逐个恢复重跑，**全部不可切分、全部 admitted=false**——恢复它们改不了任何东西（`acceptIfTargeted` 仍要求 `canSegmentFully`；不能切分的候选产不出词、成不了提示来源）。换位循环的同类缺口在该案上不存在，不是「没查」，是查了、候选不可切分。
+  - 电池级的证据：探针 REPORT.md §3.1 电池级核查——除 kanweixin 外，路③相对基线没有任何一处提示丢失（Probe148／131／132／133／135／110c／tail 的 hint 行 diff 只有 top5 内重排与 MISS→#1 的修复，无 hint→NONE）；换位同类缺口在电池里无实例。
+  - 排除换位的判定依据（每轮电池复核，不是假装一次就定终身）：件甲照样交出 `dropped.transpositions` 清单；探针每轮报告电池里每个输入的该清单——只要任一输入的清单非空（即存在可切分的被濾换位候选），探针对该输入补跑换位逐个恢复实验；若该实验找到能恢复提示的换位候选，本卡的排除即被推翻，换位试验另立卡加进来。在此之前，换位不试。附带理由（次要）：换位试验会让试验次数近乎翻倍，成本无实测收益对应。
+- 试验顺序与上限：
+  - 顺序：`dropped.deletions` 的清单顺序——chunk 顺序、chunk 内删除位置从左到右（就是滤子生成它们的顺序）。不用 bestFreq 排序、不用前綴頻度排序（STOP-NOTE 已定罪：頻度分不开提示来源，按頻度排等于把已证伪的规则从准入换个地方塞回来）。
+  - 上限：**每输入最多试 16 次**。理由：删除候选数 ≤ chunk 长度，现实输入的 chunk 至多约 12 个字母，16 盖得住任何单个 chunk；16 又正好等于总 cap 16——试验次数不多于列表位數，即不多于「放回可能影响到的候选数」。kanweixin 一案实际只试 5 次（5 个可切分删除）；全电池 157 个唯一被濾删除候选是跨全部输入的总和，单输入都是个位数，探针须报单输入最大试验次数。
+  - 性能界：一次试验＝一次 engine `corrections()` 重生成＋一次完整 composer pass，成本量级与一次正常按键的 compose 相同（harness D 组实测：基线 65／79／74／70 ms／键，组合 66／66／69／76 ms／键，单 pass 是数十毫秒量级，首键 JIT 除外；这是 harness／JVM 数，不是真机数）。最坏情况：触发 fallback 的一次按键多花至多 16 个 pass（恢复者 0 或 1 個時须试完才定论；2 個時提前停）；而 fallback 只在 hint 为 null 的输入上触发——全电池里只有 kanweixin 一类输入触发，探针须数出触发输入数。无跨按键状态、无后台任务、无缓存：每次按键都是现算现试。
+  - 探针验收性能：D 组 ms／键开 fallback 与基线同量级（沿用 v1.0.51 §4 D 组规则）；若某输入的试验次数顶到 16 上限，探针须单独报该输入与它的试验清单。
+- 唯一性规则（定死，不许留空；逐字引用）：
+  - **「恰好 1 個恢复提示才留；0 個留原结果（提示仍 null）；≥2 個留原结果（提示仍 null），歧义集合只进 diag、不示人。」**
+  - 恰好 1 個：采纳那次试验的完整 compose 结果（hint 恢复、列表按那次试验的样子——anweixin 进首位、kuanweixin 出末位那种变化一起拿走）。
+  - 0 個：留 pass 1 的原结果，一字不动（提示仍 null、列表不动、不恢复任何候选）。
+  - ≥2 個：同样留 pass 1 的原结果，一字不动；恢复者集合只写进 diag（供探针分析），不示人、不进列表、不参与任何后续排序。
+  - 理由：本机制唯一的许可证就是实验对**唯一**提示来源的证明（v1.0.51 §2 变体 A 的定义本身就是单数的：「保底＝恢复后提示回来的那个删除候选」）。0 個時没有来源可恢复；≥2 個時实验分不出哪个是用户真正想打的词，任意挑一个都是猜——猜错的提示比没有提示更坏（用户会照着错的「你是不是想打」去点），而留原结果至少保持 v1.0.47 基线行为。頻度不许拿来拆歧义：STOP-NOTE 已定罪，anweixin 与 kaweixin／kaneixin／kanweiin 在頻度线上分不开（全过 1000；最严的 R4 全电池仍放回 17 個），任何「≥2 時按頻度挑一个」的写法都是把已证伪的规则换个名字塞回来，本卡明令禁止。
+
+### v1.0.52-2. 什么算「恢复提示」（与探针变体 A 的结果逐项一致）
+
+- 「恢复提示」的定义：fallback 跑完后，对该输入，hint 字符串**逐字等于** v1.0.47 基线里该输入的 hint，top1 与 pass 1 的 top1 相同，且恢复的候选是试验循环找到的唯一恢复者。三条同时满足才算恢复；缺一条就不算。
+- 逐项对照表（以探针变体 A 实测为准；「变体 A」在这里指实验结论，不指它的写死实现）：
+  - kanweixin：提示恢复为 `kanweixin → anweixin`，#1 看微信仍对；列表首位 anweixin、末位 kuanweixin 出榜；top5＝[看微信, 安慰, 安危, 暗卫, 按]；单测 `correctionTierPartialBlockKanweixin` 绿。试验明细：5 个可切分删除逐个试——anweixin 恢复提示，其余 4 个（kaweixin／kaneixin／kanweiin／kanweixi）恢复后提示仍是 NONE；4 个不可切分删除（knweixin／kanwixin／kanwexin／kanweixn）不在试验清单里，只进 diag 计数；8 个换位候选不在试验清单里（全部不可切分，只进 diag 计数）。
+  - 其余输入与路③实测逐字一致（即与变体 A 电池逐字一致，除 kanweixin 一处外）：diag 12 输入——xihuna／xiexien／zhongguoo／dianbua／woaichifam／zhonguo／nihaoo 列表与 v1.0.51 §1 预期逐字相同；dianbua 电话 #1＋提示 `dianbua → dianhua`，dianhua 在列表 #13；woaichifam 我爱吃饭 #1＋提示 `woaichifam → woaichifan`；nihal／nihak 你还 #1、你好 #3、提示 `→ nihai`；aing／miu／fong 仍 MISS（已知限度）。
+  - 对照组：faweixin→taweixin、zuodianxin→zuidianxin 两题提示不动（代换，不在滤子管辖内，fallback 不该碰它们；探针须报这两题的 hint 行与变体 A 日志逐字一致）。
+  - 全电池 hint 行：除 kanweixin 外，与变体 A 日志逐字一致（Probe148／131／132／133／135／110c／tail 的 hint 行 diff 只许有毫秒噪声；任何一处 hint→NONE 或 NONE→hint 的变化都是新破，按 §4 收回）。
+  - 「提示恢复」不许靠改 top1 换来：若某次试验 hint 回来了但 top1 变了（例如看微信掉了），那次试验不算恢复者——恢复者的定义是 hint 回来**且** top1 与 pass 1 相同。kanweixin 一案 top1 在 5 次试验里全是看微信，探针须逐次报 top1。
+
+### v1.0.52-3. 验法与验收线（先写再动手；全套电池全绿才算过，守卫除外）
+
+- 顺序写死：① 先跑 diag（八输入 xihuna／xiexien／zhongguoo／aing／miu／fong／nihal／nihak＋dianbua＋woaichifam＋zhonguo＋nihaoo＋kanweixin），逐字核对 §2 的预期列表与路③ bestFreq 表（xihua 8295 留、xiuna 0 掉、xihun 170 掉、dianba 41350 留、dianbu 2222 留、xiexin 83405 留）；列表不对先停下改卡，不许带着错列表跑全套。② 再跑 §1 的 fallback 探针（逐个恢复实验推广到电池：每个 hint 为 null 的输入都跑试验循环，报触发输入数、单输入最大试验次数、恢复者清单），按 §2 逐项对照。③ 机制拼好后跑全套电池，实测填 §6。
+- 全套电池清单（每项写明通过标准；除守卫外全绿才算过）：
+  - [ ] v1.0.48 的 4 题红：`typoCorrectionStandardTransposition` 绿；`typoCorrectionStandardDeletion` 绿；`correctionStrongNihakToNihai` STANDARD 段绿（你还 #1、你好 #3、提示 `nihak → nihai`，STRONG 段不动）；`correctionTierCompleteBlockXihuna` 见守卫条（预期仍红，另立设计）。
+  - [ ] woaichifam：我爱吃饭 #1＋提示 `woaichifam → woaichifan`（Probe132＋单测 `phraseAssemblyTailTypos`）。
+  - [ ] dianbua：电话 #1＋提示 `dianbua → dianhua`（Probe133／Probe148 B 组；列表里 dianhua 在 #13，代换位须 ≥ 11 位）。
+  - [ ] kanweixin 提示：`kanweixin → anweixin` 恢复，#1 看微信仍对（单测 `correctionTierPartialBlockKanweixin` 绿；对照组 faweixin／zuodianxin 提示不动）；恢复者唯一（试验循环只找到 anweixin 一个）。
+  - [ ] Probe148 A 组 19 条：#1 共 12 条（somen／hdn／reichang／gianqi／hisi／mingtkan／nihal 你还／cangao／vangbian／bongzuo／nenhao／mintian），进前 10 共 16 条；nihal 你还 #1、你好 #3、提示 `nihal → nihai`；aing／miu／fong 仍 MISS（已知限度）；bqn 办 #3、bzn 办 #2、xje 学 #9、xhuo 说 #6。
+  - [ ] Probe148 B 组 17 条全守在前 10：dianbua 电话 #1；meiyuo 没有前 10；zhongvuo 中国 #2（众多 #1，提示 `zhongvuo → zhongduo`）。
+  - [ ] Probe148 C 组红线：qqq／zxw／shg 零词典词；fan 方 #9；zhun 准 #1；nhao／nihap 你好 #1；shijiee 世界 #1＋提示、实际不在列；shijiew／woaizhongguo／shijie 仍无提示；woaizhonggup 我爱中国 #1＋提示；nih（fuzzy off）你好 #4；nag 那个 #1；nihak 你还 #1、你好 #3、提示 `nihak → nihai`。
+  - [ ] Probe148 D 组：niaho／jintina／xihuna／tainqi #1＋提示；nihaoo／zhongguoo #1 无提示；zhonguo 中国 #2。效率 ms／键同量级（基线 65／79／74／70，首键 JIT 除外；开 fallback 后的 D 组数字另报，须同量级）。
+  - [ ] Probe148 E 组 HistoryBigram：poolOf（你好，世界）＝0、poolOf（你好，中国）＝－1，带 bigram 的 shijie 世界 #1。
+  - [ ] Probe131／132 回到 v1.0.47 基线：目标排名与提示回到基线（xihuna 喜欢 #1＋提示；xiexien 谢谢 #1＋提示 `xiexien → xiexie`；woaichifam 我爱吃饭 #1＋提示 `woaichifam → woaichifan`）；top5 内因新增直邻纠正词进榜的重排可接受，前提是目标排名不动。
+  - [ ] Probe133：15 条斜邻钉全守住（含 dianbua 电话 #1）。
+  - [ ] Probe110c／135 逐字一致（除毫秒噪声）；Probe135 E 组 27 条同基线（23 条 #1；maidiandongxi／maidiancai／zuodiantie MISS；jiedianhua #2）；A–D failures=0。Probe131 F 组 6 项全守（qqq／zxw／shg／zxqw／jjj／vvv 均为 raw 在首、仅单字词）。
+  - [ ] 核心单测：ChineseComposerTest 140 题（135 基线＋5 新题：somen／reichang／gianqi 直邻三题＋nihal／nihak 新预期；沿用 v1.0.49-reverted 测试文件，本地 harness 口径）、FuzzyPinyin139Test 32/32 全绿（除守卫一项预期红外）；CI 口径 147（见 v1.0.48 §5）。
+  - [ ] 长串尾部代换：woaizhonggup→woaizhongguo #2、buhaoyisj→buhaoyisi #2、shijiee→shijie #3，均在榜，作曲层 #1＋提示全对。
+  - [ ] voice-e2e T1／T2／T3a 绿（harness 内无 voice-e2e 探针跑道，三路改动不涉语音路径；本版同款，若跑道仍无，§6 老实写未跑，不许写「已验」）。
+  - [ ] fallback 自身的探针数：触发输入数（全电池里 hint 为 null 且 `dropped.deletions` 非空的输入有几个）、单输入最大试验次数（须 ≤ 16）、恢复者清单（每个触发输入找到几个恢复者；kanweixin 须恰好 1 個）、换位排除复核（每个输入的 `dropped.transpositions` 清单；非空的输入须补跑换位逐个恢复实验并报结果）。
+- 守卫（独立的层排序问题，已另记，不触发收回——除非红法变了）：
+  - 预期仍红：单测 `correctionTierCompleteBlockXihuna`（断言西湖那在 top10）＋ Probe148x xihuna top12。红法须与之前**逐字相同**才不算新破：top10＝[喜欢, 西环, 洗换, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花]，西湖那 #11、西湖 #12，喜欢 #1＋提示 `xihuna → xihuan` 都对。
+  - **若红法变了（top10 内容不同——例如喜欢 #1 掉了、提示变了、西湖那进了前 10 但别的词掉了、top10 换了新花样），停下回報**：那不是守卫的旧红，是本版机制的新破，按 §4 收回。
+
+### v1.0.52-4. 收回条件（仿 v1.0.51 卡 §4 的 ①–⑧ 体例，逐条列出；任一即收回／不通过）
+
+- ① 4 题红未全绿（守卫按 §3 另记——本版机制的改动范围不含组装层，守卫预期仍红；但若守卫出现新红法，即①仍触发）。
+- ② Probe131／132 目标排名或提示未回基线。
+- ③ C 组红线任一破。
+- ④ Probe148 A 组低于 11 条 #1 或 16 条进前 10。
+- ⑤ Probe110c／135 出现目标排名或提示层面的逐字差异。
+- ⑥ voice-e2e T1／T2／T3a 任一红。
+- ⑦ diag 列表与本卡 §2 的预期列表不符（先停下改卡，不许带着错列表跑全套）。
+- ⑧ §1 保底探针不过（kanweixin 提示未恢复、或恢复者不唯一、或保底恢复的候选挤掉 dianhua／带回新红、或换位逐个恢复实验找到提示恢复者而本版未覆盖）。
+- ⑨ **组合单独全绿不算过**：没有提示保底、kanweixin 提示仍 null，是对 v1.0.47 基线的回歸——v1.0.47 里 kanweixin 的提示是 `kanweixin → anweixin`，组合（无保底）把它弄丢了；只拼组合、不带 fallback 的版本即使其余全绿，也按⑨收回，不许实装。
+- 收回动作：恢复 v1.0.47 状态（撤销 fallback 机制＋撤销组合：`correctChunk` 代换优先顺序＋恢复 `neighbors()` 的 `if (strong)` 门＋撤销 composer :1131 的改动＋撤销滤子与保底）；生产码不推、不升版（仍 10047／1.0.47）、新单测不进仓库；被 revert 的实装版与探针日志存 `hidden/v152-work/`，回報写清破在哪、根因是什么。
+- 收回不等于放弃：本版的预期结论已写在 §0——机制修好 kanweixin 提示，组合修好 dianbua＋woaichifam，守卫预期仍红；若实测与此相符，下一版只剩守卫一个孤立的层排序问题，另立设计。
+
+### v1.0.52-5. 实装范围（组合基线＋本版新增；不动的清单）
+
+- 组合基线（v1.0.51 §1 原样，本版实装的起点；探针已全绿）：
+  - 路③ engine：`neighbors()` 去 `if (strong)` 门；生成顺序换位→删除→代换→插入；总 cap 16；换位／删除循环 `acceptIfTargeted`，bestFreq ≥ 1_000（`bestFreqOf` 按 composer 口径：切音节、key 以 `" "` 连接、`dictionary.exact(key, 1).firstOrNull()?.freq ?: 0`，用户词命中计 `Int.MAX_VALUE`）；`correctChunk`／`correctRaw` 补可选参数 `dict: ConversionDictionary? = null`，由 instance `corrections()`（:132）经 `correctRaw`（:675）传入；唯一直接调 companion `PinyinEngine.correctRaw(...)` 的地方是 `FuzzyPinyin139Test.kt:45`，那里 dict 为 null，滤子以 `Int.MAX_VALUE` 退回不启用。
+  - 路① composer：`:1131` 按 `(bestFreq 降序，typeRank 升序)` 排序，`typeRank` 代换 0＞换位 1＞删除 2＞插入 3（其余 99）；`keyRanked`（K 纠正）不动；`correctSyllable` 的排序（:915／:1018）不动。
+- 本版新增的引擎 API 与作曲层改动点清單：
+  - 引擎：新增 `DroppedCandidates`＋`droppedCorrections(rawText, dict?)`（件甲，纯查询）；`correctChunk`／`correctRaw`／instance `corrections()` 补可选参数 `allowOne: String? = null`（件乙），`acceptIfTargeted` 改成 `bestFreqOf(cand) >= 1_000 || cand == allowOne`，其余条件一字不动。
+  - 作曲层：新增入口 `composeWithFallback(rawText)`（pass 1＋触发判断＋试验循环＋唯一性规则），每次试验用全新 composer 实例；其余 composer 代码不动（`:1131` 排序、`correctSyllable`、组装层 `:947`／`:1041` 全不动）。
+  - 诊断：diag 里加 fallback 字段——触发输入、试验次数、恢复者清单、`dropped.transpositions` 清单、不可切分计数；供探针复核换位排除与 §3 的 fallback 自身验收。
+- 不动的清單：語音／Vosk／模型／語音鍵；zhg→中國（等他拍板，shg 出手工撞明令）；書寫 UI 三項（等他放行）；rime-ice 重生成；語料第二阶段；九宮格（本版行为与 v1.0.47 完全相同，不许写「九宫格已支持」）；路②分段子 cap（结构问题已定罪，本版不碰）；单胜者层改多胜者（v1.0.49 §2 的五问本版不回答，留待多胜者另案）；miu 的门不放开；不新设纠正档位；不动设置页；STRONG 档位合并／改名（后续议题）。
+- 不改任何頻度門值：`CORRECTED_MIN_FREQ = 10_000`（:1532）、`CORRECTION_TIER_MIN_FREQ = 1_000`（:1537）、`CONFIRM_MIN_FREQ = 100_000`（:1561）、`PROMOTION_RATIO = 5L`（:1554）全不动；件二复用 `CORRECTION_TIER_MIN_FREQ` 1000，不改它的值；fallback 机制本身不用任何頻度阈值（实验就是判定），探针也不许当场改阈值重跑。
+
+### v1.0.52-6. 探针跟进（探針工填）
+
+- （留空佔位，探針工填。）
+
+### v1.0.52-7. 诚实边界
+
+- STANDARD 与 STRONG 在纠正上完全相同（v1.0.48 已证实：diag 八输入两档 corrections 逐字相同）——卡片与汇报须老实写这一句，不许把 STRONG 说成「更强的纠错」。直邻进两档后，STRONG 在纠错上仍是空档；档位合并／改名是后续议题。
+- 邻键纠错只能修「手滑按到隔壁键」，修不了拼音本身拼错（声韵母记错、前后鼻音分不清是模糊音的事，走 fuzzy 层；同一 chunk／音节内错两处以上不在一编辑内，不进纠错）。
+- 换位排第二仍是预测、不是实测（电池里没有换位参与的平局；本版 fallback 也不试换位，换位试验的缺口按 §1 的判定依据每轮复核）。
+- voice-e2e T1／T2／T3a 在 harness 内无跑道、探针阶段写未跑，不写「已验」（改动不涉语音／Vosk／模型路径）。
+- nihal／nihak 按新预期验（你还 #1、你好 #3）；aing／miu／fong 仍 MISS 是接受的已知限度（§2–§3），不是「修好了」；汇报须写清。
+- 九宫格本版没做（见 §5）：九宫格用户打错键，本版行为与 v1.0.47 完全相同——卡片不许写「九宫格已支持」。
+- 本卡是设计卡：生产码一行未动；组合的预期列表与「预测修复／预测失败」是设计预期，实测为准，§6 填完才算数。唯一性规则与试验上限是本卡定死的，实装不许自行放宽（上限 16、恢复者 2 個即停、≥2 個留原结果）。
+
+### 诚实边界
+
+- STANDARD 与 STRONG 在纠正上完全相同（v1.0.48 已证实）——不许把 STRONG 说成「更强的纠错」。
+- 换位排第二仍是预测、不是实测；voice-e2e 在 harness 内无跑道、探针阶段写未跑；nihal／nihak 按新预期验（你还 #1、你好 #3）；aing／miu／fong 仍 MISS 是接受的已知限度。
+- 本卡不写死任何候选：anweixin 只作为探针实验已证明的唯一恢复者出现在 §0／§2 的对照表里，不作为生产码里的常量、名单、白名单或特例分支；实装時若出现任何写死的候选字符串，按 §4 ⑧收回。
