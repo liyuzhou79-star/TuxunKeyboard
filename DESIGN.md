@@ -5435,3 +5435,141 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 - voice-e2e：`.github/workflows/voice-e2e-test.yml`
   `fa7c660b16582f72185e6ef80e6c837ed26f7699`（144 行；
   `bash tools/voice/run_e2e.sh`）。
+
+## 鲸鱼键盘 v1.0.48 设计卡（打字：邻键纠错——直邻进 STANDARD，26 键邻接表补全）
+
+### v1.0.48-0. 总览／测量基线
+
+- 任务来源：调研报告 P1-2（键盘邻键纠错，限 1 个错；libime `PinyinCorrectionProfile`＋`Correction` flag，报告 §3.3／§4.1）＋用户 2026-12-10 02:22 亲令（打字体验／准确率／拼音识别／模糊拼音）；「100」持续模式。现行最新 v1.0.47（2026-12-11 03:53 交付，诊断版）。本版 versionCode 10048。
+- 现状（远端 main `b3169f86fc`＝v1.0.47，实查原文）：
+  - `neighbors()`（`ChineseEngine.kt:532`）已有：同行邻键（两档）＋斜邻（v1.0.33，两档）；直邻（上／下行同列）仍只在 STRONG——v1.0.20 的决定，v1.0.33 卡明言不翻案（「直邻进 STANDARD（v1.0.20 的决定不翻案）」），v1.0.34／35／36 后续议题仍挂着「直邻进 STANDARD」。
+  - 所以 STANDARD 档的邻接表是缺一块的：26 键里 16 对垂直邻接全不在默认档。本版就是补这一块——直邻进 STANDARD，26 键 QWERTY 邻接表在默认档补全。不是新发明纠错，是把 STRONG 档已有的行为搬到 STANDARD。
+  - 基线：核心单测 147/147（v1.0.47 卡附录）；Probe110c／131／132／133／135 基线输出以 hidden 记录为准（Probe133 终版见 `hidden/v133-work/probe133-final.log`）。
+- 测量基线（Probe148，新探针，基线由实装时先跑、填进本卡 §0；v1.0.33 前例：基线实测后填卡）：
+  - A 组直邻打错 19 条：基线预期——STANDARD 下目标词全部 MISS 或只在 STRONG 档出现（直邻只在 STRONG）；STRONG 档下应已进前 10（回归对照）。
+  - B 组斜邻钉：Probe133 A 组 15 条不变（buhaoyisj→不好意思 #1＋提示；meiyuo→没有；zhongvuo→中国）。
+  - C 组红线：qqq／zxw／shg 零词典词；fan→方 #9；zhun→准 #1；nhao→你好 #1；nihap→你好 #1；shijiee→世界 #1＋提示、实际不在列；shijiew／woaizhongguo／shijie 无提示；woaizhonggup→我爱中国 #1＋提示；nih（fuzzy off）你好 #4、nag 那个 #1，纠正层不跑。
+  - D 组换位／删除／插入回归：niaho、jintina、nihaoo、zhonguo、xihuna、tainqi（Probe131／132 钉）；nihaoo／zhongguoo 你好／中国 #1、无提示。
+
+### v1.0.48-1. 机制：26 键 QWERTY 邻接表（写死）＋直邻进两档
+
+- 三行：top `qwertyuiop`（下标 0–9）、home `asdfghjkl`（0–8）、bottom `zxcvbnm`（0–6）。邻接＝同行左右 ＋ 直邻（上／下行同列，错行表） ＋ 斜邻（相邻行、下标 ±1，v1.0.33）。
+- 完整表（26 键，全列出来，改表时逐键核；每键格式：同行／直邻／斜邻）：
+  - q：{w 同行， a 直邻下， s 斜邻下右}（3）
+  - w：{q, e 同行， s 直邻下， a 斜邻下左， d 斜邻下右}（5）
+  - e：{w, r 同行， d 直邻下， s 斜邻下左， f 斜邻下右}（5）
+  - r：{e, t 同行， f 直邻下， d 斜邻下左， g 斜邻下右}（5）
+  - t：{r, y 同行， g 直邻下， f 斜邻下左， h 斜邻下右}（5）
+  - y：{t, u 同行， h 直邻下， g 斜邻下左， j 斜邻下右}（5）
+  - u：{y, i 同行， j 直邻下， h 斜邻下左， k 斜邻下右}（5）
+  - i：{u, o 同行， k 直邻下， j 斜邻下左， l 斜邻下右}（5）
+  - o：{i, p 同行， l 直邻下， k 斜邻下左}（4；下右越界，home 行只有 9 键）
+  - p：{o 同行， 直邻无， l 斜邻下左}（2；最少——顶行最右键，下方无 home 行第 10 键）
+  - a：{s 同行， q 直邻上， z 直邻下， w 斜邻上右， x 斜邻下右}（5）
+  - s：{a, d 同行， w 直邻上， x 直邻下， q, e 斜邻上， z, c 斜邻下}（8；最多）
+  - d：{s, f 同行， e 直邻上， c 直邻下， w, r 斜邻上， x, v 斜邻下}（8）
+  - f：{d, g 同行， r 直邻上， v 直邻下， e, t 斜邻上， c, b 斜邻下}（8）
+  - g：{f, h 同行， t 直邻上， b 直邻下， r, y 斜邻上， v, n 斜邻下}（8）
+  - h：{g, j 同行， y 直邻上， n 直邻下， t, u 斜邻上， b, m 斜邻下}（8）
+  - j：{h, k 同行， u 直邻上， m 直邻下， y, i 斜邻上， n 斜邻下}（7；下右越界，bottom 行只有 7 键）
+  - k：{j, l 同行， i 直邻上， 下邻无， u, o 斜邻上， m 斜邻下左}（6）
+  - l：{k 同行， o 直邻上， 下邻无， i, p 斜邻上}（4；下行越界，bottom 行下标 7、8 不存在）
+  - z：{x 同行， a 直邻上， s 斜邻上右}（3）
+  - x：{z, c 同行， s 直邻上， a 斜邻上左， d 斜邻上右}（5）
+  - c：{x, v 同行， d 直邻上， s 斜邻上左， f 斜邻上右}（5）
+  - v：{c, b 同行， f 直邻上， d 斜邻上左， g 斜邻上右}（5）
+  - b：{v, n 同行， g 直邻上， f 斜邻上左， h 斜邻上右}（5）
+  - n：{b, m 同行， h 直邻上， g 斜邻上左， j 斜邻上右}（5）
+  - m：{n 同行， j 直邻上， h 斜邻上左， k 斜邻上右}（4）
+  - 对账：有向边 138 条＝69 对无向邻接（同行 23 对＋直邻 16 对＋斜邻 30 对）；直邻 16 对即现行 `above` 映射的 16 条（a-q、s-w、d-e、f-r、g-t、h-y、j-u、k-i、l-o、z-a、x-s、c-d、v-f、b-g、n-h、m-j），只改档位、不改映射本身。错行是近似（home 行相对顶行右移约半键、bottom 行再右移约半键），v1.0.20 已接受该近似，本版不重算几何。
+  - 边缘键写明：p 无直邻（最少 2 个邻居）；k、l 无下邻；z、x、c、v、b、n、m 只有上邻、无下邻；q、w、e、r、t、y、u、i、o 只有下邻、无上邻。
+- 落点：唯一改动点是 `PinyinEngine.neighbors()`（`ChineseEngine.kt:532`，约 532–563 行）：把直邻 `above`／`below` 两张映射外面的 `if (strong)` 门拆掉，直邻进两档；顺序不变［同行左、同行右、直邻上／下、斜邻上左、上右、下左、下右］。`correctChunk`（:700）／`correctSyllable`（:864）／`tailSubstitutionSegments`（:789）三处调用点一字不动——三条路共用这张表，一次改动同时打通（整串替换、尾巴门、逐音节纠正同步受益）。`strong` 参数保留（签名不动），但本版后它不再改变 `neighbors()` 的返回值。
+- 档位决定（本卡最要紧的一句，老实写出张力）：直邻进两档，等于把 v1.0.20 设 STRONG 的护栏拆了——STANDARD 与 STRONG 在纠错上的行为本版后完全相同（`strong` 只被 `neighbors()` 消费，`correctChunk`／`correctSyllable`／`tailSubstitutionSegments` 再无别的档位分支；composer 里 `options.correction == CorrectionStrength.STRONG` 只剩传进 `hasTailSubstitution` 的那一处（`ChineseComposer.kt:1054`），值已无差别；`ASSEMBLY_STRONG_MIN_FREQ` 是拼装强度，与纠正档位无关）。几何上直邻比斜邻近，按 v1.0.20 的逻辑本应更早进——本版进两档的理由只有一条：默认档必须修好直邻打错这一类真 miss，没有别的路。张力用验收量，不是用嘴说：红线探针（qqq／zxw／shg 零词典词、Probe131／132／133／135 全表、换位／删除／插入回归）就是量尺；若红线破了，收回直邻（revert）、直邻打错回到已知限度，不硬撑。
+- 设置不动：三档（关／标准／强）不删档、不改默认（标准）、不改文案；STRONG 变空档是已知后果，是否合并档位或给 STRONG 新含义是后续议题（v1.0.49+），本版不决。`CorrectionStrength`（`PinyinOptions.kt`，OFF／STANDARD／STRONG，默认 STANDARD）一字不动。
+- 规则（只在 corrected 层）：
+  - 错一键才进纠错：`correctRaw` 每 chunk 一编辑（代换／换位／删除／插入各一处，`ChineseEngine.kt:671`）；`correctSyllable` 每音节一编辑（:864）；同一 chunk／音节内两处错不进（libime `PinyinCorrectionProfile` 同款：限 1 个错；报告 §3.3）。K1–K11 是规范化、不是编辑距离，不计在内。非邻键代换仍出范围（现行单测已钉：`zhonggoo` 的 o→u 隔一个 i，纠不出）。
+  - 不动 exact／prefix／fuzzy 的排序：主循环层序不变（用户词钉首 → exact 全频 → fuzzy 整词 ÷8（`FUZZY_PENALTY`，韵母限完整音节的 final-only cap 不动） → 前缀补全 ÷2、模糊前缀 ÷16 → 逐音节纠正 ÷16（`CORRECTED_PENALTY`，`ChineseComposer.kt:733`，只跑多音节输入） → 拼装 ÷16 → 混合切分 → 整串纠正层兜底（:1082） → 原串回显＋单字）。
+  - 纠错候选在 corrected 层内的排名沿用现行规则，不另起炉灶：K 纠正先（`correctRaw` 顺序）、通用纠正按 bestFreq 降序（`ChineseComposer.kt:1123`）；整串层门全不动（`exactlyConvertible` 门、尾巴门、两片拒绝、全大写抑制、K-only 模式，:1082／:1141）；门槛全不动（cap 16、`CORRECTED_MIN_FREQ` 10_000、`CORRECTION_TIER_MIN_FREQ` 1_000、`PROMOTION_RATIO` 5、`CONFIRM_MIN_FREQ` 100_000、`PER_SYLLABLE_CAP_RATIO` 32）；提示待定确认规则不动。
+  - 扇出与效率：STANDARD 每位置 2–6 → 4–8（同行 2＋直邻至多 2＋斜邻至多 4）；home 行中部 s／d／f／g／h 满 8 邻居。`neighbors()` 仍是 O(1) 查表，不新增词典查询；cap 16 不变——代换先占名额，换位／删除／插入可能被挤出（watch 项，见验收；若回归红在换位／删除／插入被挤出，处理方式是另立设计调 cap 或调顺序，本版不擅自改）。D 组效率探针重跑（逐键永不空＋ms／键，首键 JIT 噪声除外）。
+- 不动的：K1–K11 顺序与 K-only 模式；fuzzy 11 对与逐对开关；删除门、换位无门（v1.0.31／v1.0.32 已定）；拼装机制；`correctRaw` 的 segmentsFully 准入（代换生出的串须是真拼音才算纠正）；`correctSyllable` 只认真音节。
+
+### v1.0.48-2. 九宫格邻接表：本版做不完，表草拟进卡
+
+- 判断：做不完。两条硬理由（实查远端 main）：
+  1. 仓库里根本没有九宫格拼音布局：唯一 phone 布局是 `app/src/main/assets/layouts/phone/phone.json`（数字键＋ABC／DEF 弹出），不是拼音九宫格；中文输入目前只走 QWERTY 字母串，composer 收不到「当前输入来自哪个布局」的信号。
+  2. 九宫格纠错不是「换一张邻接表」：九宫格输入是按键序列（2=abc、3=def…），一个「错键」同时换掉整个字母集合，须在按键层展开＋消歧之后再纠；现有的 `correctRaw`／`correctSyllable`／`neighbors()` 全是字母串上的一编辑替换，接不上。调研报告 P1-2 同款要求：九宫格另建 3×3 邻接表，不许拿 QWERTY 表套用（Trime 开发版文档亦明言 librime 的 corrector 用 QWERTY 邻接，不适用于九宫格）。
+- 草拟表（标准电话键盘 3×3 字母键位，8 邻域＝上下左右＋斜邻；1／0／*／# 不带字母，滑到它们身上不是字母错，不进表）：
+  - 2 (abc)：{3, 4, 5, 6}（4）
+  - 3 (def)：{2, 5, 6}（3）
+  - 4 (ghi)：{2, 5, 7, 8}（4）
+  - 5 (jkl)：{2, 3, 4, 6, 7, 8, 9}（7；中心键，满邻居）
+  - 6 (mno)：{2, 3, 5, 8, 9}（5）
+  - 7 (pqrs)：{4, 5, 8}（3）
+  - 8 (tuv)：{4, 5, 6, 7, 9}（5）
+  - 9 (wxyz)：{5, 6, 8}（3）
+  - 对账：共 17 对无向邻接（34 有向），已逐对核对称（6 的上左邻是 2，别漏——对称核对时抓出来的）；边缘键：角键 3／7／9 各 3 个邻居，中心键 5 满 7 个。
+- 留到下一版（v1.0.49 或九宫格布局版）做什么：
+  1. 九宫格拼音布局（先定输入模型：T9 按键序列消歧，还是多击字母——设计卡先定，模型不定不做表）。
+  2. composer 布局信号（知道当前输入来自 QWERTY 还是九宫格，才知道用哪张表；两张表绝不混用）。
+  3. 按键层展开＋纠错落点设计（在哪个函数把错键展开成候选字母串、cap 与门槛怎么定）。
+  4. 九宫格探针电池（每键一例＋红线）。
+
+### v1.0.48-3. 探针 Probe148（本地 harness，不进仓库）
+
+- A 组直邻打错 19 条（各带目标词与对头词；预期排名＝设计预期，实装时以实测为准、不符改卡——v1.0.33 前例：初版三处按实测修正）：
+  - `bqn` → 办 #1，提示 `bqn → ban`；a→q 直邻；唯一纠正（班 #2 可接受，办／班同 key、首词以词典频度为准）。
+  - `aing` → 请 前 10，提示以首条纠正为准（`aing → qing`／`xing`）；a→q 直邻；对头 行／星在前可接受。
+  - `somen` → 我们 #1，提示 `somen → women`；s→w 直邻；对头 澳门在后。
+  - `hdn` → 很 #1，提示 `hdn → hen`；d→e 直邻；唯一纠正。
+  - `reichang` → 非常 #1，提示 `reichang → feichang`；r→f 直邻；唯一高频纠正。
+  - `gianqi` → 天气 #1，提示 `gianqi → tianqi`；g→t 直邻；唯一高频纠正。
+  - `hisi` → 意思 #1，提示 `hisi → yisi`；h→y 直邻；唯一高频纠正。
+  - `xje` → 学 前 3，提示以首条纠正为准（`xje → xue`／`xie`）；j→u 直邻；对头 谢／写在前可接受。
+  - `mingtkan` → 明天 #1，提示 `mingtkan → mingtian`；k→i 直邻；唯一高频纠正。
+  - `nihal` → 你好 #1，提示 NONE；l→o 直邻；逐音节纠正已进榜（ha→hao 插入），整串提示待定无确认——同 v1.0.33 xituan／henbao／katei；对头 你还在后。
+  - `bzn` → 办 #1，提示 `bzn → ban`；z→a 直邻；唯一纠正（班 #2 可接受）。
+  - `xhuo` → 说 #1，提示 `xhuo → shuo`；x→s 直邻；对头 桌／戳在后。
+  - `cangao` → 蛋糕 #1，提示 NONE（整串层不跑——cangao 本身可读；逐音节纠正进榜）；c→d 直邻；对头 苍老在后。
+  - `vangbian` → 方便 #1，提示 `vangbian → fangbian`；v→f 直邻；唯一高频纠正。
+  - `bongzuo` → 工作 #1，提示 `bongzuo → gongzuo`；b→g 直邻；唯一高频纠正。
+  - `nenhao` → 很好 #1，提示 NONE（整串层不跑——nenhao 本身可读；逐音节纠正进榜）；n→h 直邻。
+  - `mintian` → 今天 前 3，提示 NONE（整串层不跑；逐音节纠正进榜）；m→j 直邻；明天 #1 是模糊读法（基线就有），不是纠正对头。
+  - `miu` → 就 前 3，提示 `miu → jiu`；m→j 直邻；迷雾／米在前可接受（迷雾 ≥10k 频度才进榜）。
+  - `fong` → 容 前 10，提示以首条纠正为准；f→r 直邻；对头 从／同／东／共在前可接受。
+  - 覆盖：三行全覆盖（顶行 q／w／e／r／t／y／u／i／o 的下邻、home 行 a／s／d／f／g／h／j／k／l 的上下邻、bottom 行 z／x／c／v／b／n／m 的上邻）；边缘键 p（无直邻，见 §1）、k／l（无下邻）、z／m（仅上邻）全部点名。
+- B 组斜邻钉（v1.0.33 的例子必须守住）：
+  - Probe133 A 组 15 条全部仍进前 10；主目标 buhaoyisj→不好意思 #1＋提示 `buhaoyisj → buhaoyisi`。
+  - meiyuo→没有 前 10（v1.0.33 实测 #4：meiguo→美国 #1、meiyou→没有 #4）。
+  - zhongvuo→中国 前 10（现行单测钉 #2：众多 #1、中国 #2、提示 `zhongvuo → zhongduo`，`ChineseComposerTest.kt:1083`）。
+- C 组红线：
+  - qqq／zxw／shg 仍 dictWords=[]；fan→方 #9、zhun→准 #1、nhao→你好 #1、nihap→你好 #1 不动；shijiee→世界 #1＋提示、实际不在列；shijiew／woaizhongguo／shijie 仍无提示；woaizhonggup→我爱中国 #1＋提示。
+  - nih（fuzzy off）你好 #4、nag 那个 #1，纠正层不跑（两片拒绝，v1.0.33-5 的定罪仍有效——直邻只加宽了邻居集合，没动两片拒绝本身）。
+  - nihak→你好 #1＋提示 `nihak → nihao`，你还在后（k→i 直邻使你还进榜、k→o 斜邻仍是你好；见新单测）。
+- D 组换位／删除／插入回归＋效率：
+  - 换位：niaho→你好 #1＋提示、jintina→今天 #1＋提示、xihuna→喜欢 #1＋提示、tainqi→天气 #1＋提示（Probe131／132 钉）。
+  - 删除／插入：nihaoo／zhongguoo→你好／中国 #1、无提示；zhonguo→中国 前 10。
+  - 效率：D 组逐键永不空＋ms／键（woaizhongguo／womenquchifan／tianqizenmeyang／hebeishui，Probe135 D 组口径），首键 JIT 噪声除外。
+- 验收：
+  - [ ] A 组 19 条全部进前 10；#1 预期 14 条（bqn／somen／hdn／reichang／gianqi／hisi／mingtkan／nihal／bzn／xhuo／cangao／vangbian／bongzuo／nenhao）按表验收，对头词一律排在目标词后面——对头反超就算 fail，不算「差不多」。
+  - [ ] B 组斜邻钉全守住；C 组红线全守住；D 组换位／删除／插入回归全守住。
+  - [ ] 回归：Probe131 全表、Probe132 全表、Probe133 全表、Probe135 全表、Probe110c 与基线逐字一致（除 A 组目标变化与毫秒噪声）；核心单测 147＋新题全过。
+  - [ ] 新单测（`ChineseComposerTest.kt`，进仓库）：直邻三例钉死（somen→我们 #1＋提示、reichang→非常 #1＋提示、gianqi→天气 #1＋提示）；nihal（你好 #1、无提示）与 nihak（你好 #1＋提示 `nihak → nihao`）两题钉（STANDARD 段改写：k→i 直邻使你还进榜、k→o 斜邻仍是你好——论证是你好比你还更可能是 nihak 的本意，沿 v1.0.33 改写 `correctionStrongNihakToNihai` 的口径；STRONG 段不动）。
+
+### v1.0.48-4. 本版不做的
+
+- 九宫格（见 §2，留下一版；九宫格用户本版行为与 v1.0.47 完全相同）。
+- zhg→中国（等他拍板，shg 出手工撞明令）。
+- 语音；回弹／?123／朋友圈；书写 UI 三项（等他放行）；rime-ice 重生成；语料。
+- 不新设纠正档位、不改任何频度门与惩罚系数、不动设置页。
+- STRONG 档位合并／改名（后续议题）。
+
+### v1.0.48-5. 实现跟进（实测后补，设计卡初版按实测修正）
+
+- （空：实装时填——Probe148 基线、A 组实测排名、回归差异。）
+
+### 诚实边界
+
+- 邻键纠错只能修「手滑按到隔壁键」，修不了拼音本身拼错（声韵母记错、前后鼻音分不清是模糊音的事，走 fuzzy 层；同一 chunk／音节内错两处以上不在一编辑内，不进纠错）。
+- 九宫格本版没做（见 §2）：九宫格用户打错键，本版行为与 v1.0.47 完全相同——卡片不许写「九宫格已支持」。
+- STANDARD 与 STRONG 本版后在纠错上完全相同——卡片与汇报须老实写这一句，不许把 STRONG 说成「更强的纠错」。
+- 本卡是设计卡：生产码一行未动；验收排名是设计预期，实测为准。
