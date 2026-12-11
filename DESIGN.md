@@ -6285,7 +6285,12 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 
 ### v1.0.53-6. 探针跟进（探針工填）
 
-- （探針工填）
+- 探针实测（2026-12-11 晚，harness 本地，生产码未动；详见 hidden/v153-work/probe/REPORT.md §4–§6）：
+  - 守卫本身绿了：core `OK (140 tests)`；xihuna top12 与 §2 逐字相同——[喜欢, 西环, 洗换, 西湖那, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花, 西湖]，西湖那 #4，喜欢 #1，提示 `xihuna → xihuan` 不动；分流＝privileged [喜欢, 西环, 洗换]、deferred [细化, 细滑, 西化, 西画, 系花, 西华, 惜花]、deferredAt＝4。
+  - 但 §3 ⑨ 已触发，本版收回、不能出：除 xihuna 外还有输入的列表变了——tainqi top5 从 [天气, 天启, 田七, 田契, 谈起] 变成 [天气, 天启, 田七, 田契, 天]（电池 probe148／probe131 各一行 diff；删除纠正 tanqi／taiqi／taini 贡献 9 个词，deferred 落在组装 他因其 之后一位）；meiyuo top12 变（美誉哦 #14→#12，没我／煤窝 #12/#13→#13/#14；删除纠正 meiuo 贡献 2 个词，§1.4 漏了它）。§1.4 的 no-op 表漏了 tainqi（根本没列）与 meiyuo（meiuo），证明不完整。
+  - 其余收回条件均未触发：① 守卫绿；② 全部 #1 与提示未动；③ C 组红线全守；④ Probe148 A 组除 xihuna 外逐字相同；⑤ Probe110c／135 逐字相同；⑥ voice-e2e 未跑（无跑道）；⑦ diag 与 §2 逐字相符；⑧ fallback 不变（kanweixin 提示恢复、恢复者唯一；换位排除 95/95）；⑩ 分流普查 0 停下项（长度判据 vs typeRank 判据 0 不一致；间隙 0；多组装 0；P1 提 deferred 词上 #1 计 0）。
+  - 次要项（§1附）：拷贝口已验——大写锁定 XIHUNA live 与 FB＋caseSource 逐字相同（top1 西湖那、hint NONE、无采用）；无 caseSource 的对照行复现 bug（喜欢 #1、提示 `xihuna → xihuan`）；MISS 输入 QQQ 原文候选保持大写；开着拷贝口重跑全套电池与候选电池逐字相同（除 timing 毫秒噪声）。拷贝口本身不牵动电池，不必裁剪；随守卫修订一起进 v1.0.54。
+  - 收回动作：生产码不推、不升版（仍 10052／1.0.52）、新单测不进仓库；实装版与探针日志存 hidden/v153-work/；下一版改卡：§1.4 的 no-op 表须补上 tainqi／meiyuo（meiuo）／niaho 三行，并重定「删除词让位」的适用范围，由设计卡定。
 
 ### 诚实边界
 
