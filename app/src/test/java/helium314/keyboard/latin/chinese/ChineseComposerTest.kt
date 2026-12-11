@@ -1111,10 +1111,14 @@ class ChineseComposerTest {
     @Test fun correctionTierPartialBlockKanweixin() {
         // v1.0.36-0: same shape as faweixin — 看微信 is the complete
         // raw assembly, the anweixin block (安慰 2/3, 按 1/3) is partial.
-        val c = ChineseComposer(PinyinEngine(pinyinDict))
-        c.typeAll("kanweixin")
-        assertEquals("看微信", c.candidates.first().text)
-        assertEquals("kanweixin → anweixin", c.correctionHint)
+        // v1.0.52: this test goes through the fallback entry
+        // (composeWithFallback) — the engine alone no longer admits the
+        // filter-dropped anweixin; only the runtime-restoration trial
+        // restores the hint. Every other test in this file stays on the
+        // direct composer path (combo baseline unchanged).
+        val (o, _) = composeWithFallback("kanweixin", PinyinEngine(pinyinDict))
+        assertEquals("看微信", o.top1)
+        assertEquals("kanweixin → anweixin", o.hint)
     }
 
     @Test fun correctionTierPartialBlockZuodianxin() {
@@ -1258,20 +1262,75 @@ class ChineseComposerTest {
         // gives STANDARD a fix too ("nihao" -> 你好) — and 你好 is the
         // likelier intent for "nihak" (a greeting beats a greeting-plus-
         // 还), so the new standard behaviour is better, not a regression.
+        // v1.0.49, rewritten again: the v1.0.33 justification was
+        // overturned by measurement (v1.0.48) — 你还 363690 > 你好
+        // 332885, so the single-winner tier takes nihai, and STANDARD
+        // now also reads 你还 #1, 你好 #3, hint "nihak → nihai".
         // STRONG is unchanged: k->i still outranks k->o there (你还
         // 363690 > 你好 332885), and the multi-winner tier now also
         // surfaces 你好 behind it.
         val engine = PinyinEngine(pinyinDict)
         val std = ChineseComposer(engine)
         std.typeAll("nihak")
-        assertEquals("你好", std.candidates.first().text)
-        assertEquals("nihak → nihao", std.correctionHint)
+        assertEquals("你还", std.candidates.first().text)
+        assertEquals("你好", std.candidates[2].text)
+        assertEquals("nihak → nihai", std.correctionHint)
         val strong = ChineseComposer(engine)
         strong.options = PinyinOptions.DEFAULT.copy(correction = CorrectionStrength.STRONG)
         strong.typeAll("nihak")
         assertEquals("你还", strong.candidates.first().text)
         assertEquals("nihak → nihai", strong.correctionHint)
         assertTrue("你好" in strong.candidates.take(10).map { it.text })
+    }
+
+    @Test fun correctionDirectNeighborSomen() {
+        // v1.0.49: s->w is a direct (above/below) neighbour, in STANDARD
+        // since v1.0.48; the v1.0.49 order redesign (transposition/deletion
+        // before substitution) keeps the fix inside the cap of 16.
+        // 我们 #1, hint "somen → women" (v1.0.48 §3 planned, un-written).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("somen")
+        assertEquals("我们", c.candidates.first().text)
+        assertEquals("somen → women", c.correctionHint)
+    }
+
+    @Test fun correctionDirectNeighborReichang() {
+        // v1.0.49: r->f is a direct neighbour (r sits above f); 非常 #1,
+        // hint "reichang → feichang" (v1.0.48 §3 planned, un-written).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("reichang")
+        assertEquals("非常", c.candidates.first().text)
+        assertEquals("reichang → feichang", c.correctionHint)
+    }
+
+    @Test fun correctionDirectNeighborGianqi() {
+        // v1.0.49: g->t is a direct neighbour (g sits below t); 天气 #1,
+        // hint "gianqi → tianqi" (v1.0.48 §3 planned, un-written).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("gianqi")
+        assertEquals("天气", c.candidates.first().text)
+        assertEquals("gianqi → tianqi", c.correctionHint)
+    }
+
+    @Test fun correctionNihalToNihai() {
+        // v1.0.49 (§3): 你还 wins over 你好 (363690 > 332885) — the
+        // v1.0.48 card's 你好 #1 expectation was overturned by
+        // measurement (v1.0.48: nihal is 你还 #1, 你好 #3).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nihal")
+        assertEquals("你还", c.candidates.first().text)
+        assertEquals("你好", c.candidates[2].text)
+        assertEquals("nihal → nihai", c.correctionHint)
+    }
+
+    @Test fun correctionNihakToNihai() {
+        // v1.0.49 (§3): same winner rule as nihal — 你还 #1, 你好 #3,
+        // hint "nihak → nihai" (v1.0.48 measured).
+        val c = ChineseComposer(PinyinEngine(pinyinDict))
+        c.typeAll("nihak")
+        assertEquals("你还", c.candidates.first().text)
+        assertEquals("你好", c.candidates[2].text)
+        assertEquals("nihak → nihai", c.correctionHint)
     }
 
     @Test fun correctionShijieeToShijier() {

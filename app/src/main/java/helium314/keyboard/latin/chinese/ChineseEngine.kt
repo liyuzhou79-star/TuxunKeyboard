@@ -23,7 +23,11 @@ interface ChineseEngine {
     fun segment(raw: String): List<Syllable>
 
     /** Corrected forms of [raw] (apostrophes kept), best first. Empty when correction is off or nothing plausible. */
-    fun corrections(raw: String, strength: CorrectionStrength): List<String> = emptyList()
+    // v1.0.52 §1 item B: allowOne restores exactly one filter-dropped
+    // candidate (see PinyinEngine.acceptIfTargeted); null is the combo
+    // baseline behaviour. Declared here so the parameter is callable
+    // through a ChineseEngine reference.
+    fun corrections(raw: String, strength: CorrectionStrength, allowOne: String? = null): List<String> = emptyList()
 
     /**
      * v1.0.41 (G1b): only the K (Rime-style normalization) corrections of
@@ -129,7 +133,7 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
 
     override fun segment(raw: String): List<Syllable> = segmentPinyin(raw)
 
-    override fun corrections(raw: String, strength: CorrectionStrength): List<String> = correctRaw(raw, strength)
+    override fun corrections(raw: String, strength: CorrectionStrength, allowOne: String?): List<String> = correctRaw(raw, strength, dictionary, allowOne)
 
     override fun keyCorrections(raw: String): List<String> = Companion.keyCorrections(raw)
 
@@ -168,6 +172,19 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
     override fun remainingRaw(syllables: List<Syllable>, count: Int) = syllables.drop(count).joinToString("'") { it.raw }
 
     override fun rawText(raw: String) = raw.replace("'", "")
+
+    /** v1.0.52 §1 item A: the candidates the route-3 filter dropped for a
+     * raw input — fully segmentable, but bestFreq < 1_000, and not in the
+     * accepted corrections list. [deletions] in chunk order, deletion
+     * position left to right; [transpositions] in transposition position
+     * order. Unsegmentable candidates were never admittable (they cannot
+     * produce words), so they are only counted, never listed. */
+    data class DroppedCandidates(
+        val deletions: List<String>,
+        val transpositions: List<String>,
+        val unsegmentableDeletionCount: Int,
+        val unsegmentableTranspositionCount: Int
+    )
 
     companion object {
         private val SYLLABLES: Set<String> = ("a ai an ang ao ba bai ban bang bao bei ben beng bi bian biang biao bie bin bing bo bu " +
@@ -524,10 +541,14 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
 
         /**
          * QWERTY neighbours of [c]: same-row neighbours, plus the key
-         * above/below when [strong], plus diagonal neighbours (adjacent
-         * row, index +/-1) at both tiers (v1.0.33: "buhaoyisj" can only
+         * above/below, plus diagonal neighbours (adjacent row, index
+         * +/-1) at both tiers. Direct neighbours entered STANDARD in
+         * v1.0.48 (they were STRONG-only since v1.0.20): a direct
+         * neighbour is geometrically closer than a diagonal, which has
+         * been in both tiers since v1.0.33 ("buhaoyisj" can only
          * correct by substituting j->i, a diagonal; deletion and
-         * transposition cannot reach "buhaoyisi").
+         * transposition cannot reach "buhaoyisi"). [strong] is kept
+         * for signature compatibility; it no longer changes the result.
          */
         private fun neighbors(c: Char, strong: Boolean): List<Char> {
             val rows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
@@ -538,14 +559,14 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             val out = ArrayList<Char>()
             if (i > 0) out.add(row[i - 1])
             if (i < row.length - 1) out.add(row[i + 1])
-            if (strong) {
-                // key in the row above / below, same column (staggered rows approximated)
-                val above = mapOf('a' to 'q', 's' to 'w', 'd' to 'e', 'f' to 'r', 'g' to 't', 'h' to 'y', 'j' to 'u', 'k' to 'i', 'l' to 'o',
-                    'z' to 'a', 'x' to 's', 'c' to 'd', 'v' to 'f', 'b' to 'g', 'n' to 'h', 'm' to 'j')
-                val below = above.entries.associate { (k, v) -> v to k }
-                above[c]?.let { out.add(it) }
-                below[c]?.let { out.add(it) }
-            }
+            // key in the row above / below, same column (staggered rows approximated).
+            // Both tiers (v1.0.48): the STRONG-only gate is gone, so the
+            // direct neighbours join the default STANDARD tier.
+            val above = mapOf('a' to 'q', 's' to 'w', 'd' to 'e', 'f' to 'r', 'g' to 't', 'h' to 'y', 'j' to 'u', 'k' to 'i', 'l' to 'o',
+                'z' to 'a', 'x' to 's', 'c' to 'd', 'v' to 'f', 'b' to 'g', 'n' to 'h', 'm' to 'j')
+            val below = above.entries.associate { (k, v) -> v to k }
+            above[c]?.let { out.add(it) }
+            below[c]?.let { out.add(it) }
             // diagonal neighbours: the keys in the row above / below at
             // index i-1 and i+1 (e.g. i sits up-right of j, u sits
             // up-left of k). Both tiers: the reported miss "buhaoyisj"
@@ -668,7 +689,7 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
          * Strong: also neighbours in the row above/below. A correction
          * only counts if the whole result is valid pinyin.
          */
-        fun correctRaw(raw: String, strength: CorrectionStrength): List<String> {
+        fun correctRaw(raw: String, strength: CorrectionStrength, dict: ConversionDictionary? = null, allowOne: String? = null): List<String> {
             if (strength == CorrectionStrength.OFF) return emptyList()
             val chunks = raw.split('\'').filter { it.isNotEmpty() }
             if (chunks.isEmpty()) return emptyList()
@@ -687,7 +708,7 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             for (k in chunks.indices) {
                 val chunk = chunks[k]
                 if (chunk.length < 3) continue
-                val variants = correctChunk(chunk, strength)
+                val variants = correctChunk(chunk, strength, dict, allowOne)
                 for (v in variants) {
                     val rejoined = chunks.mapIndexed { i, c -> if (i == k) v else c }.joinToString("'")
                     if (rejoined != raw && rejoined !in out && segmentsFully(rejoined)) out.add(rejoined)
@@ -697,22 +718,94 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             return out
         }
 
-        private fun correctChunk(chunk: String, strength: CorrectionStrength): List<String> {
+        /**
+         * v1.0.52 §1 item A: the candidates the route-3 filter dropped for
+         * [raw] — see [DroppedCandidates]. Pure query: changes no
+         * behaviour, takes no cap slot. This version only collects; the
+         * fallback trial itself lives in composeWithFallback (probe file
+         * Probe152fallback.kt / ChineseComposer.kt entry).
+         */
+        fun droppedCorrections(raw: String, dict: ConversionDictionary? = null): DroppedCandidates {
+            val accepted = correctRaw(raw, CorrectionStrength.STANDARD, dict).toSet()
+            val deletions = ArrayList<String>()
+            val transpositions = ArrayList<String>()
+            var unsegDel = 0
+            var unsegTrans = 0
+            val chunks = raw.split('\'').filter { it.isNotEmpty() }
+            fun bestFreqOf(cand: String): Int {
+                val d = dict ?: return Int.MAX_VALUE
+                val key = segmentPinyin(cand).joinToString(" ") { it.key }
+                return d.exact(key, 1).firstOrNull()?.freq ?: 0
+            }
+            for (k in chunks.indices) {
+                val chunk = chunks[k]
+                if (chunk.length < 3) continue
+                fun rejoin(v: String) = chunks.mapIndexed { i, c -> if (i == k) v else c }.joinToString("'")
+                for (i in 0 until chunk.length - 1) { // transposition, same order as correctChunk
+                    val cand = chunk.substring(0, i) + chunk[i + 1] + chunk[i] + chunk.substring(i + 2)
+                    // Same cand != chunk gate as acceptIfTargeted: swapping
+                    // two identical letters yields the chunk itself, which
+                    // is never a candidate (caught 2026-12-11: without
+                    // this gate "woaizhongguo" listed itself as dropped).
+                    if (cand == chunk) continue
+                    if (!canSegmentFully(cand)) { unsegTrans++; continue }
+                    val joined = rejoin(cand)
+                    if (joined in accepted || joined in transpositions || joined in deletions) continue
+                    if (bestFreqOf(cand) < 1_000) transpositions.add(joined)
+                }
+                // deletion, same gate as correctChunk
+                if (segmentPinyin(chunk).any { it.complete } || longestSegmentablePrefix(chunk) >= chunk.length - 1) {
+                    for (i in chunk.indices) {
+                        val cand = chunk.removeRange(i, i + 1)
+                        if (!canSegmentFully(cand)) { unsegDel++; continue }
+                        val joined = rejoin(cand)
+                        if (joined in accepted || joined in deletions || joined in transpositions) continue
+                        if (bestFreqOf(cand) < 1_000) deletions.add(joined)
+                    }
+                }
+            }
+            return DroppedCandidates(deletions, transpositions, unsegDel, unsegTrans)
+        }
+
+        private fun correctChunk(chunk: String, strength: CorrectionStrength, dict: ConversionDictionary? = null, allowOne: String? = null): List<String> {
             val out = ArrayList<String>()
             fun accept(cand: String) {
                 if (cand != chunk && cand !in out && canSegmentFully(cand)) out.add(cand)
             }
-            for (i in chunk.indices) {
-                for (nb in neighbors(chunk[i], strong = strength == CorrectionStrength.STRONG)) {
-                    accept(chunk.substring(0, i) + nb + chunk.substring(i + 1))
-                    if (out.size >= 16) return out
-                }
+            // v1.0.50 route 3: a transposition/deletion candidate only
+            // counts when its target is clear — bestFreq >= 1_000
+            // (CORRECTION_TIER_MIN_FREQ, reused, value unchanged).
+            // bestFreq is the composer's calibre (ChineseComposer
+            // :1126-1128): segment the corrected chunk, join the keys
+            // with " ", exact(key, 1).firstOrNull()?.freq ?: 0. A
+            // candidate that fails takes no cap slot, so the freed
+            // slots go to substitutions. dict is null only on the
+            // companion direct call (FuzzyPinyin139Test); there the
+            // filter is inactive (MAX) and acceptIfTargeted behaves
+            // exactly like accept().
+            fun bestFreqOf(cand: String): Int {
+                val d = dict ?: return Int.MAX_VALUE
+                val key = segmentPinyin(cand).joinToString(" ") { it.key }
+                return d.exact(key, 1).firstOrNull()?.freq ?: 0
+            }
+            fun acceptIfTargeted(cand: String) {
+                // v1.0.52 §1 item B: "pretend the filter let this one
+                // candidate through" — it enters at its generation
+                // position and takes a cap slot like any other.
+                if (cand != chunk && cand !in out && canSegmentFully(cand) && (bestFreqOf(cand) >= 1_000 || cand == allowOne)) out.add(cand)
             }
             // v1.0.31: transposition and deletion run at both tiers (see
             // correctRaw): the most common touch typos must correct at the
-            // default tier. Order unchanged (after substitutions, before
-            // insertions) so the cap still admits them before insertions
-            // fill the list. Deletion alone is gated on the chunk
+            // default tier. v1.0.49: they run BEFORE substitutions now —
+            // the direct neighbours that entered STANDARD in v1.0.48 grew
+            // the substitution pool (a 6-letter chunk: 14 -> 17), so
+            // substitutions first filled the shared cap of 16 and the
+            // transposition/deletion fixes never generated (v1.0.48
+            // revert). Transposition/deletion candidates are few (at most
+            // len-1 / len, and only fully segmentable ones are admitted),
+            // so running them first costs substitutions only the exact
+            // slots they need; insertions still run last. Deletion alone
+            // is gated on the chunk
             // containing a complete syllable: an unparseable Latin string
             // ("hello") would otherwise "correct" to pinyin ("helo",
             // deleting a doubled letter) and hijack the raw commit
@@ -723,7 +816,7 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             // ("xiexei" has no complete syllable as segmented, yet its
             // transposition to "xiexie" is exactly the fix).
             for (i in 0 until chunk.length - 1) { // transposition
-                accept(chunk.substring(0, i) + chunk[i + 1] + chunk[i] + chunk.substring(i + 2))
+                acceptIfTargeted(chunk.substring(0, i) + chunk[i + 1] + chunk[i] + chunk.substring(i + 2))
                 if (out.size >= 16) return out
             }
             // v1.0.32: the gate is widened — a chunk whose tail garbage
@@ -738,7 +831,16 @@ class PinyinEngine(override val dictionary: ConversionDictionary) : ChineseEngin
             // kept (OR): every chunk it admitted is still admitted.
             if (segmentPinyin(chunk).any { it.complete } || longestSegmentablePrefix(chunk) >= chunk.length - 1) {
                 for (i in chunk.indices) { // deletion
-                    accept(chunk.removeRange(i, i + 1))
+                    acceptIfTargeted(chunk.removeRange(i, i + 1))
+                    if (out.size >= 16) return out
+                }
+            }
+            // v1.0.49: substitution runs after transposition/deletion
+            // (see the order note above): the direct-neighbour pool is
+            // the largest, so it takes whatever cap slots are left.
+            for (i in chunk.indices) {
+                for (nb in neighbors(chunk[i], strong = strength == CorrectionStrength.STRONG)) {
+                    accept(chunk.substring(0, i) + nb + chunk.substring(i + 1))
                     if (out.size >= 16) return out
                 }
             }

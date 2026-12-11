@@ -504,6 +504,29 @@ class ChineseComposer(val engine: ChineseEngine) {
         return minOf(freq * (10 + m) * bNum / (10 * bDen), freq * 3)
     }
 
+    // v1.0.50 route1: correction type of [corrected] against the typed
+    // [rawText] (apostrophes stripped), for the bestFreq tie-break only.
+    // Substitution 0 > transposition 1 > deletion 2 > insertion 3;
+    // anything that is not a single edit returns 99 and falls back to
+    // list order. K corrections never reach genericRanked, so they never
+    // go through here.
+    private fun typeRank(corrected: String, rawText: String): Int {
+        val c = corrected.replace("'", "")
+        val r = rawText.replace("'", "")
+        if (c.length == r.length) {
+            val diffs = ArrayList<Int>()
+            for (i in r.indices) if (c[i] != r[i]) diffs.add(i)
+            if (diffs.size == 1) return 0 // substitution
+            // transposition: exactly two diffs, adjacent, swapped
+            if (diffs.size == 2 && diffs[1] == diffs[0] + 1 &&
+                c[diffs[0]] == r[diffs[1]] && c[diffs[1]] == r[diffs[0]]) return 1
+            return 99
+        }
+        if (c.length == r.length - 1) return 2 // deletion
+        if (c.length == r.length + 1) return 3 // insertion
+        return 99
+    }
+
     private fun computeCandidates(): List<Candidate> {
         val syl = syllables
         if (syl.isEmpty()) {
@@ -1128,7 +1151,15 @@ class ChineseComposer(val engine: ChineseEngine) {
                 corrected to bestFreq
             }
             val (keyRanked, genericRanked) = rankedAll.partition { (corrected, _) -> corrected in keySet }
-            val ranked = keyRanked + genericRanked.sortedByDescending { it.second }
+            // v1.0.50 route1: tie-break only — when two generic corrections
+            // share bestFreq, the correction TYPE decides (substitution >
+            // transposition > deletion > insertion); bestFreq stays the
+            // primary key. Stable sort keeps list order for full ties.
+            val rawText = raw.toString()
+            val ranked = keyRanked + genericRanked.sortedWith(
+                compareByDescending<Pair<String, Int>> { it.second }
+                    .thenBy { typeRank(it.first, rawText) }
+            )
             // v1.0.41 (G1b, second half): when the gate opened ONLY because
             // a K correction exists — the input is exactly convertible and
             // there is no tail typo — generic corrections still face the
@@ -1627,4 +1658,137 @@ class ChineseComposer(val engine: ChineseEngine) {
     }
 
     private data class Scored(val entry: ConversionDictionary.Entry, val score: Long)
+}
+
+// ---------------------------------------------------------------------------
+// v1.0.52 §1: composeWithFallback — runtime-restoration generic hint
+// fallback.
+//
+// Entry wraps the operation the restore experiment ran: engine
+// corrections + a fresh ChineseComposer + type each code point + read
+// top1/hint. Pass 1 is that operation unchanged (allowOne = null). Only
+// when pass 1 has no hint AND the filter dropped at least one deletion
+// candidate does the trial loop run: each dropped deletion is restored
+// (allowOne = cand), a full compose is re-run on a fresh composer, and
+// the uniqueness rule decides — exactly one restorer adopts that trial's
+// complete result (candidates + top1 + hint); zero or >= 2 restorers keep
+// pass 1 untouched (the ambiguous set goes to diag only, never to the
+// user). Production rule: stop as soon as 2 restorers are found;
+// countAll mode (probe diagnosis) runs all trials (max 16) and reports
+// the complete restorer list. No frequency threshold is used anywhere:
+// the experiment itself is the decision.
+//
+// Threading note: the composer has no allowOne input of its own (card §5:
+// other composer code untouched), so each trial builds a fresh composer
+// on AllowOneEngine, a delegating engine whose corrections() passes
+// allowOne down the specified parameter path. This uses only the §1
+// parameter API — no companion global mutable state (the probe hook
+// PinyinEngine.restoreOne proved the semantics, not the shape).
+// The mechanism is defined on PinyinEngine's correctChunk loops; a
+// non-PinyinEngine keeps pass-1 behaviour.
+//
+// Production wiring (card §1 / probe REPORT.md §8 item 2): the IME calls
+// this from ChineseInputHandler.refresh() on every keypress whose live
+// composer shows no hint (Pinyin only). The handler passes quiet = true
+// (the FB diag line is test/probe output, never logcat spam on a real
+// keypress) and a setup that copies the live composer's options stores
+// (userWords / userPickStore / historyBigram / prevWord) onto every
+// trial composer, so a trial result is what the live composer would
+// have shown with that one candidate restored. The adopted outcome's
+// candidates are full Candidate objects, so the strip can show them and
+// the live composer can pick them (pick() only reads the candidate's
+// syllable count and text, and the trial typed the same raw input).
+// ---------------------------------------------------------------------------
+
+/** One full compose run: the corrections list, the candidate words, top1 and hint. */
+data class ComposeOutcome(
+    val corrections: List<String>,
+    val candidates: List<Candidate>,
+    val top1: String?,
+    val hint: String?
+)
+
+/** One fallback trial: which deletion was restored and what it produced. */
+data class FallbackTrial(val cand: String, val outcome: ComposeOutcome)
+
+/** Fallback diagnosis for one input (card §1 diag fields + §3 census). */
+data class FallbackDiag(
+    val triggered: Boolean,
+    val trialsRun: Int,
+    val productionTrials: Int,
+    val restorers: List<String>,
+    val trials: List<FallbackTrial>,
+    val dropped: PinyinEngine.DroppedCandidates
+)
+
+/** Delegating engine that threads allowOne into the composer's internal
+ * corrections() call through the §1 parameter (never global state). */
+private class AllowOneEngine(val base: ChineseEngine, val allowOne: String?) : ChineseEngine by base {
+    override fun corrections(raw: String, strength: CorrectionStrength, allowOne: String?): List<String> =
+        base.corrections(raw, strength, this.allowOne)
+}
+
+fun composeWithFallback(
+    rawText: String,
+    engine: ChineseEngine,
+    options: PinyinOptions? = null,
+    countAll: Boolean = false,
+    quiet: Boolean = true,
+    setup: ((ChineseComposer) -> Unit)? = null
+): Pair<ComposeOutcome, FallbackDiag> {
+    fun runOnce(eng: ChineseEngine): ComposeOutcome {
+        val c = ChineseComposer(eng)
+        if (options != null) c.options = options
+        setup?.invoke(c)
+        rawText.codePoints().forEach { c.type(it) }
+        val std = eng.corrections(rawText, c.options.correction)
+        return ComposeOutcome(std, c.candidates, c.candidates.firstOrNull()?.text, c.correctionHint)
+    }
+    val emptyDropped = PinyinEngine.DroppedCandidates(emptyList(), emptyList(), 0, 0)
+    fun diagLine(pass1: ComposeOutcome, dropped: PinyinEngine.DroppedCandidates, triggered: Boolean, trials: List<FallbackTrial>, restorers: List<String>, adopted: String): String {
+        val restorerIdx = trials.mapIndexedNotNull { idx, t -> if (t.cand in restorers) idx else null }
+        val prodTrials = if (restorerIdx.size >= 2) restorerIdx[1] + 1 else trials.size
+        val lists = if (dropped.deletions.isNotEmpty() || dropped.transpositions.isNotEmpty())
+            " delList=${dropped.deletions} transList=${dropped.transpositions}" else ""
+        return "FB $rawText pass1hint=${pass1.hint ?: "NONE"} del=${dropped.deletions.size} trans=${dropped.transpositions.size} unsegDel=${dropped.unsegmentableDeletionCount} unsegTrans=${dropped.unsegmentableTranspositionCount} triggered=$triggered trials=${trials.size} prodTrials=$prodTrials restorers=${if (restorers.isEmpty()) "-" else restorers.joinToString(",")} adopted=$adopted$lists"
+    }
+    val pass1 = runOnce(engine)
+    if (engine !is PinyinEngine) {
+        val d = FallbackDiag(false, 0, 0, emptyList(), emptyList(), emptyDropped)
+        if (!quiet) println(diagLine(pass1, emptyDropped, false, emptyList(), emptyList(), "PASS1"))
+        return pass1 to d
+    }
+    val dropped = PinyinEngine.droppedCorrections(rawText, engine.dictionary)
+    if (pass1.hint != null || dropped.deletions.isEmpty()) {
+        val d = FallbackDiag(false, 0, 0, emptyList(), emptyList(), dropped)
+        if (!quiet) println(diagLine(pass1, dropped, false, emptyList(), emptyList(), "PASS1"))
+        return pass1 to d
+    }
+    val trials = ArrayList<FallbackTrial>()
+    val restorers = ArrayList<String>()
+    var i = 0
+    while (i < dropped.deletions.size && i < 16) {
+        val cand = dropped.deletions[i]
+        val t = runOnce(AllowOneEngine(engine, cand))
+        trials.add(FallbackTrial(cand, t))
+        // §2: a trial counts as a restorer only if the hint comes back
+        // AND top1 is unchanged from pass 1.
+        if (t.hint != null && t.top1 == pass1.top1) restorers.add(cand)
+        i++
+        if (!countAll && restorers.size >= 2) break
+    }
+    val adopted: ComposeOutcome
+    val adoptedTag: String
+    if (restorers.size == 1) {
+        adopted = trials.first { it.cand == restorers[0] }.outcome
+        adoptedTag = "trial:${restorers[0]}"
+    } else {
+        adopted = pass1
+        adoptedTag = "PASS1"
+    }
+    val restorerIdx = trials.mapIndexedNotNull { idx, t -> if (t.cand in restorers) idx else null }
+    val prodTrials = if (restorerIdx.size >= 2) restorerIdx[1] + 1 else trials.size
+    val d = FallbackDiag(true, trials.size, prodTrials, restorers.toList(), trials.toList(), dropped)
+    if (!quiet) println(diagLine(pass1, dropped, true, trials, restorers, adoptedTag))
+    return adopted to d
 }

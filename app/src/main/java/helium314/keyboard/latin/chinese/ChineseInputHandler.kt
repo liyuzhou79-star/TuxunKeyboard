@@ -234,7 +234,39 @@ class ChineseInputHandler private constructor(
         nextWordInfos = emptyList()
         nextWordCandidates = emptyList()
         connection.setComposingText(composer.composingText, 1)
-        val candidates = composer.candidates.take(MAX_SHOWN)
+        // v1.0.52 §1: runtime-restoration hint fallback. The live composer
+        // is incremental (backspace / pick / space all mutate it), so the
+        // fallback never replaces it — it only decides what this refresh
+        // SHOWS. When the live composer has no hint, the entry re-runs a
+        // full compose per dropped deletion candidate (each trial on a
+        // fresh composer over AllowOneEngine, no global state); a unique
+        // restorer's complete result (candidates + hint) is shown instead.
+        // The trial typed the same raw input, so its Candidate objects
+        // pick cleanly through the live composer (pick() reads only the
+        // candidate's syllable count and text), and the restorer rule
+        // guarantees top1 is unchanged, so space / commitBest agree.
+        // quiet = true: the FB diag line is test/probe output, never
+        // logcat spam on a real keypress. Pinyin only: the mechanism is
+        // defined on PinyinEngine's correctChunk loops.
+        var displayCandidates = composer.candidates
+        var displayHint = composer.correctionHint
+        if (displayHint == null && composer.engine is PinyinEngine) {
+            val (outcome, _) = composeWithFallback(
+                composer.rawInput, composer.engine, composer.options, quiet = true
+            ) { trial ->
+                trial.userWords = composer.userWords
+                trial.userPickStore = composer.userPickStore
+                trial.historyBigram = composer.historyBigram
+                trial.prevWord = composer.prevWord
+            }
+            // Pass-1 hint was null, so a non-null outcome hint means the
+            // unique restorer was adopted; anything else keeps pass 1.
+            if (outcome.hint != null) {
+                displayCandidates = outcome.candidates
+                displayHint = outcome.hint
+            }
+        }
+        val candidates = displayCandidates.take(MAX_SHOWN)
         val infos = candidates.mapIndexed { i, c ->
             SuggestedWordInfo(c.text, "", MAX_SHOWN - i, SuggestedWordInfo.KIND_PREDICTION, Dictionary.DICTIONARY_HARDCODED,
                 SuggestedWordInfo.NOT_AN_INDEX, SuggestedWordInfo.NOT_A_CONFIDENCE)
@@ -249,7 +281,7 @@ class ChineseInputHandler private constructor(
             return
         }
         view.setCandidates(candidates.map { it.text })
-        view.setCorrectionHint(composer.correctionHint)
+        view.setCorrectionHint(displayHint)
         if (!view.isAttachedToWindow) strip.setCustomStripView(view)
     }
 

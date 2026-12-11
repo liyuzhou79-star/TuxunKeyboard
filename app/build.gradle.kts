@@ -60,8 +60,8 @@ android {
         // Android 5.0-7.0 (API 21-23); the user's Meizu 20 is Android 16, unaffected.
         minSdk = 24
         targetSdk = 37
-        versionCode = 10047
-        versionName = "1.0.47"
+        versionCode = 10052
+        versionName = "1.0.52"
         // 鯨魚鍵盤 v1.0.2 opt: only ship UI strings for English + Chinese. The app's
         // supported languages are zh/en (design card v1.0.0 §7); the other ~110 locale
         // string sets only bloat resources.arsc (3.2 MB, stored uncompressed). Other
