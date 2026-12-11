@@ -7395,3 +7395,504 @@ v1.0.58 就是把这两处拆开，只留其中一处。
   隐约 66255／音乐 501059＝0.132 是错的参照系；对 v6 的实际 D（回落的映月 5380）
   算：66255／5380＝12.31。先在 85355／想再 66865＝1.277，D 就是想再本身。
   本卡 §2.2 的比值一律对着实际 D，探针实测已证实（v157 REPORT §3：12.32／1.2765）。
+
+# 鲸鱼键盘 v1.0.59 设计卡（草稿：aing／miu／fong 三条逐条修法）
+
+- 任务来源：v1.0.59 设计工单件任务——只立设计卡（草稿，本地），不实装、不推远端、
+  不派 CI、不动生产码。现行最新 v1.0.58（10058／1.0.58，远端 main `d60960eb`，
+  DESIGN.md 7397 行）。
+- 前置阅读：`hidden/v159-work/probe/REPORT.md` 全文（§0–§4，尤其 §1 的 diag 数字
+  和 §2 对旧说法的订正）；本卡 §0.1 先把探针报告的行号换算成远端原文行号。
+- 基线核对（本卡作者实查，远端 main `d60960eb2fbf537f0b35b1ebf0638fc91491f8cc`）：
+  生产 `ChineseComposer.kt` blob `863edb60…`，2178 行；
+  `pinyin_simp.dict` blob 与探针一致（本卡 §2 的词频均由该词典直查，
+  与探针 diag 数字逐项对得上）；DESIGN.md blob `f6889965…`，7397 行。
+  本地旧仓 `~/workspace/tuxun-keyboard-project/` 是 v1.0.0 旧版快照，未作准、
+  未在其中跑 git／建置。
+- 不写死任何候选；不改任何頻度门值（PROMOTION_RATIO=5、VARIANT_LIMIT=8、
+  CORRECTED_MIN_FREQ=10,000、CORRECTION_TIER_MIN_FREQ=1,000、CONFIRM_MIN_FREQ=100,000、
+  FLOOR_TOP=10 全部原值复用，不改数值）；不碰 zhg→中国、语音、书写 UI 三项、
+  rime-ice、语料、九宫格、路②。
+- 状态：**设计卡草稿。** 探针绿后由实装工接（升版 10059／1.0.59、推生产码、派 CI、
+  出包）；本卡不动生产码、不升版、不派 CI。
+
+## Verdict：三条各修各的机制，不共用一个“单胜者层”修法
+
+探针已定罪（REPORT §2）：三条的卡点是三个不同的机制，没有一个是「单胜者层」
+（层自 v1.0.33-5 起就不是单胜者，单的只是 hint；fong 的 block 一次装 6 个纠正
+的 41 个词是活证）。所以本卡不写一个统一修法，写三个各有锚点的修法，
+加一个三条共用的 block 排序收口（M0，§1.0）——M0 是 fong 的主修法，
+同时是 aing／miu 的 block 落点得以算清的前提。
+
+一句话定义：**v1.0.59 ＝ M0（block 内 band＋首词优先排序）＋ M1（aing：
+keyOnly 5×K 准入＋合并排序＋keyOnly-generic 推广）＋ M2（miu：
+单音节逐音节纠正新分支）**。三处都不动任何门值、不写死任何候选。
+
+## §0.1 行号换算（探针报告行号 → 远端原文行号，本卡一律用远端行号）
+
+探针报告引用的行号是探针快照的行号（快照含 diag 仪表行），与远端生产文件
+有偏差。本卡作者已从远端 main `d60960eb` 逐行核对，换算如下：
+
+| 探针报告写法 | 远端原文（ChineseComposer.kt，2178 行） |
+|---|---|
+| 门条件 :1436 | **:1404** `if (options.correction != CorrectionStrength.OFF && !allCaps && (!exactlyConvertible(syl, dict, ::exactCached, fullPrefix) \|\| tailTypo \|\| keyOpensGate)) {` |
+| keyOpensGate 定义 | **:1398–1403**（`keyCorrectionList` :1398，`keyOpensGate` :1399–1403） |
+| tailTypo 定义 | **:1374–1376** |
+| exactlyConvertible 定义 | **:215** |
+| 排序口径 :1477–1482 | **:1461–1479**（`partition` :1461，`ranked = keyRanked + genericRanked.sortedWith(...)` :1467–1479：bestFreq 降序，`typeRank` 平局） |
+| keyOnly 定义 :1501–1504 | **:1480–1481**（`keyOnly = keySet.isNotEmpty() && exactlyConvertible(...) && !tailTypo`） |
+| 循环首 `continue` | **:1529** `if (keyOnly && corrected !in keySet) continue` |
+| 后续纠正加词 :1592–1595 | **:1596–1597**（`CORRECTION_TIER_MIN_FREQ` 门 :1596，`addCorrected(exactCached(key).take(VARIANT_LIMIT), count, corrected)` :1597） |
+| `addCorrected` 定义 | **:1435–1446**（`dictFreq[e.word] = e.freq` :1439，P1 已在记词频） |
+| block 音节排序 | **:1709–1711**（`correctedResults.sortByDescending { it.syllables }` :1711，注释 :1709–1710） |
+| insertAt | **:1786–1800**；`finalInsertAt` :1836；S3 分流 :1802–1855 |
+| P1 推广 | **:1859–1896**（`firstKey` :1877，5× 判定 :1885–1886，移位 :1888–1893） |
+| 常数 | VARIANT_LIMIT=8 **:1931**；CORRECTED_MIN_FREQ=10,000 **:1944**；CORRECTION_TIER_MIN_FREQ=1,000 **:1949**；PROMOTION_RATIO=5 **:1966**；FLOOR_TOP=10 **:1995**；CONFIRM_MIN_FREQ=100,000 **:1973** |
+
+## §0 验收线（总表，三条的线各不相同，理由见 §1 各条末尾）
+
+| 组 | 验收线 | 依据 |
+|---|---|---|
+| aing → 请 | **请 #1**（现 MISS）；养 #2；top5＝[请, 养, 阿英, 答应, 打赢]；hint `aing → qing` | qing bestFreq 8,563,750 是 16 个纠正里最高（iang 的 8.4 倍、raw 首词阿英的 872 倍），同时过 5×K 准入栏和 5×#1 推广栏（§1.1） |
+| miu → 就 | **就 #4**（现 MISS）；**谬 #1、缪 #2 不动**；top5＝[谬, 缪, 有, 就, 又]；hint `miu → iu` | jiu bestFreq 11,305,679 是代换类最高、全表第二（仅次于删 m 的 iu 17,847,013）；整串层门外的 fallback tier 永不越过 full exact 原词（§1.2） |
+| fong → 容 | **容 #6**（现全表 #34，top12 内无）；top5＝[富翁, 从, 动, 同, 公] 不动，top10＝[富翁, 从, 动, 同, 公, 容, 匆, 东, 通, 工]；hint 仍 `fong → cong` | rong bestFreq 1,038,318 是纠正里第 5（cong 的 1/3）；M0 把 5 个 band 内纠正的首词提到前面，容是第 5 个首词，前面还有 2 音节的富翁（§1.3） |
+| Probe154（54 条） | **与 v1.0.58 逐字相同**：46 #1、3 #2、4 C、guangxi 关系 #4 | 三条都不在 Probe154 里（在 Probe148 A）；meiyuo 也不在 Probe154 里 |
+| Probe148 A（19 条） | **12 条 #1、进前 10 19 条（全部）**（现 11 条 #1、16 条进前 10） | aing #1（#1＋1）、miu #4、fong #6（三条全进前 10）；其余 16 条逐字相同 |
+| Probe148 B（17 条） | 17 条全进前 10；**meiyuo 一处预期的附带变化：没有 #4→#2**（top5＝[美国, 没有, 没过, 煤油, 每过]）；其余 16 条逐字相同 | M0 的 band 含 meiguo／meiyou 两纠正（§1.0 算数）；zhongvuo 不动（众多 500,365＞中国 500,000） |
+| Probe148 C／D／E | 与 v1.0.58 零内容差异（C 红线 qqq／zxw／shg 零候选、fan→方 #9；D 全 #1、zhonguo #2；E bigram 同） | M0／M1／M2 的作用域均不碰这三组（§2） |
+| Probe131／132／133／135、probe110c／tail／dianbua／woaichifam／probe148x | 与 v1.0.58 零内容差异 | 护栏项，见 §2（dianbua／woaichifam／kanweixin 逐项守） |
+| 核心单测 | 探针口径 140 题只剩已知守卫 **xihuna 1 红**（同 v158／v159 探针）；生产口径 core 须 OK (142)（142 题含 v1.0.54 加的 B 两题），须由实装后生产 CI 验证，探针不把 140 说成 142 | REPORT §0 口径说明 |
+| Fuzzy | 32/32 | `fuzzyVariants()` 本身不动 |
+| fb-census | 379 行与 v1.0.58 逐字相同；kanweixin 提示恢复＋恢复者唯一 anweixin | fallback 本身不动（§2） |
+| E 组 27 条／F 组 6 项 | 与 v1.0.58 一致（E 组 3 MISS 为已知限度；F 组 6 项全 raw 在首） | M2 只对单音节本音可读输入加纠正分支，F 组 qqq／zxw／shg 无合法音节，不触发 |
+| HistoryBigram | poolOf(你好,世界)=0、poolOf(你好,中国)=-1，shijie 世界 #1（有／无 bigram 同） | bigram 不动 |
+| 计时 | 同量级（Probe152timing pass 2：62/66/176/63ms 级） | 不许量级回归 |
+| Diag156／Diag156a | 290 个判定与 v1.0.58 逐字相同；边距数字逐字相同（关系／广西 1.0024、韩语／航运 0.9863、玩玩／旺旺 1.5373、完善／晚上 1.0011、网上／晚上 1.0010、先在／想再 1.2765） | parity 机制一字不动 |
+| 触发清单（探针须逐项列出） | keyOnly 准入触发＝**仅 aing**；单音节纠正分支触发＝**仅 miu**；多成员 band 清单＝fong（5 纠正）、meiyuo（2）、zhongvuo（2）、aing（1：{qing}）、miu 分支（2：{iu, jiu}）；其余电池项 band 均为单成员或无 block | 任一多出即报红（§5） |
+| 收回条件 | 见 §5（任一预测不符即报红，不放宽验收线） | — |
+
+## §1 三条逐条修法
+
+### §1.0 共用收口 M0：block 内 band＋首词优先排序（fong 的主修法，三条共用）
+
+**机制。** 今天的 block 排序只有一处（:1711 `sortByDescending { it.syllables }`，
+音节数降序，stable——同音节词保持“纠正分组顺序”：第 1 纠正的 8 个词、
+第 2 纠正的 8 个词……）。这就是 fong 被埋的算术：4 个更高 bestFreq 的纠正
+×8 词＋富翁＝33 个词在容前面。M0 在音节数之后加两级排序键，
+不改音节主鍵、不动任何门值、不删任何词（VARIANT_LIMIT=8 仍是每纠正取词数）：
+
+1. **band（Comparable rivals）。** 设 block 内已加词的纠正中 bestFreq 最高者为
+   `topBest`；纠正 C 在 band 内当且仅当
+   `corrBestFreq(C) ≥ topBest / PROMOTION_RATIO`（借用既有常数 :1966
+   PROMOTION_RATIO=5，不新增、不改值；“5 倍以内算可比对手”是 P1 已在用的
+   “压倒性”口径的反面：5 倍以外算长尾，不参与首词优先）。
+   band 内纠正的词排在 band 外纠正的词前面（同音节数内）；band 外纠正的词
+   **保持原插入顺序，一字不动**（stable 分区，不重排——这是 dianbua 的护栏，
+   见下）。
+2. **band 内首词优先。** band 内同音节词按“纠正内名次”升序、再按纠正
+   bestFreq 降序：各纠正的首词先（按 bestFreq 排），再各纠正的第 2 个词……
+   纠正内名次在 `addCorrected`（:1435）取词时记录（与现有的 `wordCoversRaw`
+   同款并行 map，如 `wordCorrectionRank`；assembled 词按其纠正的首词计，
+   名次 0——fong 没有 assembled 词，dianbua 的电话是 assembled 但它是
+   首纠正的首词，名次 0 不改变其位置）。
+
+**为什么不用“全 block 按词频重排”或“全 block 首词优先”（两种 naive 读法都被
+dianbua 否决，算数如下，探针须复核）：**
+
+| 输入 | naive 重排后的 top5 | 结论 |
+|---|---|---|
+| dianbua（现 top5 [电话, 点化, 垫话, 点画, 钿花]） | 按词频：[电话 502,776、**点吧 41,350**、点化 7,765、点不 2,222、电挂 1,625]；首词优先：[电话、**点吧、点不、电挂**、点化] | 两种 naive 读法都把弱跟随纠正 dianba（点吧 41,350）／dianbu（点不 2,222）冲进 top5——dianbua 是已修好的 block（v1.0.52 fallback 普查在案），**不许动**。所以 band 必须存在 |
+| dianbua 用 M0 | topBest＝dianhua 502,776，band 下沿＝100,555；dianba 41,350、dianbu 2,222、diangua 1,625 全在 band 外 → band＝{dianhua} 单成员，**顺序与今天逐字相同** | ✓ 护栏成立，算数见 §2 |
+| meiyuo 用 M0 | topBest＝meiguo 864,762，下沿＝172,952；meiyou 504,685 在 band 内 → 首词优先：[美国, **没有**, 没过, 煤油, 每过]，没有 #4→#2 | 接受的附带变化（§0 已预写）：没有 504,685 远高于没过 22,185／每过 9,315，今天把它埋在第 4 是同款埋没，不是正确顺序 |
+| zhongvuo 用 M0 | topBest＝zhongduo 500,365，下沿＝100,073；zhongguo 500,000 在 band 内；首词：众多 500,365＞中国 500,000 → [众多, 中国, 种过, 中过, 中果] **不动** | ✓（两词只差 365，顺序守住是算出来的，不是猜的） |
+
+**改哪几行（远端行号）：** :1711 一处排序改成上述三级键（音节数降序 →
+band 内外 → 纠正内名次／纠正 bestFreq）；:1435 `addCorrected` 内加
+`wordCorrectionRank` 记录（取词下标即名次）；band 判定在排序前由
+`correctedResults` 已有的 `dictFreq`／循环内的 `corrBestFreq` 算出
+（`dictFreq` :1439 已记每词词频，纠正 bestFreq 即其首词词频）。
+**不改：** :1597 取词数（每纠正仍取 VARIANT_LIMIT=8）、:1596
+CORRECTION_TIER_MIN_FREQ 门、:1786–1800 insertAt、:1802–1855 S3 分流、
+:1859–1896 P1（M1 另加一段，见 §1.1）。
+
+### §1.1 aing → 请（代换 a→q）：keyOnly 放开
+
+**机制（探针 §1.1 定罪复述，数字以探针为准）。** raw 切 [a ying] 可转写
+（阿英 9,815），exactlyConvertible=true；K 纠正 iang（bestFreq 1,019,753
+≥ CORRECTED_MIN_FREQ 10,000）打开门（:1399–1404），keyOnly=true
+（:1480–1481）；循环首 :1529 `if (keyOnly && corrected !in keySet) continue`
+把全部 generic 纠正跳过。目标 qing 在 STANDARD[16] idx 3，
+bestFreq **8,563,750——16 个纠正里最高**，是 iang 的 8.4 倍、raw 首词
+阿英的 872 倍，但根本没进循环。
+
+**修法（三步，缺一不可）：**
+
+1. **准入（改 :1529 一行）。** keyOnly 下 generic 纠正准入当且仅当
+   `corrBestFreq ≥ PROMOTION_RATIO × keyBestFreq`（keyBestFreq＝K 纠正中
+   最高的 bestFreq；借用 :1966 PROMOTION_RATIO=5，不改值）。
+   aing 算数：5×1,019,753＝5,098,765；qing 8,563,750 ✓（唯一一个）；
+   其余 generic 全否：xing 2,756,706、ing 1,777,404、ang 80,972、
+   daing 234,360……（STANDARD[16] 其余 12 个 bestFreq 全＜5,098,765，
+   以探针 REPORT §1.1／probe159diag 为准，探针须逐项复核）。
+   `continue` 改成“keyOnly 且非 K 且未准入才跳过”。
+2. **合并排序（改 :1467 一处）。** 准入的 generic 纠正与 K 纠正按 bestFreq
+   同场排序（不再是 `keyRanked + genericRanked` 两段拼）：aing 的
+   ranked 首位变成 qing（8,563,750），iang 第二（1,019,753）。
+   注意顺序约束：准入集须在 :1467 建 `ranked` 之前算出
+   （keyBestFreq 取自 :1461 partition 后的 `keyRanked`）。
+   未准入的 generic 仍由第 1 步的 `continue` 跳过，排序不动它们。
+3. **keyOnly-generic 推广（新增一段，紧接 P1 :1859–1896 之后、只在 keyOnly
+   下跑）。** 沿用 P1 的同一套移位写法与同一比率：若某准入 generic 纠正的
+   bestFreq ≥ PROMOTION_RATIO × 当前 #1 词的词频，把它的首词移到 #1，
+   hint 改写为该 generic 纠正。顺序必须是 **P1 先、generic 推广后**：
+   P1 先把养（K 首词，1,019,753 ≥ 5×阿英 9,815）移到 #1；
+   generic 推广再判 qing（8,563,750 ≥ 5×1,019,753＝5,098,765 ✓）
+   把请移到 #1、养退到 #2。反过来（generic 先）会让 P1 的 5× 判定
+   对着请的 8,563,750 算而熄火，养掉回 block 深处——顺序写死在卡里。
+
+**改后预期行为（逐步推导，探针逐项核对）。**
+M0 下 band＝{qing}（topBest 8,563,750，下沿 1,712,750；iang 1,019,753
+在 band 外）：block＝[请, 轻, 清, 青, 情, 晴, 庆, 倾（qing 8 词，
+取词序即词频序）, 养, 样, 阳, 杨, 扬, 洋, 仰, 央（iang 8 词）]；
+insertAt＝4（探针实测，:1786–1800 算出，主循环前 4 个是 2 字词
+阿英／答应／打赢／那英，tier＝2）；插 block 后
+[阿英, 答应, 打赢, 那英, 请, 轻, 清, 青, 情, 晴, 庆, 倾, 养, 样, …]；
+P1 把养（idx 12）移到 #1；
+generic 推广把请（idx 5）移到 #1。
+**最终 top12＝[请, 养, 阿英, 答应, 打赢, 那英, 轻, 清, 青, 情, 晴, 庆]，
+hint `aing → qing`。**
+
+**验收线：请 #1。** 理由（数字说话）：qing 是全表 16 个纠正里 bestFreq
+最高的——它不是“第 5 名挤进前 10”，它是第 1 名。8.4×K、872×raw 首词，
+两道 5× 栏都过，#1 是机制的直接结果，不是放宽线。
+附带预测（不是红线放宽，是同一机制的另一面）：养 #2（今天 #1，退一位，
+仍在 top5）；阿英 #3（raw 本音原词仍在 top5，没被顶掉）。
+
+**din 护栏（v1.0.41 G1b 原案，M1 不得碰）。** din 的 K 是 ding
+（bestFreq 2,738,825，exact("ding") 首词定）；5× 栏＝13,694,125；
+din 的任何 generic 纠正（dain 打印／大印、diyin 低温／地温……）
+bestFreq 均远低于此栏 → **零准入** → din 与今天逐字相同：
+顶／丁／盯／订仍在 top12，hint 仍 `din → ding`。
+电池原文无 din 项，探针须补一项 Diag 核对（§3）。
+
+### §1.2 miu → 就（代换 m→j）：单音节逐音节纠正新分支
+
+**机制（探针 §1.2 定罪复述）。** miu 本身就是合法音节（谬 15,676／缪
+14,901），门三项（:1404：!exactlyConvertible／tailTypo／keyOpensGate）
+全否，整串层一次都没跑（无 INSERT 行，PRETIER＝POSTTIER＝[谬, 缪]，
+hint NONE）。目标 jiu 在 STANDARD[16] idx 4，bestFreq 11,305,679
+（代换类最高，全表第二，仅次于删 m 得来的 iu 17,847,013）。
+这条与整串层无关——**门外须另开一个分支**，不是把整串层的门放宽
+（放宽整串层门会让所有本音可读的多音节输入都跑纠正，见 §2 护栏）。
+
+**修法（新增一个分支，与整串层互斥，只在门外跑）：**
+
+- **触发条件（全须满足，写死在分支门口）：**
+  `options.correction != OFF && !allCaps`（与 :1404 同款）；
+  整串层没跑——即 `exactlyConvertible(syl, …) && !tailTypo && !keyOpensGate`
+  （:1404 三项全否的反面）；**raw 只切出一个完整音节**
+  （`syl.size == 1 && lastSyl.complete`，miu 的 [miu] complete ✓）。
+  多音节本音可读输入（你好／中国……）**不进这个分支**（§2 护栏）。
+- **纠正生成与准入（复用整串层的同一套口径，不另立标准）：**
+  对该单音节跑 `engine.corrections(单音节, strength)`（与探针
+  STANDARD[16] 同源）；只留音节数不变的纠正
+  （`correctedSyl.size == 1`——插入类纠正如 mibu [mi bu]、maiu [ma you]
+  多一个音节，走整串层，不属于单音节纠正）；
+  每纠正过整串层同款两道门：`exactlyConvertible(correctedSyl, …)`
+  （:1558 同款）且 `corrBestFreq ≥ CORRECTION_TIER_MIN_FREQ`（:1596
+  同款，1,000）；再加一道 **5× raw 栏**：
+  `corrBestFreq ≥ PROMOTION_RATIO × rawBestFreq`
+  （rawBestFreq＝exact(rawKey) 首词词频；借用 :1966 的 5，不改值）。
+  miu 算数：rawBestFreq＝谬 15,676，栏＝78,380；
+  准入：iu 17,847,013 ✓、jiu 11,305,679 ✓、mu 1,365,310 ✓、
+  mi 506,110 ✓、mou 342,978 ✓、niu 313,393 ✓；
+  否决：emiu 9,999（且 2 音节已先否）、maiu 18,800、miiu 14,615、
+  moiu 1,355、mibu 195,435（2 音节否；纵过 5× 栏也进不来）。
+- **加词与插入（复用整串层的同一套落点，不另立排序）：**
+  每准入纠正取 VARIANT_LIMIT=8 词（:1597 同款）；
+  block 排序走 M0（§1.0）：band 下沿＝topBest/5；
+  插入走同款 insertAt（:1786–1800，tier＝maxOf(syl.size, 纠正音节数)＝1，
+  raw 原词 [谬, 缪] 全是 1 字、不是 <1 → insertAt＝2，block 紧跟原词后）；
+  hint 沿用“首个加词的纠正命名”（:1690–1698 同款）；
+  **P1 推广不在此分支跑**（分支里没有 K 纠正，P1 的 `firstKey` 无物可指；
+  就的位置由 M0 排序给，不靠推广）。
+  S3 分流（:1802–1855）照常：无 assembled 词可救 → 单次 addAll。
+
+**改后预期行为（逐步推导）。**
+M0 下 band＝{iu, jiu}（topBest＝iu 17,847,013，下沿＝3,569,402；
+jiu 11,305,679 在内；mu 1,365,310、mi 506,110、mou 342,978、niu 313,393
+全在 band 外，保持原插入顺序）：
+block＝[有, 就（band 内首词，bestFreq 序）, 又, 九（band 内第 2 词）,
+由, 酒, 友, 久（band 内第 3／4 词）,
+目, 母, 木, 模, 慕, 幕, 姆, 穆（mu 8 词，插入序）,
+密, 米, 迷, 秘, …（mi 8 词）, 某, 谋, …（mou）, 牛, 扭, …（niu）]；
+插在 insertAt＝2 之后。
+**最终 top12＝[谬, 缪, 有, 就, 又, 九, 由, 酒, 友, 久, 目, 母]，
+hint `miu → iu`。**
+
+**验收线：就 #4；谬 #1、缪 #2 不动。** 理由（数字说话）：
+jiu 是全表第二（11,305,679），只输给删 m 的 iu（17,847,013）——
+首词优先下 band 内首词是 [有, 就]，就排在有之后一位；
+而谬／缪是 raw 的 full exact 原词，fallback tier 永不越过
+full exact（v1.0.2-4.3 契约，:1702–1704 注释在案），所以就的
+天花板就是 #4——**#4 不是“只做到 #4”，是护栏下的最高位**。
+hint 是 `miu → iu` 不是 `miu → jiu`：hint 口径是“首个加词的纠正命名”，
+与 fong 的 `fong → cong` 同款（cong 是首纠正，容才是目标词）——
+hint 不命名目标词，不算错。
+附带预测：有 #3（iu 是删除纠正，合法且 bestFreq 全表第一）；
+目 #11（band 外首词，mu 8 词之首）。
+
+**C 组护栏（5× raw 栏的算数，探针逐项复核——单音节本音输入不得被误触）：**
+xing：raw 首词行 2,756,706，栏 13,783,530；纠正最高是 ying 应
+1,777,404 与 xin 新 2,232,035，全否 → 分支加词为零，名次不动（心 #12）。
+sheng：生 4,966,773，栏 24,833,865；纠正无一过栏 → 不动（深 #4）。
+zhang：长 3,100,060，栏 15,500,300；纠正最高 chang（长／常，约 3,100,060
+量级）远低于栏 → 不动（站 #7）。
+fang：放 7,730,745，栏 38,653,725；纠正最高 fan 翻 1,391,454 → 不动
+（饭 #11）。若探针翻出任一 C 组项被分支加词，即报红（§5）。
+
+### §1.3 fong → 容（代换 f→r）：M0 本身就是修法，不另加机制
+
+**机制（探针 §1.3 定罪复述）。** 门开着（exactlyConvertible=false）、
+层跑了；rong 在 STANDARD[13] idx 2，bestFreq 1,038,318（第 5，
+cong 3,173,776 居首）；INSERT block 41 词＝[富翁, 从×8, 动×8, 同×8,
+公×8, 容×8]，容在 block 内第 33 位→全表 #34。不是被拒，是被 33 个词埋住。
+**这条不须新门、不须新分支——M0（§1.0）就是它的修法。**
+
+**改后预期行为（逐步推导）。**
+M0 下 band＝{cong, dong, tong, gong, rong}（topBest＝cong 3,173,776，
+下沿＝634,755；rong 1,038,318 在内；fuong 47,080 在 band 外，
+但富翁是 2 音节，音节主鍵仍把它排在 block 首位，不动）：
+band 内首词优先（bestFreq 序）：从 3,173,776、动 3,073,269、
+同 2,614,683、公 2,055,138、容 1,038,318 → #2–#6；
+band 内第 2 词：匆（cong）、东（dong）、通（tong）、工（gong）、
+荣（rong）→ #7–#11；第 3 词：聪、洞、痛、功、融 → #12–#16。
+insertAt＝0（探针实测，主循环 PRETIER 全是 1 字红／轰／洪……，
+tier＝2，block 整段插在最前）。
+**最终 top12＝[富翁, 从, 动, 同, 公, 容, 匆, 东, 通, 工, 荣, 聪]，
+hint 仍 `fong → cong`。**
+
+**验收线：容 #6。** 理由（数字说话）：rong 的 bestFreq 是纠正里第 5
+（1,038,318，约为 cong 的 1/3）——首词优先下 5 个 band 内纠正的首词
+恰好占 #2–#6，容是第 5 个首词；前面只有 2 音节的富翁多占一位。
+所以 fong 的线是 #6，不是 #1（aing 的 qing 是第 1 名）也不是 #4
+（miu 的 jiu 是第 2 名且原词占两位）——**三条的线各不相同，
+是因为三条目标纠正的 bestFreq 名次各不相同（第 1／第 2／第 5）**。
+附带预测：富翁／从／动／同／公 #1–#5 不动（只是匆／聪……被往后挤，
+top5 逐字相同）；荣 #11（rong 的第 2 词）。
+
+## §2 机制改动的适用范围与护栏
+
+### §2.1 M0（block 排序）的适用范围
+
+- **适用：** 所有经纠正层（:1404 框内）产生的 `correctedResults`
+  block——即任何 `correctedResults` 非空的输入。排序只发生在
+  :1711 一处，insertAt／S3／P1 的输入是排好序的 block，不另改。
+- **不许动：**
+  - 音节主鍵不动（2 音节词仍在 1 音节词前：富翁 #1、电话 #1 均靠它）。
+  - 每纠正取词数不动（:1597 仍取 VARIANT_LIMIT=8）。
+  - band 外纠正的词保持原插入顺序（§1.0 第 1 条后半句）——
+    这是 dianbua／woaichifam／kanweixin 的护栏在代码里的落点。
+  - 主循环（exact／fuzzy／prefix）的词不动；hint 命名规则不动
+    （首个加词的纠正命名，M1 的 generic 推广改写 hint 除外，§1.1）。
+- **护栏（拿什么电池项守，逐项）：**
+  - dianbua：band 单成员 {dianhua}，顺序逐字相同（算数 §1.0：
+    点吧 41,350＜下沿 100,555）。守项：电话 #1、top5＝
+    [电话, 点化, 垫话, 点画, 钿花]。
+  - woaichifam：单纠正 assembled（我爱吃饭），band 单成员，顺序不动。
+    守项：我爱吃饭 #1（Probe149）。
+  - kanweixin：fallback 普查，FB 路径不动。守项：fb-census 379 行逐字相同，
+    提示恢复＋恢复者唯一 anweixin。
+  - meiyuo：band 双成员，**预测变化**没有 #4→#2（§0），其余不动。
+    若探针翻出没有以外的 meiyuo 变化，即报红。
+  - zhongvuo：band 双成员，顺序不动（众多 500,365＞中国 500,000）。
+    守项：中国 #2、top5＝[众多, 中国, 种过, 中过, 中果]。
+  - shijiee／xihuna／xiexienim／zaijiam（pending-promotion 与 S3 相关项）：
+    M0 不碰 pending 机理（`confirms` 只看音节数，不看顺序）与 S3 分流
+    （按 `wordCoversRaw` 分区，与顺序无关）；守项：core 单测相关题全绿
+    （除已知守卫 xihuna 1 红）、probe148x 三项 #1。
+
+### §2.2 M1（keyOnly 放开）的适用范围
+
+- **适用：仅 keyOnly 模式**（:1480–1481 定义：K 纠正非空且 raw
+  exactlyConvertible 且无尾 typo）。非 keyOnly 输入（门因
+  !exactlyConvertible 或 tailTypo 而开）一字不动——那里的 generic
+  纠正今天就在跑，M1 不碰。
+- **不许动：**
+  - K 纠正本身的优先地位不动（:1467 的 `keyRanked` 仍在排序里；
+    只是准入 generic 与它同场按 bestFreq 排，不插队到 K 前面——
+    qing 排第一是因为 8,563,750＞1,019,753，不是因为它是 generic）。
+  - 门本身不动（:1404 三项、:1399–1403 `keyOpensGate` 的
+    CORRECTED_MIN_FREQ 10,000 栏不动；`keyOnly` 定义不动）。
+  - P1（:1859–1896）不动；generic 推广是 P1 之后的新段，只在 keyOnly
+    且有准入 generic 时跑。
+  - PROMOTION_RATIO=5 是借用，不改值；不新增任何常数。
+- **护栏：**
+  - din（v1.0.41 G1b 原案）：零准入（算数 §1.1），顶／丁／盯／订仍在
+    top12，hint 仍 `din → ding`。电池原文无 din 项，探针补 Diag 核对。
+  - 准入触发清单＝仅 aing（探针须列出全部触发输入；多出任一即报红）。
+  - 其余 keyOnly 输入（若电池里有）：准入集为空时与今天逐字相同——
+    探针以“准入集为空”逐项核对，不以“没印象”带过。
+
+### §2.3 M2（单音节逐音节纠正）的适用范围
+
+- **适用：仅同时满足 §1.2 触发条件的输入**——整串层门外（本音可读、
+  无尾 typo、无 K 开门）**且** raw 为单个完整音节。
+  多音节本音可读输入（你好／中国／我爱吃饭……）不进分支；
+  非本音可读输入（整串层已跑）不进分支（互斥）。
+- **不许动：**
+  - 整串层的门（:1404）不动——**不是把门放宽**，是门外另开分支。
+    放宽整串层门会让所有本音可读输入的 generic 纠正全跑
+    （如 nihao→lihao 礼貌、wo→bo 播……），那是另一版的量级，
+    本卡不做。
+  - 分支内复用整串层口径（:1558 exactlyConvertible、:1596
+    CORRECTION_TIER_MIN_FREQ、:1597 VARIANT_LIMIT=8、M0 排序、
+    同款 insertAt、同款 hint 规则），不另立标准、不另立排序。
+  - 本音原词的位置不动：分支的 block 插在 full exact 原词之后
+    （insertAt＝原词数之后），永不越过 full exact（v1.0.2-4.3 契约）。
+    miu 的谬／缪 #1／#2 是验收线的一部分，不是“顺便”。
+- **护栏（拿什么电池项守）：**
+  - C 组单音节项 xing／sheng／zhang／fang：5× raw 栏全否（算数 §1.2），
+    名次不动（心 #12、深 #4、站 #7、饭 #11）。
+  - F 组 qqq／zxw／shg：无合法音节，`syl.size == 1 && complete`
+    不满足（shg 切不出完整音节），分支不触发，零候选守住。
+  - E 组 27 条：多音节为主，分支不触发；单音节项若有，5× 栏守。
+  - 今天／晚上／很好（nenhao／mintian／jingtian／wanshang）：
+    多音节，分支不触发，#1 守住。
+  - 触发清单＝仅 miu（探针须列出全部触发输入；多出任一即报红）。
+
+### §2.4 三处都不动的清单（逐项，探针逐项核对）
+
+- `correctRaw`／`correctSyllable` 的生成顺序与 cap（STANDARD／STRONG
+  列表本身不动——qing idx 3、jiu idx 4、rong idx 2 均以探针实测为准，
+  不改生成器）。
+- `exactlyConvertible`（:215）与 DP 复算口径不动。
+- fallback（FB）本身不动；`fuzzyVariants()` 不动（Fuzzy 32/32）。
+- parity 机制（θ_DEL 1.2、F_DEL、θ_ADD、唯一性）不动；
+  `wordCoversRaw`／S3 分流／M-C2／pending-promotion 机理不动。
+- 任何頻度门值不动：PROMOTION_RATIO=5、VARIANT_LIMIT=8、
+  CORRECTED_MIN_FREQ=10,000、CORRECTION_TIER_MIN_FREQ=1,000、
+  CONFIRM_MIN_FREQ=100,000、FLOOR_TOP=10 全原值。
+- 不写死任何候选：请／就／容／有／养／谬／缪只作为本卡对照表里的词，
+  不作为生产码里的常量、名单、白名单或特例分支；实装时若出现任何
+  写死的候选字符串，按 §5 收回。
+
+## §3 全套电池验收线（以探针报告 §0 总表为基线，v1.0.58）
+
+探针清单（必跑，逐字对照 §0／§1 的预测；任一预测不符即报红，§5）：
+
+- Probe154（54 条，附录全表逐条——沿用 v1.0.58 卡附录二，
+  46 条 #1、3 条 #2、4 条 C 组、guangxi 关系 #4）：**与 v1.0.58 逐字相同**。
+- Probe148 A（19 条）：**12 条 #1、进前 10 19 条**——aing 请 #1、
+  miu 就 #4、fong 容 #6；其余 16 条逐字相同（somen／hdn／reichang／
+  gianqi／hisi／mingtkan／cangao／vangbian／bongzuo／nenhao／mintian
+  11 条 #1；bqn #3、nihal #3（你还 #1、你好 #3，已定新预期）、
+  bzn #2、xhuo #6、xje #9）。
+- Probe148 B（17 条）：17 条全进前 10；**meiyuo 没有 #4→#2**
+  （top5＝[美国, 没有, 没过, 煤油, 每过]）；其余 16 条逐字相同
+  （zhongvuo 中国 #2、top5＝[众多, 中国, 种过, 中过, 中果]）。
+- Probe148 C：红线 qqq／zxw／shg 零候选；fan→方 #9；zhun／nhao／
+  nihap／shijiee／nih／nag／nihak 逐项同基线。
+- Probe148 D：niaho／jintina／xihuna／tainqi／nihaoo／zhongguoo 全 #1，
+  zhonguo #2；效率 max 79/108/83/7ms 级，emptyAt=never。
+- Probe148 E：poolOf(你好,世界)=0、poolOf(你好,中国)=-1，
+  shijie 世界 #1（有／无 bigram 同）。
+- Probe131／132／133／135、probe110c／tail／dianbua／woaichifam／
+  probe148x：与 v1.0.58 零内容差异（Probe132 的 wanshang／wanfan／
+  guafeng／xingqiji、mangma 逐项核对；Probe133 的 ganhei #3；
+  Probe135 的 nihal／nihak；dianbua 电话 #1、top5＝
+  [电话, 点化, 垫话, 点画, 钿花]；woaichifam 我爱吃饭 #1；
+  probe148x xiexien 谢谢 #1、xihuna 喜欢 #1、zhongguoo 中国 #1）。
+- 核心单测（探针口径 140 题）：只剩已知守卫 **xihuna 1 红**
+  （`correctionTierCompleteBlockXihuna`，同 v158／v159 探针）；
+  生产口径 core 须 OK (142)，须由实装后生产 CI 验证。
+- Fuzzy 32/32；E 组 27 条（3 MISS 为已知限度）／F 组 6 项（全 raw 在首）；
+  HistoryBigram；fallback 普查（kanweixin 提示恢复＋恢复者唯一；
+  换位排除；trials 普查，与 v1.0.58 逐字对照）。
+- 计时同量级（Probe152timing pass 2：62/66/176/63ms 级，不许量级回归）。
+- Diag156／Diag156a：290 个判定与 v1.0.58 逐字相同
+  （guangxi 关系 admitted=false；边距数字逐字相同）。
+- Diag 专项（探针须新跑，§4 填结果）：
+  - din：顶／丁／盯／订在 top12 内，hint `din → ding`，准入集为空。
+  - 准入触发清单：仅 aing（列出全部触发输入）。
+  - 单音节分支触发清单：仅 miu（列出全部触发输入）。
+  - band 多成员清单：fong{cong,dong,tong,gong,rong}、meiyuo{meiguo,meiyou}、
+    zhongvuo{zhongduo,zhongguo}、aing{qing}、miu 分支{iu,jiu}；
+    其余电池项 band 单成员或无 block。
+  - 三条 INSERT block 实测：aing block 首词请、insertAt＝4；
+    miu block＝[有, 就, 又, 九, …]、insertAt＝2；
+    fong block 首 12＝[富翁, 从, 动, 同, 公, 容, 匆, 东, 通, 工, 荣, 聪]、
+    insertAt＝0。
+
+## §4 探针跟进（探针工填）
+
+（待填）
+
+## §5 收回条件（任一预设不符即报红，不放宽验收线）
+
+- 三条任一目标排名与 §0／§1 不符（请非 #1、就非 #4 且谬／缪动位、
+  容非 #6）；养非 #2、阿英非 #3（aing 附带预测）；有非 #3、
+  目非 #11（miu 附带预测）；富翁／从／动／同／公 top5 动位、
+  荣非 #11（fong 附带预测）。
+- Probe154 任一条与 v1.0.58 不同；Probe148 A #1 低于 12 条或进前 10
+  低于 19 条；Probe148 B 除 meiyuo 没有 #4→#2 外任一条动位；
+  Probe148 C／D／E、Probe131／132／133／135、probe110c／tail／
+  dianbua／woaichifam／probe148x 任一与 v1.0.58 有内容差异。
+- din 护栏破（顶／丁／盯／订出 top12，或 hint 变，或准入集非空）。
+- 触发清单多出：准入触发除 aing 外多出任一输入；单音节分支触发除 miu
+  外多出任一输入；band 多成员清单多出任一电池项。
+- C 组任一单音节项（xing／sheng／zhang／fang）被 M2 分支加词或动位；
+  红线任一破（qqq／zxw／shg 出候选；fan→方移动）；
+  今天／晚上／很好任一处被挤出 #1。
+- core 新红（守卫 xihuna 同一红法除外）；Fuzzy 非 32/32；
+  fb-census 有内容差异（kanweixin 提示未恢复或恢复者不唯一）；
+  E 组／F 组／HistoryBigram／计时／Diag156 任一与基线不符。
+- 探针里临时改常数凑绿；实装出现写死的候选字符串；任一頻度门值被改
+  （PROMOTION_RATIO／VARIANT_LIMIT／CORRECTED_MIN_FREQ／
+  CORRECTION_TIER_MIN_FREQ／CONFIRM_MIN_FREQ／FLOOR_TOP 任一数值变动）。
+- 有破就报红，留 v1.0.60，不放宽验收线，不硬修常数。
+
+## 诚实边界
+
+- 本卡是设计卡草稿：生产码一行未动；预期排名是设计预期（逐步推导，
+  每一步的算数都写在 §1 里），实测为准，§4 填完才算数。
+- 三条的线各不相同是有意的：请 #1（qing bestFreq 全表第 1）、
+  就 #4（jiu 全表第 2 且原词占两位）、容 #6（rong 第 5 且富翁占一位）——
+  线的高低由 bestFreq 名次定，不由“都进前 10”一刀切。
+- meiyuo 没有 #4→#2 是本卡事前写明的附带变化（M0 的直接结果），
+  不是事后改线；除它之外，电池其余项一律逐字相同，事后翻出第二处
+  附带变化即按 §5 报红，不追认。
+- 探针报告的行号是快照行号，本卡 §0.1 已换算成远端原文行号；
+  实装时锚点以本卡的远端行号为准，不以探针报告的行号为准。
+- 本卡不写死任何候选：请／就／容／有／养／谬／缪只作为对照表里的词，
+  不作为生产码里的常量、名单、白名单或特例分支。
+
+## 附录一：三条算数底数出处（词典直查，与探针 diag 逐项对得上）
+
+- aing：qing 请 8,563,750／轻 1,720,467／清 1,568,814／青 914,968；
+  iang 养 1,019,753／样 969,842／阳 850,226／杨 633,480；
+  ing 应 1,777,404；xing 行 2,756,706；阿英 9,815。
+  5×K 栏＝5,098,765（仅 qing 过）；5×#1 推广栏（对养）＝5,098,765
+  （qing 过）、（对阿英）＝49,075（iang 过）。
+- miu：iu 有 17,847,013／又 3,710,252／由 1,400,586；
+  jiu 就 11,305,679／九 862,253／酒 737,479／久 506,014；
+  mu 目 1,365,310／母 701,521；mi 密 506,110／米 503,964；
+  mou 某 342,978；niu 牛 313,393；谬 15,676／缪 14,901。
+  5× raw 栏＝78,380。
+- fong：cong 从 3,173,776／匆 170,609／聪 138,731／丛 84,509；
+  dong 动 3,073,269／东 1,783,570／洞 295,409；
+  tong 同 2,614,683／通 1,186,869／痛 653,298；
+  gong 公 2,055,138／工 1,242,237／功 945,623；
+  rong 容 1,038,318／荣 190,645／融 133,868；
+  富翁 47,080。band 下沿＝634,755（cong/5）。
+- dianbua（M0 否决 naive 读法的算数）：dianhua 电话 502,776／
+  点化 7,765／垫话 999；dianba 点吧 41,350；dianbu 点不 2,222；
+  diangua 电挂 1,625；band 下沿＝100,555（dianhua/5）。
+- meiyuo／zhongvuo：meiguo 美国 864,762／没过 22,185／每过 9,315；
+  meiyou 没有 504,685／煤油 18,175；band 下沿＝172,952。
+  zhongduo 众多 500,365；zhongguo 中国 500,000／种过 3,855；
+  band 下沿＝100,073。
+- din（M1 护栏算数）：ding 定 2,738,825；5× 栏＝13,694,125。
+- C 组（M2 护栏算数）：fang 放 7,730,745（栏 38,653,725；fan 翻
+  1,391,454）；sheng 生 4,966,773（栏 24,833,865）；zhang 长 3,100,060
+  （栏 15,500,300）；xing 行 2,756,706（栏 13,783,530；xin 新 2,232,035）。
