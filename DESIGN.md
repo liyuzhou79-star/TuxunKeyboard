@@ -6118,7 +6118,18 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 
 ### v1.0.52-6. 探针跟进（探針工填）
 
-- （留空佔位，探針工填。）
+- 探针日期 2026-12-11；目录 `hidden/v152-work/probe/`，报告 `REPORT.md`。远端 main `a65a6ba0`、DESIGN.md blob `68bbf27d…`、6137 行先核对与本地草稿一致再动手。
+- **裁决：全绿可实装**（守卫除外、同一红法；voice-e2e 未跑）。收回条件 ①–⑨逐条判定：无一条触发（详见 REPORT.md §7）。
+- diag 先行 12/12 与 §2 预期逐字相符（bestfreq 表与路③逐字一致）；kanweixin 与变体 A 逐字一致：提示恢复 `kanweixin → anweixin`，#1 看微信仍对，top5＝[看微信, 安慰, 安危, 暗卫, 按]；FB 行：删除清单 [anweixin, kaweixin, kaneixin, kanweiin, kanweixi]（删除位置 0、2、3、6、8），trans=0、unsegDel=4、unsegTrans=8，5 试、恢复者唯一 anweixin；对照组 faweixin／zuodianxin 提示不动。diag 另两个触发输入 zhongguoo（3 试）、nihaoo（1 试）均为 0 恢复者、留原结果。
+- 全套电池：除毫秒噪声外与变体 A 逐字一致——v1.0.48 4 题红除守卫外全绿；woaichifam、dianbua（dianhua #13）全在；Probe148 A 12 条 #1／16 条进前 10、B 全守、C 红线全守、D 全过、E bigram 全对；Probe131／132 回基线；Probe133 15 钉全守；Probe110c／135 逐字一致（135 A–D failures=0、E 组 27 条、F 组 6 项全守）；核心单测 140 题 1 红（只剩守卫）；Fuzzy 32/32；长串尾部均在榜、作曲层 #1＋提示全对。
+- fallback 自身普查（334 条 FB 行）：触发输入 139 次调用／121 個唯一输入；采纳的试验恰好 1 個（kanweixin→anweixin）；歧义（≥2 恢复者）0 個；单输入最多 11 试（henjiumeijian），平均 1.77 次，16 次上限一次没顶到。
+- 换位排除复核：95 個唯一输入的 `dropped.transpositions` 非空，全部补跑换位逐个恢复实验（215 次试验，全部 admitted=true）——95/95 `restorers=0 verdict=exclusion-holds`，0 推翻、0 提示改变；换位不试，排除成立。
+- 性能：D 组 ms／键开 fallback 与基线同量级（probe148 70／84／65／5、probe135 79／155／105／7，基线 65／79／74／70）；归因：冷机首键 JIT 397ms（trials=0，与试验无关），热机最大值 76–81ms（9 试前缀），试验本身只贵约 10ms。最坏情况一次按键多花至多 11 個 pass（上限 16 没顶到）。
+- 守卫：同一红法（core 断言 `xihuna: [喜欢, 西环, 洗换, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花]`；probe148x top12 里西湖那 #11、西湖 #12），不触发收回；下一版只剩守卫一个孤立的层排序问题，另立设计。
+- 卡的数字订正（两处，机制没错、卡写错了）：① §1「全电池里只有 kanweixin 一类输入触发」——实测 121 個唯一输入触发；正确输入本来就没有提示，hint null，一样触发，试验后 0 恢复者、留原结果，行为不动；性能界仍成立，但这句不能再写。② §3 长串尾部「#2／#2／#3」——实测 woaizhonggup #1、buhaoyisj #2、shijiee #1（与 v1.0.51 变体 A 相同）；「均在榜，作曲层 #1＋提示全对」仍成立。
+- 实装接线待定点：试验要把 allowOne 送进 composer 内部的 `corrections()` 调用；探针用委托包装 `AllowOneEngine`（参数形态、无全局状态）作参考形，生产接线由实装工按 IME 调用链定（composer 内部不动）。单测 `correctionTierPartialBlockKanweixin` 必须改走入口（探针只改了这一题），否则它在生产码里永远红——这是机制足迹的一部分。
+- 中途插曲：第一轮电池后发现 `droppedCorrections` 换位重放漏了 `cand != chunk` 门（相邻同字母对调会产出等于原 chunk 的假候选）；修好后重跑 diag＋全套电池，删除清单与采纳结果不受影响，非 FB 行两次跑逐字相同。
+- voice-e2e T1／T2／T3a 未跑（harness 内无跑道，改动不涉语音路径）。
 
 ### v1.0.52-7. 诚实边界
 
