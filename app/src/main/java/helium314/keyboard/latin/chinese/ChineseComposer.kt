@@ -380,8 +380,10 @@ class ChineseComposer(val engine: ChineseEngine) {
      *   rW). Incumbency is judged on R0' (a candidate already at rank <= t
      *   there, with f not above the word over it, is admitted outright and
      *   does not count as a challenger).
-     * - Uniqueness / DEL / ADD gates are unchanged from v5 (F_DEL 50000,
-     *   THETA_DEL 1.0, THETA_ADD 5.0), now against the (possibly new) D_raw.
+     * - Uniqueness / DEL / ADD gates are v4′-on-v6 (v1.0.58 §1.3): only
+     *   THETA_DEL moves 1.0 → 1.2 (window (1.0011, 1.537]); the DEL branch
+     *   keeps the uniqueness clause (F_DEL 50000, THETA_ADD 5.0), now
+     *   against the (possibly new) D_raw.
      * - No D anywhere (both rankings shorter than the target rank): v5 NOD
      *   handling (ADD admitted, DEL needs F_DEL).
      * Rejected candidates keep their plain fuzzy / per-syllable scores.
@@ -1915,14 +1917,14 @@ class ChineseComposer(val engine: ChineseEngine) {
     }
 
     companion object {
-        // v1.0.55 §1.1 (M-C1′ v5, capped parity): deletion floor F_DEL = 50000
-        // (window (24575, 55790]: 瓜分 24575 must be blocked, 玩玩 55790 must
-        // pass — a round value inside a 2.3x window); THETA_DEL = 1.0 (natural:
-        // the parity word must be strictly more frequent, raw, than the word
-        // it displaces; window (0.986, 1.0024]); THETA_ADD = 5.0 (window
-        // (2.077, 19.92]: 往返 2.077 must be blocked, 幸福 19.92 must pass).
+        // v1.0.58 §1.3 (v4′: only the θ_DEL window, uniqueness kept): THETA_DEL
+        // = 1.2 (v155 §4 design value, not a retune: window (1.0011, 1.537];
+        // lower edge 完善 1.0011 has 20% headroom, upper edge 玩玩 1.537 has
+        // 28% headroom); the DEL branch keeps the uniqueness clause
+        // (overWords == setOf(word)); THETA_ADD = 5.0 (window (2.077, 19.92])
+        // and F_DEL = 50000 unchanged.
         private const val PARITY_F_DEL = 50_000L
-        private const val PARITY_THETA_DEL = 1.0
+        private const val PARITY_THETA_DEL = 1.2
         private const val PARITY_THETA_ADD = 5.0
         private const val FULL_LIMIT = 40
         private const val PARTIAL_LIMIT = 8
