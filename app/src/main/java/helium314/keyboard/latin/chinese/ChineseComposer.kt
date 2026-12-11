@@ -256,6 +256,216 @@ class ChineseComposer(val engine: ChineseEngine) {
         return changed
     }
 
+    /**
+     * v1.0.54 §C (M-C1): whether a variant key sequence is the COMPLETE ng<->n
+     * conversion of the typed syllable keys, in ONE direction only: either
+     * every changed syllable deletes a final g (ng->n) or every changed
+     * syllable adds one (n->ng), never mixed. Completeness is directional:
+     * a deletion variant must convert EVERY typed -ng syllable to -n (an
+     * unchanged -n syllable is fine — it never had a g); an insertion variant
+     * must flip EXACTLY ONE syllable, and that syllable must occur only once
+     * in the typed key. The two clauses are both load-bearing (measured):
+     * without deletion-completeness, [xin, xing] for typed [xing, xing]
+     * passes and its 新型 500306 beats the intended 信心 480305; without the
+     * insertion clauses, [shang, bang] for typed [shan, ban] passes and its
+     * 上榜 outranks the intended 上班, and [xin, xing] for typed [xin, xin]
+     * passes and breaks the xinxin control. It is stricter than the typo
+     * model in one corner (a co-occurring correct -ng, e.g. [huan, ying]
+     * for huangying, disqualifies the deletion variant — 欢迎 keeps #1 on
+     * baseline scoring without the lift, verified by the battery), accepted
+     * because no battery item needs a mixed -ng reading. un<->ong never
+     * qualifies — the vowel changes too ("un"+"g" = "ung", not "ong").
+     * [variant] is a split key list for the fuzzy loop, or the full result
+     * key list for the per-syllable loop.
+     */
+    private fun isExtraGVariant(base: List<String>, variant: List<String>): Boolean {
+        if (base.size != variant.size) return false
+        var deletions = 0
+        var insertions = 0
+        var flippedBase: String? = null
+        for (i in base.indices) {
+            val b = base[i]; val v = variant[i]
+            if (b == v) continue
+            if (b + "g" == v) { insertions++; flippedBase = b }
+            else if (v + "g" == b) deletions++
+            else return false
+        }
+        if (deletions == 0 && insertions == 0) return false
+        if (deletions > 0 && insertions > 0) return false
+        if (deletions > 0) {
+            // Deletion direction: every typed -ng syllable must have converted.
+            for (i in base.indices) {
+                if (base[i] == variant[i] && base[i].endsWith("ng")) return false
+            }
+            return true
+        }
+        // Insertion direction: exactly one flip, of a syllable that occurs
+        // only once in the typed key (flipping one of two identical -n
+        // syllables is cherry-picking, not the typo reading).
+        if (insertions != 1) return false
+        return base.count { it == flippedBase } == 1
+    }
+
+    // v1.0.55 §1.1 (M-C1′ v5): the direction of an ng<->n-only variant —
+    // DEL when the variant deletes a final g (typed -ng -> -n), ADD when it
+    // adds one (-n -> -ng). Null when the variant is not an extra-g variant
+    // at all (same test as isExtraGVariant, returning the direction instead
+    // of a boolean). The two functions must stay in sync: isExtraGVariant
+    // is the predicate, this is the direction.
+    private enum class ParityDir { DEL, ADD }
+    // v1.0.56 §1.2: [flipped] is the list of positions where the variant key
+    // differs from the typed key by exactly a final g (same test as
+    // extraGDirection). ADD candidates flip exactly one position; DEL
+    // candidates may flip several. The first-collected variant key wins
+    // (fuzzy loop runs before the per-syllable loop).
+    private data class ParityCand(val entry: ConversionDictionary.Entry, val dir: ParityDir, val flipped: List<Int>)
+    /** One R0 entry: the parity-free ranking's word, effective score and raw dictionary frequency. */
+    private data class R0Word(val word: String, val score: Long, val rawFreq: Long)
+
+    /** Positions where [variant] differs from [base] by exactly a final g. Empty when not a pure extra-g variant (never fires when extraGDirection already returned non-null). */
+    private fun flippedPositions(base: List<String>, variant: List<String>): List<Int> {
+        if (base.size != variant.size) return emptyList()
+        val out = ArrayList<Int>()
+        for (i in base.indices) {
+            val b = base[i]; val v = variant[i]
+            if (b == v) continue
+            if (b + "g" == v || v + "g" == b) out.add(i) else return emptyList()
+        }
+        return out
+    }
+
+    private fun extraGDirection(base: List<String>, variant: List<String>): ParityDir? {
+        if (base.size != variant.size) return null
+        var deletions = 0
+        var insertions = 0
+        var flippedBase: String? = null
+        for (i in base.indices) {
+            val b = base[i]; val v = variant[i]
+            if (b == v) continue
+            if (b + "g" == v) { insertions++; flippedBase = b }
+            else if (v + "g" == b) deletions++
+            else return null
+        }
+        if (deletions == 0 && insertions == 0) return null
+        if (deletions > 0 && insertions > 0) return null
+        if (deletions > 0) {
+            for (i in base.indices) {
+                if (base[i] == variant[i] && base[i].endsWith("ng")) return null
+            }
+            return ParityDir.DEL
+        }
+        if (insertions != 1) return null
+        return if (base.count { it == flippedBase } == 1) ParityDir.ADD else null
+    }
+
+    /**
+     * v1.0.56 §1.2 (v6 admission — finer D). [r0] is the v5 parity-free ranking
+     * (exact + prefix + fuzzy, no per-syllable, no assembly); [r0prime] is the
+     * fuller parity-free ranking WITH the per-syllable layer at plain /16
+     * rates (snapshotted just before this block, no assembly yet). [base] is
+     * the typed syllable keys; [cands] the parity candidates.
+     *
+     * For each candidate w with raw frequency f:
+     * - rW' = rank w would take at full frequency in R0' (1 + R0' entries,
+     *   other than w itself, scoring above f); D' = the word at rW' in R0'
+     *   minus w itself — the word w would displace in the fuller ranking.
+     * - D' counts as D (the reference) iff it is a TRUE incumbent: it has a
+     *   per-syllable-correction key differing from [base] in exactly one
+     *   position i, i in w's flipped positions, AND w's direction is ADD
+     *   (see trueIncumbentKey). A DEL flip's syllable-layer reading stays on
+     *   the typed g-side (sang->dang) and is a ghost, not an incumbent; a
+     *   correction on any other syllable (jing tian -> jing yan, xin fu ->
+     *   xin gu) is a different typo, not the parity reading.
+     * - Otherwise D falls back to the v5 definition on R0 (rW, D = R0 word at
+     *   rW). Incumbency is judged on R0' (a candidate already at rank <= t
+     *   there, with f not above the word over it, is admitted outright and
+     *   does not count as a challenger).
+     * - Uniqueness / DEL / ADD gates are unchanged from v5 (F_DEL 50000,
+     *   THETA_DEL 1.0, THETA_ADD 5.0), now against the (possibly new) D_raw.
+     * - No D anywhere (both rankings shorter than the target rank): v5 NOD
+     *   handling (ADD admitted, DEL needs F_DEL).
+     * Rejected candidates keep their plain fuzzy / per-syllable scores.
+     */
+    private fun parityAdmission(
+        r0: List<R0Word>, r0prime: List<R0Word>, base: List<String>,
+        cands: Map<String, ParityCand>
+    ): Map<String, Boolean> {
+        val incumbent = HashSet<String>()
+        val dRawOf = HashMap<String, Long>()
+        for ((word, cand) in cands) {
+            val f = cand.entry.freq.toLong()
+            val rWPrime = 1 + r0prime.count { it.word != word && it.score > f }
+            val rankWPrime = r0prime.indexOfFirst { it.word == word } // -1 when absent
+            if (rankWPrime >= 0 && rankWPrime + 1 <= rWPrime) {
+                val aboveScore = if (rankWPrime == 0) null else r0prime[rankWPrime - 1].score
+                if (aboveScore == null || f <= aboveScore) incumbent.add(word)
+            }
+            val dPrime = r0prime.filter { it.word != word }.getOrNull(rWPrime - 1)
+            val qual = dPrime?.let { trueIncumbentKey(it.word, base, cand.flipped, cand.dir) }
+            if (dPrime != null && qual != null) {
+                dRawOf[word] = dPrime.rawFreq
+            } else {
+                val rW = 1 + r0.count { it.word != word && it.score > f }
+                val d = r0.getOrNull(rW - 1)
+                if (d != null) dRawOf[word] = d.rawFreq
+            }
+        }
+        val challengers = cands.filterKeys { it !in incumbent }
+        val out = HashMap<String, Boolean>()
+        for ((word, cand) in cands) {
+            if (word in incumbent) { out[word] = true; continue }
+            val f = cand.entry.freq.toLong()
+            val dRaw = dRawOf[word]
+            if (dRaw == null) {
+                out[word] = cand.dir == ParityDir.ADD || f >= PARITY_F_DEL
+                continue
+            }
+            val overWords = challengers.entries
+                .filter { it.value.entry.freq.toLong() > dRaw }.map { it.key }.toSet()
+            out[word] = when (cand.dir) {
+                ParityDir.DEL -> overWords == setOf(word) && f >= PARITY_F_DEL &&
+                    f >= PARITY_THETA_DEL * dRaw
+                ParityDir.ADD -> overWords == setOf(word) && f >= PARITY_THETA_ADD * dRaw
+            }
+        }
+        return out
+    }
+
+    /**
+     * v1.0.56 §1.2: does [word] have a per-syllable-correction key that makes
+     * it a TRUE incumbent for a parity candidate flipping [flipped] positions
+     * in direction [dir]? The key must differ from [base] in exactly one
+     * position i, i in [flipped], via correctSyllable — the same enumeration
+     * as the per-syllable loop (every spelling of base[i], dictKey-mapped,
+     * exact() top VARIANT_LIMIT, freq >= CORRECTED_MIN_FREQ). Returns the
+     * qualifying key + the (spelling, alt) that produced it, or null.
+     * dir must be ADD: a DEL flip's syllable-layer reading keeps the typed
+     * g-side (sang->dang, jing->jin is the flip itself) and is a ghost.
+     */
+    private fun trueIncumbentKey(
+        word: String, base: List<String>, flipped: List<Int>, dir: ParityDir
+    ): Triple<List<String>, String, String>? {
+        if (dir != ParityDir.ADD) return null
+        val dict = engine.dictionary
+        for (i in flipped) {
+            for (spelling in engine.spellings(base[i])) {
+                for (alt in engine.correctSyllable(spelling, options.correction)) {
+                    val resultKeys = base.mapIndexed { j, s -> if (j == i) engine.dictKey(alt) else s }
+                    if (resultKeys[i] == base[i]) continue
+                    val key = resultKeys.joinToString(" ")
+                    val hit = dict.exact(key, VARIANT_LIMIT)
+                        .firstOrNull { it.word == word && it.freq >= CORRECTED_MIN_FREQ }
+                        ?: continue
+                    return Triple(resultKeys, spelling, alt)
+                }
+            }
+        }
+        return null
+    }
+
+    // (flippableNg removed with the insertion-completeness clause: the
+    // insertion rule below counts flips instead of testing flippability.)
+
     /** The initial consonant of a pinyin syllable ("" for a vowel-initial syllable). */
     private fun initialOf(syllable: String): String = when {
         syllable.startsWith("zh") || syllable.startsWith("ch") || syllable.startsWith("sh") -> syllable.substring(0, 2)
@@ -600,6 +810,17 @@ class ChineseComposer(val engine: ChineseEngine) {
             // an exact match of what was typed, so it counts at 1/2; a fuzzy
             // prefix completion counts at 1/16 (fuzzy and incomplete at once).
             val scored = HashMap<String, Scored>()
+            // v1.0.55 §1: parity candidates for this pass + its parity-free
+            // ranking R0 (snapshotted after the prefix block, before the
+            // per-syllable loop). Only the full-length multi-syllable pass
+            // fills them; shorter passes leave them empty.
+            val parityCands = LinkedHashMap<String, ParityCand>()
+            var r0snapshot: List<R0Word>? = null
+            // v1.0.56 §1: R0' — the parity-free ranking WITH the per-syllable
+            // layer (snapshotted after the per-syllable loop, before the
+            // admission block). Only the full-length multi-syllable pass
+            // fills it; shorter passes leave it empty.
+            var r0primeSnapshot: List<R0Word>? = null
             // v1.0.3-4.1: whole-syllable fuzzy exact matches (a word whose pinyin
             // is a fuzzy variant of the typed syllables, e.g. "sa" fuzzy "sha" ->
             // 沙), for the top-10 floor below. Only the full-length pass fills it.
@@ -636,16 +857,28 @@ class ChineseComposer(val engine: ChineseEngine) {
                 exactFreqs.size == 1 -> exactFreqs[0]
                 else -> Long.MAX_VALUE
             }
-            for (variant in variants)
+            for (variant in variants) {
+                // v1.0.55 §1 (M-C1′ v5): an ng<->n-only variant is only a
+                // CANDIDATE for full-frequency scoring — it scores at the
+                // plain fuzzy rate here (R0 must be parity-free, §1.1) and is
+                // upgraded to full frequency below, after the pre-pass (see
+                // the admission block after the per-syllable loop), iff the
+                // v5 gates admit it. Multi-syllable full pass only (single
+                // syllables stay fuzzy: a one-syllable variant spans a whole
+                // syllable family).
+                val parityDir = if (count == syl.size && syl.size >= 2)
+                    extraGDirection(base.map { it.key }, variant.split(" ")) else null
                 for (e in exactCached(variant).take(VARIANT_LIMIT)) {
                     // A word that is already an exact match of what was typed is
                     // not a fuzzy match, even if it also matches a variant.
                     if (count == syl.size && e.word !in scored) fuzzyExact.add(e.word)
+                    if (parityDir != null && e.word !in parityCands) parityCands[e.word] = ParityCand(e, parityDir, flippedPositions(base.map { it.key }, variant.split(" ")))
                     var score = e.freq.toLong() / FUZZY_PENALTY
                     if (isFinalOnlyVariant(base.map { it.key }, variant) && score > finalOnlyCap)
                         score = finalOnlyCap * e.freq.toLong() / (e.freq.toLong() + finalOnlyCap)
                     put(e, score)
                 }
+            }
             if (count == syl.size) {
                 // user words whose pinyin starts with what was typed, still pinned first
                 userWords?.let { for ((i, e) in it.prefix(baseKey, FULL_LIMIT).withIndex()) put(e, Long.MAX_VALUE - i) }
@@ -745,6 +978,16 @@ class ChineseComposer(val engine: ChineseEngine) {
                         }
                     }
                 }
+                // v1.0.55 §1: snapshot R0 — the parity-free ranking for this
+                // pass (exact + prefix completions + fuzzy, no per-syllable
+                // corrections, no assembly yet). Same score-then-frequency
+                // order as the main list below. Only the full-length
+                // multi-syllable pass needs it.
+                if (count == syl.size && syl.size >= 2) {
+                    r0snapshot = scored.values
+                        .sortedWith(compareByDescending<Scored> { it.score }.thenByDescending { it.entry.freq })
+                        .map { R0Word(it.entry.word, it.score, it.entry.freq.toLong()) }
+                }
                 // v1.0.20 per-syllable correction: each syllable of a
                 // multi-syllable input may have one wrong letter
                 // (substitute / transpose / delete / insert — the last
@@ -768,9 +1011,19 @@ class ChineseComposer(val engine: ChineseEngine) {
                     for (i in base.indices) {
                         for (spelling in engine.spellings(base[i].key)) {
                             for (alt in engine.correctSyllable(spelling, options.correction)) {
-                                val key = base.mapIndexed { j, s ->
+                                val resultKeys = base.mapIndexed { j, s ->
                                     if (j == i) engine.dictKey(alt) else s.key
-                                }.joinToString(" ")
+                                }
+                                val key = resultKeys.joinToString(" ")
+                                // v1.0.55 §1 (M-C1′ v5): an ng<->n-only alt is only a
+                                // candidate here — plain /16 scoring (R0 must stay
+                                // parity-free); upgrade after the loop iff admitted.
+                                // Full pass only; the loop itself is multi-syllable only.
+                                // The check runs on the FULL result key: a one-syllable
+                                // fix that leaves a flippable sibling unflipped is a
+                                // mixed reading, not the typo reading (see helper).
+                                val parityDir = if (count == syl.size)
+                                    extraGDirection(base.map { it.key }, resultKeys) else null
                                 for (e in exactCached(key).take(VARIANT_LIMIT))
                                     // v1.0.31: a per-syllable correction must
                                     // be a real, reasonably common word.
@@ -816,6 +1069,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                                         // word for the typed key ("katei"
                                         // -> 咖啡, "ka tei" has none) means
                                         // no cap at all.
+                                        if (parityDir != null && e.word !in parityCands) parityCands[e.word] = ParityCand(e, parityDir, flippedPositions(base.map { it.key }, resultKeys))
                                         var score = e.freq.toLong() / CORRECTED_PENALTY
                                         if (score > finalOnlyCap && finalOnlyCap != Long.MAX_VALUE &&
                                             e.freq / finalOnlyCap <= PER_SYLLABLE_CAP_RATIO)
@@ -823,6 +1077,38 @@ class ChineseComposer(val engine: ChineseEngine) {
                                         put(e, score)
                                     }
                             }
+                        }
+                    }
+                }
+                // v1.0.56 §1: snapshot R0' — the parity-free ranking for this
+                // pass WITH the per-syllable layer (exact + prefix + fuzzy +
+                // per-syllable at plain rates, no assembly yet). Same
+                // score-then-frequency order as R0. Only the full-length
+                // multi-syllable pass needs it.
+                if (count == syl.size && syl.size >= 2) {
+                    r0primeSnapshot = scored.values
+                        .sortedWith(compareByDescending<Scored> { it.score }.thenByDescending { it.entry.freq })
+                        .map { R0Word(it.entry.word, it.score, it.entry.freq.toLong()) }
+                }
+                // v1.0.55 §1 (M-C1′ v5): capped-parity admission. The pre-pass
+                // (R0, snapshotted above) ranks this input with exact + prefix
+                // + fuzzy only; each parity candidate collected from the fuzzy
+                // and per-syllable loops is admitted iff the v5 gates admit
+                // it (see parityAdmission). Admitted words are upgraded to
+                // full dictionary frequency here, before the pass list is
+                // built; rejected ones keep the plain fuzzy / per-syllable
+                // scores already in `scored` — the original rule, untouched.
+                // v1.0.56 §1.2 (M-C1'' v6): the gates now read the finer D
+                // (R0' true-incumbent D' if it qualifies, else the v5 D from
+                // R0) and incumbency is judged on R0'.
+                if (count == syl.size && syl.size >= 2 && parityCands.isNotEmpty() && r0snapshot != null) {
+                    val r0 = r0snapshot
+                    val r0prime = r0primeSnapshot ?: r0
+                    val decisions = parityAdmission(r0, r0prime, base.map { it.key }, parityCands)
+                    for ((word, admitted) in decisions) {
+                        if (admitted) {
+                            val cand = parityCands.getValue(word)
+                            put(cand.entry, cand.entry.freq.toLong())
                         }
                     }
                 }
@@ -1228,6 +1514,10 @@ class ChineseComposer(val engine: ChineseEngine) {
             // no move). Only one promotion can fire (later pending
             // branches are guarded by hint == null).
             var promotedFrom = 0
+            // v1.0.54 §C (M-C2): the word a confirmed pending promotion put (or
+            // kept) at index 0 — the insert guard below must not let the block
+            // land ahead of it. Null until a promotion confirms.
+            var promotedWord: String? = null
             var firstValidCorrection = true
             var addedCorrection = false
             for ((corrected, corrBestFreq) in ranked) {
@@ -1369,6 +1659,7 @@ class ChineseComposer(val engine: ChineseEngine) {
                                 promotedFrom = at
                             }
                             hint = pendingHint
+                            promotedWord = word // v1.0.54 §C (M-C2): confirmed at 0 (moved or already there)
                             // v1.0.32: a later correction may still add a word
                             // for its FULL corrected key ("xiexienim" ->
                             // "xiexienin" -> 谢谢您, "zaijiam" -> "zaijian" ->
@@ -1523,8 +1814,26 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // single addAll, as in v1.0.53. tier / blockComplete /
                 // insertAt / firstAssembled above are all computed on the
                 // whole block, untouched.
+                // v1.0.54 §C (M-C2): a confirmed promotion sitting at #1 must not be
+                // undone by the block insert (nangren: tier=3 via 那女人 makes
+                // insertAt=0 and would push 男人 to #5). Only fires when the
+                // promoted word was ALREADY at index 0 in the main loop
+                // (promotedFrom == 0) — the promotion did not move it there.
+                // Refined 2026-12-11 (v154 C red, Diag154g + tier trace): a
+                // promotion that MOVED a word to #1 from elsewhere
+                // (promotedFrom > 0) is only a stepping stone — the block's
+                // reading is the real #1 and the old rule is exact
+                // ("xiexienim": 谢谢你 promoted from index 1, block 谢谢您
+                // belongs ahead; "zaijiam": 在家 from index 1, block 再见
+                // ahead). Guarding those flips 谢谢您／再见 to #2 and reds
+                // the core phraseAssemblyTailTypos test. The block keeps all
+                // its words, just behind #1, only in the already-first case.
+                // With the v1.0.54-A (S3) split below, the floor applies to
+                // the whole block: privileged and deferred words alike go
+                // behind #1 (insertAt -> finalInsertAt at every addAll).
+                val finalInsertAt = if (promotedWord != null && promotedFrom == 0 && result.firstOrNull()?.text == promotedWord) maxOf(insertAt, 1) else insertAt
                 if (!blockComplete) {
-                    result.addAll(insertAt, correctedResults)
+                    result.addAll(finalInsertAt, correctedResults)
                 } else {
                     val (privileged, deferred) = correctedResults.partition { wordCoversRaw[it.text] == true }
                     val origSize = result.size
@@ -1535,9 +1844,9 @@ class ChineseComposer(val engine: ChineseEngine) {
                     val rescueLandsInTop10 = firstAssembled < origSize &&
                         firstAssembled + privileged.size < FLOOR_TOP
                     if (!rescueLandsInTop10) {
-                        result.addAll(insertAt, correctedResults)
+                        result.addAll(finalInsertAt, correctedResults)
                     } else {
-                        result.addAll(insertAt, privileged)
+                        result.addAll(finalInsertAt, privileged)
                         if (deferred.isNotEmpty()) {
                             val deferredAt = firstAssembled + privileged.size + 1
                             result.addAll(deferredAt, deferred)
@@ -1606,6 +1915,15 @@ class ChineseComposer(val engine: ChineseEngine) {
     }
 
     companion object {
+        // v1.0.55 §1.1 (M-C1′ v5, capped parity): deletion floor F_DEL = 50000
+        // (window (24575, 55790]: 瓜分 24575 must be blocked, 玩玩 55790 must
+        // pass — a round value inside a 2.3x window); THETA_DEL = 1.0 (natural:
+        // the parity word must be strictly more frequent, raw, than the word
+        // it displaces; window (0.986, 1.0024]); THETA_ADD = 5.0 (window
+        // (2.077, 19.92]: 往返 2.077 must be blocked, 幸福 19.92 must pass).
+        private const val PARITY_F_DEL = 50_000L
+        private const val PARITY_THETA_DEL = 1.0
+        private const val PARITY_THETA_ADD = 5.0
         private const val FULL_LIMIT = 40
         private const val PARTIAL_LIMIT = 8
         private const val VARIANT_LIMIT = 8
