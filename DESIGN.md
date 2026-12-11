@@ -5739,3 +5739,136 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 - aing／fong／miu 仍 MISS 是本版接受的已知限度（§2／§4），不是「修好了」；汇报须写清。
 - 九宫格本版没做（见 §5）：九宫格用户打错键，本版行为与 v1.0.47 完全相同——卡片不许写「九宫格已支持」。
 - 本卡是设计卡：生产码一行未动；验收排名是设计预期，实测为准。
+## 鲸鱼键盘 v1.0.50 设计卡（打字：邻键纠错——三条候选路，先探针、再定）
+
+### v1.0.50-0. 总览／测量基线
+
+- 任务来源：用户 2026-12-11 13:45 发「100」——持续模式，没他喊停就不许停；v1.0.48、v1.0.49 连着两轮按卡收回，都没出、都不算一版。现行最新 v1.0.47（远端 main `23cc11fc`，DESIGN.md 5741 行）。本版 versionCode 10050。
+- v1.0.48 没出：直邻进 STANDARD，cap 16 挤出（xihuan／xiexie／zhongguo 被代换挤出榜），按卡收回。v1.0.49 没出：顺序重设计（换位→删除→代换→插入），破三处收回——① woaichifam 我爱吃饭 #1→MISS（Probe132＋单测 `phraseAssemblyTailTypos` 双红）；② dianbua 电话 #1→MISS（Probe133／Probe148 B 组）；③ `correctionTierCompleteBlockXihuna` 仍红（删除 xihua 带进 7 个词挤满 top 10，西湖那掉出前 10）。
+- 新发现（本卡以它为准，不凭记忆）：
+  1. 平局时顺序就是胜负手——两纠正 bestFreq 打平（整句都不是词典原词条，bestFreq 皆 0），`sortedByDescending` 是稳定排序，平局时保持 correctRaw 顺序，先者赢。卡 §1「整串纠正层取 bestFreq 最高者，与顺序无关」只在 bestFreq 不同时成立（woaichifam：基线 [woaichifan, woaichifa, …]，v1.0.49 [woaichifa, woaichifan, …]，同一 7 项只换顺序，胜者就翻了）。
+  2. 截断——新列表前 9 位被换位（3）＋删除（6）占满，代换只剩 7 位；dianbua 的 b→h 是第 4 个字母（0 起数）的第 5 个邻居，排不上。
+  3. xihua 刪除带进 7 个词挤满 top 10。
+- 本版只做一件事：把 v1.0.49 §8 的三条候选路各写到「能在本地 harness 里原样实装」的精度，先跑探针、再定去留——**本卡先行定义三条路，探针按 §4 跑，实测填 §6**。顺序与 v1.0.48／v1.0.49 相反（那两版是先跑基线探针再写卡），因为本版的未知数不在基线、而在三条路各自的取舍，探针工人等卡定义再开工。
+- 三条路的共同前提（不是每条路的新意，写一遍、三路共用）：
+  - `neighbors()` 去 `if (strong)` 门，直邻进两档（与 v1.0.48／v1.0.49 同款，`ChineseEngine.kt:532`）；映射本身不动（16 对直邻，表沿用 v1.0.48 §1）。
+  - 总 cap 16 不变；K 纠正（`correctRaw` :671，先行、共享 cap）不动；`correctSyllable`（:864）不动；`tailSubstitutionSegments`（:789）不动；档位／门槛／惩罚系数／设置页全不动。
+  - 生成顺序三路一律用 v1.0.49 顺序（换位→删除→代换→插入），不用 v1.0.47 基线顺序（代换优先）——基线顺序会把 xihuan／xiexie／zhongguo 重新挤出榜，那是 v1.0.48 的失败原样重演；v1.0.49 顺序是把三者放回榜的那一半，diag149.log 已逐字验证三条列表。
+- 代码落点总表（v1.0.47 基线行号，实装时以远端 main 现行行号为准）：
+  - 生成侧：`correctChunk`（`ChineseEngine.kt:700`），四循环＋`accept()` 去重＋`canSegmentFully` 准入，共享 cap 16（`if (out.size >= 16) return out`）。
+  - 胜者侧：`ChineseComposer.kt:1126–1131`——`bestFreq`＝用户词命中时 `Int.MAX_VALUE`，否则 `exactCached(key).firstOrNull()?.freq ?: 0`；`ranked = keyRanked + genericRanked.sortedByDescending { it.second }`（稳定排序；K 纠正永远在前）。胜者即 `ranked` 首位，提示跟胜者走。
+  - 阈值常量（`ChineseComposer.kt`）：`CORRECTED_MIN_FREQ = 10_000`（:1532）、`CORRECTION_TIER_MIN_FREQ = 1_000`（:1537）、`CONFIRM_MIN_FREQ = 100_000`（:1561）、`PROMOTION_RATIO = 5L`（:1554）。
+- diag 数字总表（STANDARD 档，直邻进档后；来源：`hidden/v148-work/probe148diag-baseline.log`、v1.0.49 `impl/diag149.log`／`dianbua149.log`／`woaichifam-baseline.log`，不凭感觉）：
+  - xihuna：换位 1（xihuan）＋删除 3（xiuna、xihua、xihun）＋代换池 17 个。v1.0.49 列表 [xihuan, xiuna, xihua, xihun, zihuna, cihuna, sihuna, aihuna, dihuna, xuhuna, xiguna, xijuna, xiyuna, xinuna, xituna, xiuuna]。
+  - xiexien：换位 1（xiexine）＋删除 5（iexien、xixien、xieien、xiexin、xiexie——xiexie 是第 5 个被接受的删除）＋代换。v1.0.49 列表 [xiexine, iexien, xixien, xieien, xiexin, xiexie, ziexien, ciexien, siexien, aiexien, diexien, xuexien, xiezien, xiecien, xiesien, xieaien]。
+  - zhongguoo：换位 1（zhonggouo）＋删除 4（hongguoo、zongguoo、zhonguoo、zhongguo）＋代换。v1.0.49 列表 [zhonggouo, hongguoo, zongguoo, zhonguoo, zhongguo, ahongguoo, zuongguoo, zhongfuoo, zhonghuoo, zhongtuoo, zhongbuoo, zhongruoo, zhongyuoo, zhongnuoo, zhongguio, zhonggupo]；zhonggulo 被截掉。
+  - dianbua：换位 3（dainbua、dinabua、dianuba）＋删除 6（ianbua、danbua、diabua、dianua、dianba、dianbu）＋代换池 12 个，代换生成顺序为 [sianbua, eianbua, cianbua, rianbua, xianbua, duanbua, dianvua, diannua, diangua, dianfua, dianhua（第 11 个）, dianbia]（基线门关着时是 9 个代换，dianhua 第 8 个）。v1.0.49 列表前 9 位被换位＋删除占满，代换只剩 7 位，dianhua 被截；基线列表 16 项里 dianhua 在 #8、dianba 不在榜。
+  - woaichifam：换位 0＋删除 1（woaichifa）＋代换 1（woaichifan）＋插入 5（woaichifama／e／i／o／u）；两纠正 bestFreq 皆 0（整句都不是词典原词条）。基线列表 [woaichifan, woaichifa, woaichifama, woaichifame, woaichifami, woaichifamo, woaichifamu]，v1.0.49 列表同一 7 项只换前两位。
+  - 频度：你还 363690 ＞ 你好 332885（nihal／nihak 胜者是你还）；众多 500365 vs 中国 500000（zhongvuo 众多 #1、中国 #2）。
+  - 守卫：v1.0.49 的 xihuna top10＝[喜欢, 西环, 洗换, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花]——xihua 带进的 7 个词占 #4–#10，西湖那掉出前 10。
+
+### v1.0.50-1. 路①：纠正层胜者——bestFreq 之下按类型平局裁决（只改胜者排序，不动列表生成）
+
+- **决定：类型优先级只作平局裁决，排在 bestFreq 之下；不作胜者选择的主键。**
+- 拒绝「优先级在 bestFreq 之上」：那会让胜者变成第一个代换——xihuna 将取 zihuna（代换）而不取 xihuan（换位，喜欢），把已经绿了的喜欢 #1 打破；nihal／nihak 两边都是代换，什么也买不到。只在 bestFreq 打平时才按类型，是唯一与实测相容的放法。
+- 落点（只改一处）：`ChineseComposer.kt:1131`，把 `genericRanked.sortedByDescending { it.second }` 改成 `sortedWith(compareByDescending<Pair<String, Int>> { it.second }.thenBy { typeRank(it.first) })`。`keyRanked`（K 纠正）一字不动——K 永远在前；`correctSyllable` 的排序（:915／:1018，是词分数排序、不是纠正 bestFreq）不动；`correctChunk` 生成顺序与 cap 全不动。
+- `typeRank(corrected)`（composer 内新增，约 10 行）：把 corrected 与 raw 去撇号后逐字比对定类型——同长且恰一字不同→代换 SUB；字母多重集相同且恰一次相邻对换→换位 TRANSP；比 raw 少一字→删除 DEL；比 raw 多一字→插入 INS；其余（多处改动、K 纠正本就进不了 genericRanked）→ 99，退回列表顺序。
+- 平局裁决顺序：**代换 0 ＞ 换位 1 ＞ 删除 2 ＞ 插入 3**。依据：① 代换排首是唯一能修观测到的平局的放法（woaichifan 代换必须赢过 woaichifa 删除）；② 换位次之——候选池最小（≤ len−1）、保全全部字母，是 v1.0.49 §1 论证过的「更可信的信号」；③ 删除第三；④ 插入最末——池子最大（26×(len+1)）、最 noisy（v1.0.20）。老实写一句：电池里目前没有换位参与的平局，换位排第二是预测、不是实测，探针核对。
+- 生成顺序：v1.0.49 顺序（换位→删除→代换→插入）＋直邻进档（见 §0 共同前提）。
+- 三条预期列表（STANDARD；生成不动，列表与 diag149.log 逐字相同）：
+  - xihuna：[xihuan, xiuna, xihua, xihun, zihuna, cihuna, sihuna, aihuna, dihuna, xuhuna, xiguna, xijuna, xiyuna, xinuna, xituna, xiuuna]→喜欢 #1、提示 `xihuna → xihuan`（bestFreq 定胜者，顶部无平局）。
+  - xiexien：[xiexine, iexien, xixien, xieien, xiexin, xiexie, ziexien, ciexien, siexien, aiexien, diexien, xuexien, xiezien, xiecien, xiesien, xieaien]→谢谢 #1、提示 `xiexien → xiexie`。
+  - zhongguoo：[zhonggouo, hongguoo, zongguoo, zhonguoo, zhongguo, ahongguoo, zuongguoo, zhongfuoo, zhonghuoo, zhongtuoo, zhongbuoo, zhongruoo, zhongyuoo, zhongnuoo, zhongguio, zhonggupo]→中国 #1、无提示。
+  - dianbua：[dainbua, dinabua, dianuba, ianbua, danbua, diabua, dianua, dianba, dianbu, sianbua, eianbua, cianbua, rianbua, xianbua, duanbua, dianvua]——dianhua 不在榜→**电话 MISS、提示 `dianbua → dianba`，预测失败**。路①不碰生成与截断，修不了 dianbua，这句先写在前面。
+  - woaichifam：[woaichifa, woaichifan, woaichifama, woaichifame, woaichifami, woaichifamo, woaichifamu]，woaichifan／woaichifa bestFreq 皆 0→平局→代换胜→**我爱吃饭 #1、提示 `woaichifam → woaichifan`，预测修复**（插入 woaichifama 等 bestFreq 也是 0，但类型排位在后，不影响 #1）。
+  - 守卫 `correctionTierCompleteBlockXihuna`：xihua 仍在榜→7 个词仍挤满 top 10→西湖那仍掉出→**预测仍红**。
+  - nihal／nihak：两边都是代换、bestFreq 不同（你还 363690 ＞ 你好 332885），平局裁决永不触发→你还 #1、你好 #3、提示 `→ nihai`，与 v1.0.49 实测相同。
+  - aing／fong／miu：仍 MISS（单胜者层／exactlyConvertible 门，路①不碰），已知限度。
+- 验法与验收线：先跑 diag（八输入＋dianbua＋woaichifam），三条列表须与本节逐字一致，列表不对先停下改卡；再跑 §4 全套电池。验收线：全套全绿才算通过；**预测：dianbua＋守卫两处破，本路不通过**。本路的价值是孤立验证「平局裁决」这一机制——若探针证实 woaichifam 修好、其余无回归，平局裁决就是已被证实的组件，留待下一版与截断修复组合（本版不临时拼组合，见 §5）。
+
+### v1.0.50-2. 路②：分段子 cap＋平局规则（每类各留固定位，超了就截）
+
+- **决定：四类各设子 cap，生成顺序仍是 v1.0.49 顺序（换位→删除→代换→插入），总 cap 16 仍是硬上限；平局规则复用路①（composer :1131 同一改动）。**
+- 子 cap 数字（每类一个，取值依据逐个写明，用 §0 的 diag 数字算）：
+  - 换位 ≤ **1**：三条输入各只需要 1 个换位（xihuan／xiexine／zhonggouo）；dianbua 的 3 个换位全是无词义填充（dainbua／dinabua／dianuba），留 1 位只保 dainbua 一个。
+  - 删除 ≤ **5**：xiexie 是 xiexien 的第 5 个被接受的删除（iexien、xixien、xieien、xiexin、xiexie），拍 4 就把谢谢截掉；xihuna 只要 3、zhongguoo 只要 4，5 是三者的上确界。
+  - 代换 ≤ **11**：dianhua 是 dianbua 的第 11 个代换（sianbua、eianbua、cianbua、rianbua、xianbua、duanbua、dianvua、diannua、diangua、dianfua、dianhua），拍 10 就把它截掉；xihuna／xiexien／zhongguoo 的代换需求都在 11 以内。
+  - 插入 ≤ **2**：zhonguo→中国靠插入（zhongguo 是 zhonguo 的第 2 个被接受的插入，排在 zhongduo 之后），拍 0 会把 D 组的 zhonguo 中国 #2 打掉；插入池最 noisy，只留 2 位。
+  - 四数之和 1＋5＋11＋2＝19＞16，不藏着掖着：子 cap 是各类的上限，总 cap 16 在生成顺序上先到先得——某输入四类全满时，最后跑的插入先被总 cap 截，其次是代换。这正是 dianbua 的失败点（见下）。
+- 落点：`correctChunk`（`ChineseEngine.kt:700`）内四循环各加一个计数器，到子 cap 即停（同时仍受 `out.size >= 16` 约束）；删除门（v1.0.32 放宽后的门）照旧；插入循环保留、只受 cap 2 约束（不删循环——删了就是改结构，子 cap 0 与删循环在行为上等价但留循环可回退）。`correctRaw` 的 K 先行与共享 cap 不动；子 cap 只管 `correctChunk` 内部，不管 K。
+- 回答 v1.0.49 §1 弃用此路的理由（魔法数字）：本版的四个数没有一个是拍脑袋的——每个数都由一个点名的 diag 计数推导（上文逐条写明），换电池、换输入就得重算；残留的魔法在于「这组数是按本电池调的」，新输入可能要代换 12 位或删除 6 位——承认这一点，所以数字冻进本卡、探针电池与红线就是防线，实测破了不许当场改数重跑（改数＝新设计，另立卡）。
+- 三条预期列表（STANDARD）：
+  - xihuna：[xihuan, xiuna, xihua, xihun, zihuna, cihuna, sihuna, aihuna, dihuna, xuhuna, xiguna, xijuna, xiyuna, xinuna, xituna, axihuna]（换位 1＋删除 3＋代换 11＝15，余 1 位给插入首位 axihuna）→喜欢 #1、提示 `xihuna → xihuan`。
+  - xiexien：[xiexine, iexien, xixien, xieien, xiexin, xiexie, ziexien, ciexien, siexien, aiexien, diexien, xuexien, xiezien, xiecien, xiesien, xieaien]（换位 1＋删除 5＋代换 10，总 cap 到 16；与 v1.0.49 列表逐字相同）→谢谢 #1、提示 `xiexien → xiexie`。
+  - zhongguoo：[zhonggouo, hongguoo, zongguoo, zhonguoo, zhongguo, ahongguoo, zuongguoo, zhongfuoo, zhonghuoo, zhongtuoo, zhongbuoo, zhongruoo, zhongyuoo, zhongnuoo, zhongguio, zhonggupo]（换位 1＋删除 4＋代换 11＝16；与 v1.0.49 列表逐字相同）→中国 #1、无提示。
+  - dianbua：[dainbua, ianbua, danbua, diabua, dianua, dianba, sianbua, eianbua, cianbua, rianbua, xianbua, duanbua, dianvua, diannua, diangua, dianfua]（换位 1＋删除 5＋代换 10，总 cap 到 16）——dianhua 是第 11 个代换，被总 cap 截→**电话 MISS、提示 `dianbua → dianba`，预测失败**。算术证明：dianbua 要代换 11 位，须换位＋删除 ≤ 5 位；xiexien 要删除 5 位＋换位 1 位＝6 位。5＜6——总 cap 16 下没有一组（换位，删除，代换）能同时满足两边，路②注定二选一；本卡选保 xiexien（删除 5），dianbua 认赔。
+  - woaichifam：[woaichifa, woaichifan, woaichifama, woaichifame]（换位 0＋删除 1＋代换 1＋插入 2；第 3–5 个插入被子 cap 截）→平局→代换胜→**我爱吃饭 #1、提示 `woaichifam → woaichifan`，预测修复**。注：插入被截掉 3 个，Probe132 其余行有无依赖插入候选进榜的，以实测为准（§4 有这一项）。
+  - 守卫 `correctionTierCompleteBlockXihuna`：xihua 仍在榜（删除 3 位全在 5 以内）→7 个词仍挤满 top 10→**预测仍红**。
+  - D 组其余：nihaoo（删除 nihao 是第 1 个删除）→你好 #1 无提示；zhonguo（插入 zhongguo 是第 2 个插入，cap 2 刚好保住）→中国 #2；其余与 v1.0.49 实测相同。
+  - nihal／nihak：列表 ≤ 9 项、无 cap 压力→不变。aing／fong／miu：仍 MISS，已知限度。
+- 验法与验收线：先跑 diag（八输入＋dianbua＋woaichifam＋zhonguo），五条列表须与本节逐字一致，列表不对先停下改卡；再跑 §4 全套电池，重点盯 Probe133（dianbua）、Probe132（woaichifam＋插入被截的其余行）、D 组 zhonguo。验收线：全套全绿才算通过；**预测：dianbua＋守卫两处破，本路不通过**。
+
+### v1.0.50-3. 路③：换位／删除只留「目标明确」的少数位（按 bestFreq 滤掉无词义的换位／删除）
+
+- **决定：换位／删除候选逐个过「目标明确」检查，不通过的直接丢掉、不占 cap 位；代换／插入循环不动。**
+- 「目标明确」的定义（可判定、只有一条、阈值有出处）：纠正后字串的 **bestFreq ≥ 1_000**。bestFreq 与 composer 现行口径完全一致（`ChineseComposer.kt:1126–1128`：用户词命中计 `Int.MAX_VALUE`，否则 `exactCached(key).firstOrNull()?.freq ?: 0`，key＝纠正后字串的完整音节切分）。阈值 1_000 就是 `CORRECTION_TIER_MIN_FREQ`（:1537）——纠正层自己用来接纳一个纠正的词的下限，代码注释写明「1000 sits mid-gap」（v1.0.34-1：它是实测出的鬼词与真词之间的中位线）。本路不发明新魔法数字，复用层里已有的那条线，只是不改它的值。
+  - 拒绝「bestFreq ≥ 10_000」（`CORRECTED_MIN_FREQ`）：那是开纠正层大门／逐音节纠正的线，比这里需要的更严；用它会把「有真词但不够大牌」的换位／删除也杀掉。
+  - 拒绝「只要有任一词典词就行」（bestFreq ≥ 1）：鬼词级词条（频度 12 的「开会了」同款）会把无意义的候选也保下来，滤子等于没装。
+- 落点：`correctChunk`（`ChineseEngine.kt:700`）的换位循环与删除循环内，把 `accept(cand)` 换成 `acceptIfTargeted(cand)`——`canSegmentFully(cand)` 通过且 `bestFreqOf(cand) >= 1_000` 才计入 `out`；不通过的不占 cap 位（这就是本路修截断的办法：省出来的位全让给代换）。`bestFreqOf` 是 engine 侧新增的小函数，调 `dictionary.exact(key, 1)`（engine 本就持有 `dictionary: ConversionDictionary`，与 composer 的 `exactCached` 同源、只是不走缓存）；用户词命中同样计 MAX。代换／插入循环、`correctSyllable`、K 纠正、删除门（v1.0.32）全不动。效率：每 chunk 最多 (len−1)＋len ≈ 13 次额外查词，与现有的 `canSegmentFully` 调用同量级，D 组效率探针验 ms／键。
+- 生成顺序：v1.0.49 顺序（换位→删除→代换→插入）＋直邻进档（见 §0 共同前提）。顺序的影响变小了——换位／删除先被滤薄，总 cap 很少再截代换。
+- 逐个候选的去留（bestFreq 已知的先定，未知的点名等探针）：
+  - 确定留（bestFreq 远大于 1000，真词）：xihuan（喜欢）、xiexie（谢谢）、zhongguo（中国）。
+  - 预期掉（bestFreq＝0，无全 key 词条）：xiexine、zhonggouo、hongguoo、zongguoo、zhonguoo、iexien、xixien、xieien、xiexin、dainbua、dinabua、dianuba、ianbua、danbua、diabua、dianua、woaichifa（v1.0.49 实测已定罪：woaichifan／woaichifa bestFreq 皆 0，整句不是词典原词条——滤子用同一个 bestFreq，woaichifa 必掉）。以上若有任何一个探针报 ≥ 1000，结论重算（xiexine／zhonggouo 之流即使留下来也不影响胜者——谢谢／中国仍是 bestFreq 最高的那个，这句先写死）。
+  - 探针先报 bestFreq、再判去留（5 个）：xiuna、xihua、xihun、dianba、dianbu。注：dianba 在 v1.0.49 胜出过，所以 bestFreq＞0，但量级未知（5 还是 50000）；dianbu 同理。
+- 三条预期列表（STANDARD；生成顺序同 v1.0.49，列表由去留决定）：
+  - xihuna：[xihuan, （xiuna／xihua／xihun 各 iff bestFreq ≥ 1000）, ＋代换补满 16]→喜欢 #1、提示 `xihuna → xihuan`（xihuan 必留且 bestFreq 最高，与其余三者去留无关）。
+  - xiexien：[xiexie, ＋代换补满 16]（其余换位／删除预期全掉）→谢谢 #1、提示 `xiexien → xiexie`。
+  - zhongguoo：[zhongguo, ＋代换补满 16]（其余换位／删除预期全掉）→中国 #1、无提示（回到基线；zhonggulo 代换仍在榜，提示是否触发看 pending-promotion 逻辑，探针定）。
+  - dianbua：换位 3 个预期全掉；删除 ianbua／danbua／diabua／dianua 预期全掉，dianba／dianbu 至多留 2 个→换位＋删除合计 ≤ 2 位，代换拿到 ≥ 14 位，dianhua（第 11 个代换）稳进→**电话 #1，预测修复**。稳健界：dianhua 被截需要换位＋删除合计 ≥ 6 位留下来，即 9 个候选里至少 6 个 bestFreq ≥ 1000——diag 先报数，低于 6 即成立。
+  - woaichifam：woaichifa 掉（bestFreq 0）→[woaichifan, woaichifama, woaichifame, woaichifami, woaichifamo, woaichifamu]→**我爱吃饭 #1、提示 `woaichifam → woaichifan`，预测修复**（竞争者被滤掉，不靠平局裁决；本路不改 composer :1131）。
+  - 守卫 `correctionTierCompleteBlockXihuna`：**只取决于 xihua 一个**——xihua 留（bestFreq ≥ 1000），7 个词仍挤满 top 10，守卫红；xihua 掉（bestFreq ＜ 1000），7 个词消失，西湖那回前 10，守卫绿。xiuna／xihun 的去留不影响守卫结论（它俩带的词少、挤不满 top 10）。xihua 有 7 个真词，首词频度大概率 ≥ 1000→**预测：大概率仍红，探针定**。
+  - D 组其余：nihaoo（删除 nihao，bestFreq＝你好 332885 ≥ 1000，留）→你好 #1 无提示；zhonguo（插入不动）→中国 #2。nihal／nihak（代换，不动）→不变。aing／fong／miu（代换，不动）→仍 MISS，已知限度。
+- 验法与验收线：**先跑 diag 报 bestFreq 表**（5 个未知数 xiuna／xihua／xihun／dianba／dianbu＋7 个预期掉的核对），去留表与本节一致才跑全套；再跑 §4 全套电池。验收线：全套全绿才算通过；**预测：dianbua＋woaichifam 双修，守卫大概率仍红，本路大概率不通过**——但它是三条路里唯一同时瞄准两处截断／平局破口的，探针若证实 dianbua＋woaichifam 双修，守卫就只剩一个孤立的层排序问题，下一版另立设计。
+
+### v1.0.50-4. 探针电池＋验收（三条路共用同一套；本地 harness，不进仓库）
+
+- 实装第一步：先跑 diag（八输入 xihuna／xiexien／zhongguoo／aing／miu／fong／nihal／nihak＋dianbua＋woaichifam＋zhonguo＋nihaoo），逐字核对各路 §1–§3 的预期列表；路③先报 bestFreq 表（xiuna／xihua／xihun／dianba／dianbu＋7 个预期掉的核对）。列表不对先停下改卡，不许带着错列表跑全套。
+- A 组（Probe148 A 组 19 条，预期按 v1.0.49 §6）：守住 v1.0.48 已拿到的 16 条进前 10；#1 预期 12 条（somen／hdn／reichang／gianqi／hisi／mingtkan／nihal 你还／cangao／vangbian／bongzuo／nenhao／mintian）；nihal 你还 #1、你好 #3、提示 `nihal → nihai`；aing／miu／fong 仍 MISS（已知限度）；bqn 办 #3、bzn 办 #2、xje 学 #9、xhuo 说 #6（对头在前已接受）。对头反超目标就算 fail，不算「差不多」。
+- B 组斜邻钉：Probe133 A 组 15 条目标排名全守住；dianbua 电话 #1（本版主攻，三路各有预测，见 §1–§3）；meiyuo→没有 前 10；zhongvuo→中国 #2（众多 #1，提示 `zhongvuo → zhongduo`）。
+- C 组红线：qqq／zxw／shg 零词典词；fan→方 #9、zhun→准 #1、nhao／nihap→你好 #1 不动；shijiee→世界 #1＋提示、实际不在列；shijiew／woaizhongguo／shijie 仍无提示；woaizhonggup→我爱中国 #1＋提示；nih（fuzzy off）你好 #4、nag 那个 #1，纠正层不跑；nihak：你还 #1、你好 #3、提示 `nihak → nihai`。
+- D 组换位／删除／插入回归＋效率：niaho／jintina／xihuna／tainqi #1＋提示；nihaoo／zhongguoo #1 无提示；zhonguo 中国 #2。效率：Probe148 D 组／Probe135 D 组 ms／键同量级（基线 65／79／74／70 与 74／72／64／3，首键 JIT 除外；路③多 13 次查词以内，单看 D 组数字）。
+- 回归：
+  - [ ] v1.0.48 4 题红全绿：`correctionTierCompleteBlockXihuna`、`typoCorrectionStandardTransposition`、`typoCorrectionStandardDeletion` 按原预期绿；`correctionStrongNihakToNihai` STANDARD 段按 v1.0.49 §3 改写后绿（STRONG 段不动）。
+  - [ ] 核心单测：ChineseComposerTest 140 题（135 基线＋5 新题：somen／reichang／gianqi 直邻三题＋nihal／nihak 新预期；沿用 v1.0.49-reverted 测试文件，本地 harness 口径）、FuzzyPinyin139Test 32/32 全绿；CI 口径 147（见 v1.0.48 §5）。
+  - [ ] Probe131／132 回到 v1.0.47 基线：目标排名与提示回到基线（xihuna 喜欢 #1＋提示；xiexien 谢谢 #1＋提示 `xiexien → xiexie`；woaichifam 我爱吃饭 #1＋提示 `woaichifam → woaichifan`）；top5 内因新增直邻纠正词进榜的重排可接受，前提是目标排名不动。路②重点盯 Probe132 其余行（插入被截掉 3 个有无牵连）。
+  - [ ] Probe110c／135 逐字一致（除毫秒噪声）；Probe135 E 组 27 条同基线（23 条 #1；maidiandongxi／maidiancai／zuodiantie MISS；jiedianhua #2）；Probe131 F 组 6 项全守；HistoryBigram：poolOf（你好，世界）＝0、poolOf（你好，中国）＝－1，带 bigram 的 shijie 世界 #1。
+  - [ ] voice-e2e T1／T2／T3a 绿。
+- 验收线（每条路单独算）：**全套电池全绿才算该路通过；任一破即该路不通过，回報写清破在哪**（哪条输入、哪个排名／提示、哪条单测）。三条路的预测见 §1–§3 末尾：① 预测破 dianbua＋守卫；② 预测破 dianbua＋守卫；③ 预测修 dianbua＋woaichifam、守卫大概率仍红。预测不是结论——探针实测为准，实测与预测不符的逐项写进 §6。
+
+### v1.0.50-5. 本版不做的
+
+- 九宫格（表留下一版，见 v1.0.48 §2；九宫格用户本版行为与 v1.0.47 完全相同，不许写「九宫格已支持」）。
+- zhg→中国（等他拍板，shg 出手工撞明令）；语音；回弹／?123／朋友圈；书写 UI 三项（等他放行）；rime-ice 重生成；语料第二阶段。
+- 单胜者层改多胜者：**三条路没有一条是它**——路①只改单胜者内的平局裁决，仍取一个胜者；路②③只改候选列表生成，胜者仍是 bestFreq 最高的那一个。v1.0.49 §2 的五问（取几个胜者／门槛怎么定／提示跟谁走／提拔是否只给首胜者／对 Probe131／132／133 与红线的冲击预评估）本版不回答，留待多胜者另案。
+- miu 的门不放开（exactlyConvertible 门＋单音节不跑逐音节纠正，另案）；不新设纠正档位、不改任何频度门与惩罚系数的值（路③复用 `CORRECTION_TIER_MIN_FREQ` 1000，不改它的值）、不动设置页；STRONG 档位合并／改名（后续议题）。
+- 不临时拼组合：三条路各验原样——路①的平局裁决＋路③的滤子合起来可能全绿，但那是下一版的设计，不是本版探针里顺手拼出来的；组合须另立卡。
+
+### v1.0.50-6. 探针跟进（实测后补，设计卡初版按实测修正）
+
+- （空：探针工人按 §4 跑完三条路后填——每条路的 diag、bestFreq 表、A／B／C／D 组实测排名、回归差异、结论。先留空，不许凭空填。）
+
+### v1.0.50-7. 预先写好的收回规则（照 v1.0.48 §1／v1.0.49 §9 的规矩）
+
+- 三条路没有一条全绿，就不实装、不升版、不派 CI，本轮不算一版；被 revert 的实装版与探针日志存 `hidden/v150-work/`，回報写清每条路破在哪、根因是什么。
+- 若某条路全绿，实装时照 v1.0.48／v1.0.49 的 §9 规矩：实装后重跑 §4 全套，任一红线破即收回（恢复 v1.0.47 状态：`correctChunk` 代换优先顺序＋恢复 `neighbors()` 的 `if (strong)` 门＋撤销 composer :1131 的改动＋撤销子 cap／滤子），生产码不推、不升版（仍 10047／1.0.47）、新单测不进仓库。
+- 触发条件（任一即收回／不通过）：① 4 题红未全绿；② Probe131／132 目标排名或提示未回基线；③ C 组红线任一破；④ Probe148 A 组低于 11 条 #1 或 16 条进前 10；⑤ Probe110c／135 出现目标排名或提示层面的逐字差异；⑥ voice-e2e T1／T2／T3a 任一红；⑦ 某路的 diag 列表与本卡 §1–§3 的预期列表不符（先停下改卡，不许带着错列表跑全套）。
+- 收回不等于放弃：守卫若三路皆红，下一版另立设计（纠正层与组装层的排序规则——7 个两音节纠正词挤掉三音节组装短语，是层排序问题，不是列表生成问题），不在本版硬改。
+
+### 诚实边界
+
+- STANDARD 与 STRONG 在纠正上完全相同（v1.0.48 已证实：diag 八输入两档 corrections 逐字相同）——卡片与汇报须老实写这一句，不许把 STRONG 说成「更强的纠错」。直邻进两档后，STRONG 在纠错上仍是空档；档位合并／改名是后续议题。
+- 邻键纠错只能修「手滑按到隔壁键」，修不了拼音本身拼错（声韵母记错、前后鼻音分不清是模糊音的事，走 fuzzy 层；同一 chunk／音节内错两处以上不在一编辑内，不进纠错）。
+- nihal／nihak 按新预期验（你还 #1、你好 #3）；aing／miu／fong 仍 MISS 是本版接受的已知限度（§1–§3），不是「修好了」；汇报须写清。
+- 路②的四个数是按本电池 diag 算的，换电池、换输入就得重算；路③的 1000 是复用层里已有的线，不改它的值。
+- 九宫格本版没做（见 §5）：九宫格用户打错键，本版行为与 v1.0.47 完全相同——卡片不许写「九宫格已支持」。
+- 本卡是设计卡：生产码一行未动；三条路的预期列表与「预测修复／预测失败」是设计预期，实测为准，§6 填完才算数。
