@@ -6146,3 +6146,151 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 - STANDARD 与 STRONG 在纠正上完全相同（v1.0.48 已证实）——不许把 STRONG 说成「更强的纠错」。
 - 换位排第二仍是预测、不是实测；voice-e2e 在 harness 内无跑道、探针阶段写未跑；nihal／nihak 按新预期验（你还 #1、你好 #3）；aing／miu／fong 仍 MISS 是接受的已知限度。
 - 本卡不写死任何候选：anweixin 只作为探针实验已证明的唯一恢复者出现在 §0／§2 的对照表里，不作为生产码里的常量、名单、白名单或特例分支；实装時若出现任何写死的候选字符串，按 §4 ⑧收回。
+## 鲸鱼键盘 v1.0.53 设计卡（打字：守卫——完整块特权按词分流，删除词让位给完整 raw 组装）
+
+### v1.0.53-0. 总览／测量基线
+
+- 任务来源：用户 2026-12-11 13:45 发「100」——持续模式，没他喊停就不许停；v1.0.52 已出（运行時放回实验＋组合基线），守卫是最后一个孤立问题。现行最新 v1.0.52（远端 main `7e12cfb5`，DESIGN.md 6148 行，blob `35a780f7…`，已核对本地草稿与远端 blob 逐字一致）。本版 versionCode 10053（只写在卡里；本任务不动生产码、不升版、不派 CI）。
+- 本版只做一件事：修守卫单测 `correctionTierCompleteBlockXihuna`——打 xihuna，top[0] 必须是喜欢，top10 里必须有西湖那（index > 0），提示必须是 `xihuna → xihuan`。目前红法（v1.0.48–52 三轮逐字相同）：top10＝[喜欢, 西环, 洗换, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花]，西湖那 #11、西湖 #12；喜欢 #1＋提示都对，断言死在西湖那不在 top10。
+- 机制定罪（一句话）：**完整塊的特權被整塊共享，但塊裡混著兩種覆蓋程度不同的詞——換位糾正 xihuan 的詞覆蓋全部 raw 字母，刪除糾正 xihua 的詞丟掉了一個 raw 字母（'n'）；v1.0.36 的「完整塊」是按塊判的（塊裡任一詞覆蓋其自己的糾正 key 就算完整），刪除詞就搭著換位詞的完整性一起插到完整 raw 組裝西湖那前面，佔滿前 10。** 修法：特權按詞分流，不按塊共享（§1）。
+- 数字总表（来源：本版量測探針 Probe153freq／Probe153diag／Probe153diag2／Probe153corr，harness 是 v1.0.52 生產碼＋DBG153 印表，不凭感觉）：
+  - xihuna 纠正列表（STANDARD，16 项）：`xihuan(t1 換位，bestFreq 501039)、xihua(t2 刪除，8295)、zihuna／cihuna／sihuna／aihuna／dihuna／xuhuna／xiguna／xijuna／xiyuna／xinuna／xituna／xiuuna／xibuna／ximuna（全 t0 代換，bestFreq 全 0）`。只有前两个纠正贡献词，其余 14 个全被 1000 门挡掉（全键词门）——块就是 10 个词，不多不少。
+  - exact[xi huan]（3 词）：喜欢 501039、西环 7260、洗换 655。exact[xi hua]（7 词）：细化 8295、细滑 5555、西化 4145、西画 3225、系花 3010、西华 126、惜花 33。exact[xi hu na]＝0——西湖那不是词典词，是主循环组装出来的。
+  - 西湖那的组装：唯一分法是 [西湖][那]（exact[hu na]＝0，[西][湖那] 不可能）；西湖 136290、那 9929703，最弱 chunk 136290 → assembledMinFreq＝136290 ＜ ASSEMBLY_STRONG_MIN_FREQ 160_000，是**弱组装**（v1.0.37 的门对它不起作用；它排在块后面纯粹是因为块完整）。
+  - xihuna 插入前状态（DBG153 实测）：tier＝3，blockComplete＝true，promotedShort＝false，promotedFrom＝0，firstAssembled＝0，insertAt＝0；result[0]＝西湖那（3 字，asm＝true，minFreq 136290），其后是西湖／媳妇／吸附／西服／洗护／潟湖／稀糊／戏服（2 字）＋ 40 个单字；block＝10 词全 syl＝2、全 full＝true（喜欢／西环／洗换＋细化／细滑／西化／西画／系花／西华／惜花）。insertAt＝0 的原因：非 promotedShort 分支，第一条匹配「chars ＜ tier 或（组装且 blockComplete）」的位置就是 result[0] 本身——西湖那是组装词且块完整。
+  - 对照组插入前状态（同一探针，逐字实测）：
+    - faweixin：result[0]＝发微信（3 字，asm，minFreq 991180＝**强组装**：发 3946829、微信 991180）；block＝他为／她为／它为（2 音节，full＝false）＋单字；tier＝3，blockComplete＝false，firstAssembled＝19，insertAt＝1。taweixin bestFreq 184（＜1000，全键词被门挡，只剩 partial 词）。
+    - hebeishu：result[0]＝和倍数（3 字，asm，minFreq 102170＝**弱组装**：和 6252031、倍数 102170）；block＝合肥 264435、河肥 20（full＝false）；blockComplete＝false，firstAssembled＝0，insertAt＝0。hefeishu bestFreq 0。
+    - shengwanfan：无块（tier 没跑——盛碗饭是词典词，freq 20000，整句可转换，hint NONE）。
+    - zhongvuo：result 为空；block＝众多／中国／种过／中过／中果／重挫（全 full＝true）＋单字；tier＝2，blockComplete＝true，firstAssembled＝0（＝result.size，即**无组装**），insertAt＝0。纠正：zhongcuo（t0 代換，4370→重挫）、zhongduo（t0，500365）、zhongguo（t0，500000）、zhonglvuo／zhongnvuo（t3 插入，0）——**全是代換，无删除词**。
+    - dianbua：result 无组装（firstAssembled＝32＝size）；block＝电话／点化／垫话／点画／钿花／碘化／电化／点花（dianhua t0 代換，502776）＋点吧／电霸／点八（dianba t2 刪除，41350）＋电挂／惦挂（diangua t0 代換，1625／240）；tier＝3，blockComplete＝true，insertAt＝0。纠正另有 dianbu（t2 刪除，2222）。电话 #1，dianhua 在纠正列表 #13。
+    - woaichifam：result 无组装（firstAssembled＝22＝size）；block＝[我爱吃饭]（woaichifan t0 代換，tier 内组装）；tier＝5，insertAt＝0。
+    - xiexien：result 无组装（firstAssembled＝43＝size）；block＝谢谢／写写／写些／斜斜／歇歇／泄泻／写信／邪心／歇心（全 full＝true，**全是删除纠正**：xiexin t2 83405、xiexie t2 500835）；tier＝3，insertAt＝0。
+    - zhonguo：result 无组装（firstAssembled＝49＝size）；block＝种过／中过／中果（zhong'guo t3 **插入**，500000；众多／中国已在主列表，seen 挡掉）；tier＝2，insertAt＝9（主列表前 9 项全是 2 字词，第 10 项才是 1 字词）。纠正另有 zhongou（t1 換位，48530）、honguo（t2 刪除，1111）、zhongui（t0，47980）。
+    - nihal／nihak：result 无组装（42＝size）；block＝你还／溺海／你好／拟好（nihai 代換）；tier＝3，insertAt＝0。
+    - nihaoo：无块（你好已在主列表，seen 挡掉，tier 加不进词），hint NONE。纠正首位 nihao（t2 刪除，332885）。
+    - mingtianjiam：result 无组装（24＝size）；block＝[明天见]（mingtianjian 代換）；tier＝4，insertAt＝0。
+    - woaizhonggup：result 无组装（21＝size）；block＝[我爱中国]（woaizhongguo 代換）；tier＝5，insertAt＝0。
+    - meiyuo：result[0]＝美誉哦（3 字，asm，minFreq 69610＝**弱组装**）；block 13 词（meiguo 代換＋meiyou 換位，全保長）；tier＝3，blockComplete＝true，firstAssembled＝0，insertAt＝0。
+    - tianqj：result 为空（firstAssembled＝0＝size，无组装）；block＝天气／天启／田七／田契（tianqi 代換）＋单字；tier＝2，insertAt＝0。
+    - zaijiam：result 无组装（24＝size）；block＝再见／在建／再建／再减／在肩（zaijian 代換）；tier＝3，promotedFrom＝2 但 promotedShort＝false，insertAt＝0。
+    - shijiee／zhongguoo／kanweixin：无块（shijiee 是 promotion 路径、词被当 partial 掉光；zhongguoo／kanweixin 的 tier 加不进词），本机制对它们是空操作。
+  - 频度（复用 v1.0.50 §0，已核对）：你还 363690 ＞ 你好 332885；众多 500365 vs 中国 500000；dianhua 电话 502776；xihuan 喜欢 501039；xiexie 谢谢 500835。
+  - 关键推论（数字推出来的，不是感觉）：全部被钉住的输入里，**同时满足「块完整」＋「主列表里有组装词」的只有 xihuna、meiyuo 两个**（faweixin／hebeishu 的块是 partial，走另一条分支；其余要么无组装、要么无块）。而 meiyuo 的块词全是保長糾正——所以只要分流的刀口落在「刪除」上，meiyuo 就原地不动（§1.4 逐项）。
+
+### v1.0.53-1. 机制设计：完整块特权按词分流（删除词让位给完整 raw 组装）
+
+- **决定：完整塊的特權不再按塊共享，改按詞分流。块里每个词的特权，看它自己的纠正覆盖不覆盖整个 raw 输入——操作定义是糾正長度：去撇号后，糾正長度 ≥ raw 長度的词保留 v1.0.32 完整块特权（代換 t0／換位 t1／插入 t3 全是保長或加長）；糾正長度 ＜ raw 長度的词（刪除 t2，丢掉了一个用户打过的字母）不享特权，排到第一个完整 raw 组装之后。**
+- 为什么刀口落在「刪除」而不是「糾正類型」笼统地分四档：刪除是唯一一种「纠正比 raw 短」的编辑——被删的那个字母（xihuna 的 'n'，正是第三音节 na 的声母）对这个词的贡献是零，而组装西湖那恰恰用上了它。代換／換位保長：每个 raw 位置都对应一个纠正位置（代換换了一个字母，換位调了两个字母的顺序，raw 的每个位置都被 accounted for）。插入加長：它覆盖了全部 raw 字母，只多猜了一个——按「覆盖整个 raw 输入」这条标准，它是完整的。v1.0.36 的原话是「完整 raw 组装胜过部分块」——删除词相对 raw 就是部分块（它没覆盖整个 raw），只不过 v1.0.36 的 blockComplete 是按块判的，误把「覆盖自己的纠正 key」当成了「覆盖 raw 输入」。本版把完整性判据从「词覆盖自己的纠正 key」收紧为「词的纠正覆盖整个 raw 输入」，判据落到词一级，块级判据（blockComplete、tier、insertAt、firstAssembled、assemblyStrong）一字不动。
+- 为什么不选（B）「组装提升」（把覆蓋全 raw 的組裝提進塊中間、塊內部順序不變）：终态顺序两者相同，但（B）要在组装一侧新立一条规则——「弱组装也提升吗？提升到哪？」：西湖那是弱组装（136290 ＜ 160000），按 v1.0.37 的门它本不该动，可（B）要它越过删除词，就得另写「弱组装只越删除词、不越特权词」的第二档提升规则，还要再定义一次什么叫「覆蓋全 raw 的組裝」（assemblePhrase 本来就覆盖整个 key，但这又跟 assemblyStrong 门纠缠）。（A'）不在组装一侧动任何东西：组装不动、门不动、insertAt 不动，只是删除词不跟著跳——改动面是一个分流＋两次 addAll，判据（长度）复用已有的 typeRank 比较方式（ChineseComposer.kt:513 起，同样去撇号比长度）。哪个更小、更可证伪，就选哪个。
+- 为什么不选「完整块整体让位」（组装永远胜过整个块，即废掉 v1.0.32）：喜欢必须留在 #1。喜欢是换位纠正的词，覆盖全部 raw 字母，词频 501039；西湖那是弱组装（最弱 chunk 西湖 136290），是「猜出来的短语」不是词典词。v1.0.32 的理由（纠正来自修好的输入，组装来自带 typo 的 raw 输入）对保長糾正仍然成立；只有删除词才符合 v1.0.36「部分块」的定义。本版只收紧 v1.0.36 误判的那一半，不动 v1.0.32。
+- 实现形状（落点写死，实装照此写，不许自行发挥）：
+  - 归属记录：在 tier 循环里，`addCorrected` 加词时（`seen.add(e.word)` 守卫内同一处），记一笔 `wordCoversRaw[word] = stripped(corrected).length >= stripped(rawText).length`（stripped＝去撇号，与 typeRank 同口径；corrected 是当次循环的纠正串）。tier 内组装路径（:1305 起，`assembleWithFallback` 直接加词那处）同样记一笔，归属当次纠正。先加词者胜（seen 挡掉后来的重复词，记录也一样先到先得——与 `seen` 同一条守卫，不会打架）。主循环的词不在 correctedResults 里，不用记。
+  - 判据与 typeRank 的一致性：长度判据与「typeRank != 2」在全部量測到的糾正上逐字一致（xihuan t1 保長、xihua t2 刪除、dianba／dianbu t2、diangua／dianhua t0、xiexin／xiexie t2、zhong'guo t3、zhongou t1、honguo t2、nihao t2、zhongcuo／zhongduo／zhongguo t0）。探针须在全电池里普查：任一糾正若长度判据与 typeRank 判据不一致（例如短了 2 个字母以上、typeRank 却返回 99），停下回報，不许自行取舍。
+  - 插入分流（只改这一处，其余一字不动）：`correctedResults.sortByDescending { it.syllables }` 之后、现有 `tier`／`blockComplete`／`assemblyStrong`／`promotedShort`／`firstAssembled`／`insertAt` 的计算**全部照旧**（就在原地算，用整个块算——不许拿特权子集重算 tier 或 maxCorrectedChars，否则 insertAt 会移位、no-op 证明就垮了）。然后把今天的一行 `result.addAll(insertAt, correctedResults)` 拆成两行（顺序稳定，原有相对次序不变）：
+    1. `result.addAll(insertAt, privileged)`——保長糾正的词，位置与今天逐字相同。
+    2. 若 deferred 非空：落点是「第一个组装词的最终位置之后一位」——组装词在原 result 里的下标是 firstAssembled，privileged 插在 insertAt ≤ firstAssembled 处把它顶后 privileged.size 位，所以最终下标是 `firstAssembled + privileged.size`，deferred 插在 `firstAssembled + privileged.size + 1`。若无组装（firstAssembled == 原 result.size），deferred 插在 `insertAt + privileged.size`——即紧跟 privileged 之后，与今天的单次 addAll 逐字相同。
+  - 指数证明（insertAt ≤ firstAssembled 恒成立，探针复核）：非 promotedShort 分支里，insertAt 是首个匹配「chars ＜ tier 或（组装且 blockComplete 或 !strong）」的位置，firstAssembled 是首个匹配组装子句的位置——前者 ≤ 后者；promotedShort 分支 insertAt＝minOf(firstAssembled, afterLastFull) ≤ firstAssembled。deferred 永远落在组装之后、privileged 永远落在 insertAt，两个锚点不打架。
+  - 不碰的东西：hint 的设定（在 insertAt 之前已定，分流不改它）；v1.0.41 P1 提升（在分流之后跑，不动——探针须普查：任一输入若 P1 把一个 deferred 词提到 #1，上报，卡不预判）；composeWithFallback（分流在 computeCandidates 里，试验天然继承；kanweixin 无块，不受影响）；partial 块分支（blockComplete＝false 时分流不启用——partial 块今天怎么排、明天还怎么排；faweixin／hebeishu 的 insertAt 保持 1／0 不变）。
+  - 预期终态（xihuna，算出来的）：privileged＝[喜欢, 西环, 洗换]（xihuan，6＝6 保長），deferred＝[细化, 细滑, 西化, 西画, 系花, 西华, 惜花]（xihua，5＜6 刪除）；insertAt＝0，firstAssembled＝0，组装最终下标 0＋3＝3，deferred 落在 4。top12＝[喜欢, 西环, 洗换, **西湖那**, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花, 西湖]——西湖那 #4（index 3 ＞ 0），喜欢 #1，提示 `xihuna → xihuan` 不动（hint 在分流前已定）。惜花 #11、西湖 #12。
+- 为什么不会动到已钉住的案子（逐项，数字见 §0；「无组装」＝firstAssembled == result.size，「无块」＝correctedResults 为空）：
+  - faweixin：块是 partial（blockComplete＝false）——分流不启用；insertAt 仍 1，发微信 #1 不动。taweixin 是代換，就算启用分流它的词也是 privileged。
+  - hebeishu：块是 partial——分流不启用；insertAt 仍 0，合肥 #1、和倍数 #3 不动。
+  - shengwanfan：无块——分流无物可分；盛碗饭 #1、hint NONE 不动。
+  - zhongvuo：块完整但无组装——deferred 落点退化为「紧跟 privileged 之后」，与今天逐字相同；且块词全是代換（zhongcuo／zhongduo／zhongguo），deferred 本来就是空集。众多 #1、中国 #2 不动。
+  - dianbua：块完整但无组装——同上退化，逐字相同；虽然块里有删除词（点吧／电霸／点八，dianba t2），但没有组装可让，deferred 紧跟 privileged，电话 #1、dianhua 纠正列表 #13 不动。**这一项是「删除词只在有组装时才动」的活证据**。
+  - woaichifam／woaizhonggup：块完整但无组装，且块只有一个代換糾正的词——逐字相同；我爱吃饭／我爱中国 #1 不动。
+  - xiexien：块完整但无组装——逐字相同；**整块全是删除词**（谢谢来自 xiexie t2），若分流的落点写成「删除词永远沉底」这里就破了，所以落点必须是「组装之后、无组装时原地」，xiexien 就是这条的钉子：谢谢 #1 不动。
+  - zhonguo：块完整但无组装——逐字相同；块词是**插入**糾正（zhong'guo t3）的词，privileged 侧。众多 #1、中国 #2 不动。插入保特權是本版的决断（§1「为什么刀口落在刪除」），电池里没有「插入词＋组装」同框的输入——这个选择未经电池检验，见 §5 前置与诚实边界。
+  - nihal／nihak：块完整但无组装——逐字相同；你还 #1、你好 #3、提示 `→ nihai` 不动。
+  - nihaoo／shijiee／zhongguoo／kanweixin：无块——空操作；nihaoo 你好 #1 无提示、shijiee 世界 #1＋提示、zhongguoo 中国 #1 无提示、kanweixin 提示 NONE（fallback 对照组）全不动。
+  - meiyuo：块完整**且**有组装（美誉哦，弱，69610）——但块词全是保長糾正（meiguo 代換、meiyou 換位），deferred 是空集；insertAt 仍 0，美国 #1、美誉哦仍在块后，不动。**这一项是「弱组装不越特权词」的活证据**：分流只让删除词动，弱组装本身一步不动。
+  - tianqj／zaijiam：块完整但无组装（tianqj 的 result 为空）——逐字相同；天气／再见 #1 不动。
+
+### v1.0.53-1附. 次要项：大写锁定大小写拷贝口（可独立裁剪；牵动电池就留给 v1.0.54）
+
+- 现象（任务给定的定罪，本版不重验根因，只写清修法与验收口）：大写锁定下打字、又刚好触发 fallback（v1.0.52 机制）时，**原文候选的大小写会回到小写**。根因在 composer 内部：`rawUpper` 是私有的（ChineseComposer.kt:28），只在 `type()` 里记录（:102）；试验 composer 是全新实例、打的是小写的 rawText，所以它的 rawUpper 是空的——:1535 的原文候选 `Candidate(applyCase(engine.rawText(...)))` 读不到大小写，applyCase（:181 起）成了恒等；更深一层，:1084 的 `allCaps` 门在试验里恒为 false——大写锁定下 live composer 明明关掉了纠正层（:1105 的 `!allCaps` 门），试验却把它重新打开：pass 1 就可能带著提示回来，refresh（）会直接采用试验结果（ChineseInputHandler.kt:254–266，`outcome.hint != null` 就换上显示），等于绕过了大写锁定的纠正抑制。**一个拷贝口同时修这两处**（同一根因），不许只修候选大小写、不修门。
+- 修法（composer 内部加一个拷贝口，不动既有接线）：
+  - ChineseComposer 加 `fun copyCaseFrom(other: ChineseComposer)`——把 `other.rawUpper` 的快照拷进自己的 rawUpper（clear＋addAll，整份替换；rawUpper 本身仍私有，不暴露 getter）。这是一个方法，不动任何已有字段与调用。
+  - composeWithFallback 加可选参数 `caseSource: ChineseComposer? = null`；runOnce 里在 type 迴圈**之后**调 `caseSource?.let { c.copyCaseFrom(it) }`。顺序是死的：拷貝必须在 type 之后——setup 现在在 type 之前，若在 setup 里拷貝，type 会再追加 N 个 false，把 rawUpper 撑成 2N：applyCase 读前 N 个还对，但 `allCaps` 的 `rawUpper.all { it }` 会读到后 N 个 false、恒为 false，门还是修不好。type 之后拷貝是整份替换，长度与 raw 字母数一致，backspace／replaceRaw 的对齐逻辑不受影响（试验 composer 不 backspace、不 pick，只读 candidates／hint）。
+  - handler 接线：refresh（）调 composeWithFallback 时传 `caseSource = composer`（live composer 在作用域里）。默认 null 时行为与 v1.0.52 逐字相同（试验打小写 rawText，rawUpper 全 false）——探针与旧 harness 不传它，基线不动。
+  - 预期：大写锁定打 XIHUNA——live：tier 被抑制、hint null、top1 西湖那（主循环组装）；fallback pass 1（带拷贝口）：allCaps＝true、tier 同样被抑制、hint null；试验（dropped deletions [xiuna, xihun]）同样被抑制、0 恢复者、留 pass 1；显示与 live 逐字相同（不采用任何纠正结果）。没有拷贝口时同一输入会采纳 `xihuna → xihuan`＋喜欢 #1——探针须把这两行都印出来对照。
+- 裁剪线（写死）：探针先跑守卫主机制的电池，再单独开这个口重跑：全电池任一处移动（排名、提示、top1 均算），或大写锁定探针任一不符，**次要项整段留给 v1.0.54**，守卫主机制单独出——不许为保次要项改守卫机制，也不许为赶 v1.0.53 放宽电池。§3 的验收把两段分开记。
+
+### v1.0.53-2. 预期列表（分流后的终态；除 xihuna 外与 v1.0.52 基线逐字相同）
+
+- xihuna：top12＝[喜欢, 西环, 洗换, 西湖那, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花, 西湖]；top[0]＝喜欢；西湖那 index 3（＞0）；提示 `xihuna → xihuan`。单测 `correctionTierCompleteBlockXihuna` 绿。
+- 其余输入与 v1.0.52 探针 REPORT.md §6 的实测逐字相同（除毫秒噪声）：kanweixin 提示恢复 `kanweixin → anweixin`，#1 看微信仍对，top5＝[看微信, 安慰, 安危, 暗卫, 按]；dianbua 电话 #1＋提示 `dianbua → dianhua`，dianhua 在纠正列表 #13；woaichifam 我爱吃饭 #1＋提示 `woaichifam → woaichifan`；faweixin 发微信 #1＋提示 `faweixin → taweixin`；hebeishu 合肥 #1、和倍数在后、提示 `hebeishu → hefeishu`；shengwanfan 盛碗饭 #1、hint NONE；zhongvuo 众多 #1、中国 #2、提示 `zhongvuo → zhongduo`；zhonguo 众多 #1、中国 #2、提示 `zhonguo → zhongguo`；xiexien 谢谢 #1＋提示 `xiexien → xiexie`；nihal／nihak 你还 #1、你好 #3、提示 `→ nihai`；nihaoo／zhongguoo #1 无提示；meiyuo 美国 #1、没有在前 10；tianqj 天气 #1、田契在前 10；mingtianjiam 明天见 #1＋提示；woaizhonggup 我爱中国 #1＋提示；shijiee 世界 #1＋提示；zaijiam 再见 #1＋提示；aing／miu／fong 仍 MISS（已知限度）。
+- 全电池 hint 行：除 xihuna 的列表变化外（hint 本身不动），与 v1.0.52 日志逐字一致；任何一处 hint→NONE 或 NONE→hint 的变化都是新破，按 §3 收回。
+- 次要项（若带上）：大写锁定 XIHUNA 的 fallback 结果与 live 逐字相同（无提示、无采用）；其余电池与主机制逐字相同。
+
+### v1.0.53-3. 验法与验收线（先写再动手；全套电池全绿才算过，守卫这次必须绿）
+
+- 顺序写死：① 先跑 diag（§0 的 12 输入＋对照组 kanweixin／faweixin／zuodianxin），逐字核对 §2 的预期列表与插入前状态表（tier／blockComplete／firstAssembled／insertAt／privileged-deferred 分流）；列表不对先停下改卡，不许带着错列表跑全套。② 再跑 fallback 探针（v1.0.52 §1 的试验循环照旧：每个 hint 为 null 的输入报触发数、单输入最大试验次数、恢复者清单、换位排除复核），按 §2 逐项对照。③ 机制拼好后跑全套电池，实测填 §6。
+- 全套电池清单（每项写明通过标准；全绿才算过）：
+  - [ ] 守卫绿：单测 `correctionTierCompleteBlockXihuna`——top[0]＝喜欢，西湖那在 top10（预期 #4，index 3），提示 `xihuna → xihuan`；Probe148x xihuna top12 与 §2 逐字相同。
+  - [ ] v1.0.48 的其余 3 题红全绿：`typoCorrectionStandardTransposition` 绿；`typoCorrectionStandardDeletion` 绿；`correctionStrongNihakToNihai` STANDARD 段绿（你还 #1、你好 #3、提示 `nihak → nihai`，STRONG 段不动）。
+  - [ ] woaichifam：我爱吃饭 #1＋提示 `woaichifam → woaichifan`（Probe132＋单测 `phraseAssemblyTailTypos`）。
+  - [ ] dianbua：电话 #1＋提示 `dianbua → dianhua`（Probe133／Probe148 B 组；dianhua 在纠正列表 #13）。
+  - [ ] kanweixin 提示：`kanweixin → anweixin` 恢复，#1 看微信仍对（单测 `correctionTierPartialBlockKanweixin` 绿；对照组 faweixin／zuodianxin 提示不动）；恢复者唯一。
+  - [ ] Probe148 A 组 19 条：#1 共 12 条（somen／hdn／reichang／gianqi／hisi／mingtkan／nihal 你还／cangao／vangbian／bongzuo／nenhao／mintian），进前 10 共 16 条；nihal 你还 #1、你好 #3、提示 `nihal → nihai`；aing／miu／fong 仍 MISS（已知限度）；bqn 办 #3、bzn 办 #2、xje 学 #9、xhuo 说 #6。
+  - [ ] Probe148 B 组 17 条全守在前 10：dianbua 电话 #1；meiyuo 没有前 10；zhongvuo 中国 #2（众多 #1，提示 `zhongvuo → zhongduo`）。
+  - [ ] Probe148 C 组红线：qqq／zxw／shg 零词典词；fan 方 #9；zhun 准 #1；nhao／nihap 你好 #1；shijiee 世界 #1＋提示、实际不在列；shijiew／woaizhongguo／shijie 仍无提示；woaizhonggup 我爱中国 #1＋提示；nih（fuzzy off）你好 #4；nag 那个 #1；nihak 你还 #1、你好 #3、提示 `nihak → nihai`。
+  - [ ] Probe148 D 组：niaho／jintina／xihuna／tainqi #1＋提示；nihaoo／zhongguoo #1 无提示；zhonguo 中国 #2。效率 ms／键同量级（基线 65／79／74／70，首键 JIT 除外）。
+  - [ ] Probe148 E 组 HistoryBigram：poolOf（你好，世界）＝0、poolOf（你好，中国）＝－1，带 bigram 的 shijie 世界 #1。
+  - [ ] Probe131／132 回到 v1.0.47 基线：目标排名与提示回到基线（xihuna 喜欢 #1＋提示——这次西湖那也进前 10；xiexien 谢谢 #1＋提示 `xiexien → xiexie`；woaichifam 我爱吃饭 #1＋提示 `woaichifam → woaichifan`）；top5 内因新增直邻纠正词进榜的重排可接受，前提是目标排名不动。
+  - [ ] Probe133：15 条斜邻钉全守住（含 dianbua 电话 #1）。
+  - [ ] Probe110c／135 逐字一致（除毫秒噪声）；Probe135 E 组 27 条同基线（23 条 #1；maidiandongxi／maidiancai／zuodiantie MISS；jiedianhua #2）；A–D failures=0。Probe131 F 组 6 项全守（qqq／zxw／shg／zxqw／jjj／vvv 均为 raw 在首、仅单字词）。
+  - [ ] 核心单测：ChineseComposerTest 140 题（沿用 v1.0.52 测试文件，本地 harness 口径）、FuzzyPinyin139Test 32/32 全绿；CI 口径 147（见 v1.0.48 §5）。
+  - [ ] 长串尾部：woaizhonggup #1、buhaoyisj #2、shijiee #1，均在榜，作曲层 #1＋提示全对（v1.0.52 §6 订正后的实测数字）。
+  - [ ] voice-e2e T1／T2／T3a 绿（harness 内无 voice-e2e 探针跑道，三路改动不涉语音路径；本版同款，若跑道仍无，§6 老实写未跑，不许写「已验」）。
+  - [ ] 分流自身的普查（探针逐项报，不许只报结论）：
+    - 全电池 vs v1.0.52 基线的 diff：**只许 xihuna 一个输入变、且变得与 §2 逐字相同**；任何第二个输入的列表变化（排名、进出榜、提示）都是新破，按收回 ⑨ 停下。
+    - 逐输入插入前普查：每个电池输入报（blockComplete、firstAssembled vs result.size、privileged／deferred 清单、insertAt）；与 §0／§1.4 的表逐项对得上。
+    - 长度判据 vs typeRank 判据普查：任一糾正两者不一致，停下回報。
+    - 间隙普查：insertAt ＜ firstAssembled 且 deferred 非空的输入——有则报前后列表、停下等卡决定（本版电池里预期一个没有）。
+    - 多组装普查：result 里 ≥2 个组装词的输入——有则报清单（落点只认第一个组装词）。
+    - P1 提升普查：任一输入若 P1 把 deferred 词提到 #1，上报。
+  - [ ] 次要项（单独记，与主机制分开裁决）：大写锁定 XIHUNA——fallback 结果与 live 逐字相同（无提示、无采用；无拷贝口时的对照行 `xihuna → xihuan`＋喜欢 #1 也印出来）；大写锁定 MISS 输入的原文候选保持大写（探针给具体输入与前后对照）；开拷贝口重跑全电池——任一移动即按 §1附裁剪。
+- 收回条件（仿 v1.0.51 §7／v1.0.49 §9 体例；任一即收回／不通过）：
+  - ① 守卫不绿（喜欢 #1 掉、提示变、西湖那仍在 top10 外、或进了 top10 但顶掉了别的钉住词）。
+  - ② 任一已钉住的 #1 或提示移动（§2 清单逐项：发微信／合肥／盛碗饭／众多／中国／电话／我爱吃饭／谢谢／你还／明天见／我爱中国／世界／美国／天气／再见／看微信）。
+  - ③ C 组红线任一破。
+  - ④ Probe148 A 组低于 11 条 #1 或 16 条进前 10。
+  - ⑤ Probe110c／135 出现目标排名或提示层面的逐字差异。
+  - ⑥ voice-e2e T1／T2／T3a 任一红。
+  - ⑦ diag 列表与本卡 §2 的预期列表不符（先停下改卡，不许带着错列表跑全套）。
+  - ⑧ fallback 探针不过（kanweixin 提示未恢复、或恢复者不唯一、或换位逐个恢复实验找到提示恢复者而本版未覆盖）。
+  - ⑨ **全电池 diff 不止 xihuna 一个输入**（含任何排名、进出榜、提示变化；毫秒噪声除外）。分流的 no-op 证明是构造性的——多一个输入变，就是机制理解错了，不是「小回归」。
+  - ⑩ 分流普查任一停下项（长度判据与 typeRank 不一致、间隙 case、P1 提 deferred 词上 #1）未得卡决定就继续跑。
+  - 收回动作：恢复 v1.0.52 状态（撤销分流＋撤销拷贝口）；生产码不推、不升版（仍 10052／1.0.52）、新单测不进仓库；被 revert 的实装版与探针日志存 `hidden/v153-work/`，回報写清破在哪、根因是什么。
+  - 收回不等于放弃：守卫的根因已定罪在组装层排序（块内混排），分流是最小改法；若实测只差一处，下一版就改那一处，不许推倒重想。
+
+### v1.0.53-4. 不许做的
+
+- 不许写死任何候选（西湖那也不行——它是组装出来的词，不是名单里的词；实装時若出现任何写死的候选字符串、写死的词表、白名单或特例分支，按 §3 ⑨收回）。
+- 不改任何頻度門值：`CORRECTED_MIN_FREQ = 10_000`（:1563）、`CORRECTION_TIER_MIN_FREQ = 1_000`（:1568）、`CONFIRM_MIN_FREQ = 100_000`（:1592）、`PROMOTION_RATIO = 5L`（:1585）、`ASSEMBLY_MIN_FREQ = 10_000`（:1596）、`ASSEMBLY_STRONG_MIN_FREQ = 160_000`（:1606）全不动；分流机制本身不用任何頻度阈值（长度就是判定），探针也不许当场改阈值重跑。
+- 不动 `tier`／`blockComplete`／`assemblyStrong`／`promotedShort`／`firstAssembled`／`insertAt` 的计算（全在原地、用整个块算）；不许拿特权子集重算 tier 或 maxCorrectedChars；不许移动组装词本身；不许改 P1 提升逻辑；不许改 fallback 唯一性规则（恰好 1 個恢复者才留、0 個／≥2 個留原结果）。
+- 不动 partial 块分支（blockComplete＝false 时分流不启用）；不动 hint 的设定时机与文案；不动 `fullKeyWords` 的定义（词覆盖自己的纠正 key——那是另一回事，分流另记 `wordCoversRaw`，不许把两个表混成一个）。
+- 不要碰語音／zhg／書寫 UI 三項／rime-ice／語料／九宮格／路②；不要绕过系统执行风险检查；不要动设置页；STRONG 档位合并／改名（后续议题）；miu 的门不放开；不新设纠正档位。
+- 次要项的拷贝口不许扩大成「把 live composer 整个拷进试验」（只拷大小写记录 rawUpper；userWords／userPickStore／historyBigram／prevWord 已在 setup 里，仍走 setup）；不许把 rawUpper 改成公开字段（仍私有，只加一个方法）。
+
+### v1.0.53-5. 下一版前置（v1.0.54 继承，不在本版做）
+
+- 次要项若被裁剪：大写锁定拷贝口整段留给 v1.0.54（§1附的裁剪线），守卫主机制单独出；v1.0.54 接手时直接按 §1附的修法与验收口做，不必重定罪。
+- 插入保特權的开放问题：电池里没有「插入纠正的词＋完整 raw 组装」同框的输入（zhonguo 的插入词没有组装可让），所以「插入词保留特权」是按「覆盖整个 raw 输入」推出来的、未经电池检验。将来若出现同框输入，探针先报、卡再定——不许在那时默認沿用或默認推翻。
+- 间隙 case 与多组装：本版电池里预期 insertAt ＜ firstAssembled 且 deferred 非空的输入一个没有、≥2 个组装词的输入未见；若将来电池扩出这类输入，分流落点（只认第一个组装词）要重审。
+- P1 提升与分流的交互：本版只要求普查上报；若将来某输入的 P1 真把 deferred 词提到 #1，那是「最佳词上 #1」与「删除词让位」两条规则的正面冲突，另立卡裁决。
+- 守卫绿了之后，邻键纠错这条线的下一个队长是：Probe148 A 组里仍未 #1 的 7 条、aing／miu／fong 的 MISS（已知限度，修法另案）、换位排第二仍是预测（电池里没有换位参与的平局）。
+
+### v1.0.53-6. 探针跟进（探針工填）
+
+- （探針工填）
+
+### 诚实边界
+
+- STANDARD 与 STRONG 在纠正上完全相同（v1.0.48 已证实）——不许把 STRONG 说成「更强的纠错」。
+- 换位排第二仍是预测、不是实测；voice-e2e 在 harness 内无跑道、探针阶段写未跑；nihal／nihak 按新预期验（你还 #1、你好 #3）；aing／miu／fong 仍 MISS 是接受的已知限度。
+- 插入词保留特权未经电池检验（§5）：zhonguo 的插入词没有组装可让，同框输入出现之前，这条是推论、不是实测。
+- 本卡是设计卡：生产码一行未动；分流的预期列表与「预测修复／预测不变」是设计预期，实测为准，§6 填完才算数。分流判据（长度）与落点（第一个组装词之后、无组装时原地）是本卡定死的，实装不许自行放宽。
+- 本卡不写死任何候选：西湖那只作为组装词出现在 §0／§2 的对照表里，不作为生产码里的常量、名单、白名单或特例分支；实装時若出现任何写死的候选字符串，按 §3 ⑨收回。
