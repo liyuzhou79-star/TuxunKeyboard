@@ -6299,3 +6299,129 @@ L174–184），現有一行 `SAVE_LOG`（"Save log"，L180）；新行加在它
 - 插入词保留特权未经电池检验（§5）：zhonguo 的插入词没有组装可让，同框输入出现之前，这条是推论、不是实测。
 - 本卡是设计卡：生产码一行未动；分流的预期列表与「预测修复／预测不变」是设计预期，实测为准，§6 填完才算数。分流判据（长度）与落点（第一个组装词之后、无组装时原地）是本卡定死的，实装不许自行放宽。
 - 本卡不写死任何候选：西湖那只作为组装词出现在 §0／§2 的对照表里，不作为生产码里的常量、名单、白名单或特例分支；实装時若出现任何写死的候选字符串，按 §3 ⑨收回。
+
+## 鲸鱼键盘 v1.0.54 设计卡（打字：守卫修订版 S3＋大写锁定拷贝口；weixing 抬升红了，留 v1.0.55）
+
+### v1.0.54-0. 总览／测量基线
+
+- 任务来源：用户 2026-12-11 发「100」——持续模式，没他喊停就不许停；v1.0.52 已出，v1.0.53 没出（守卫绿了，但 §3 ⑨ 触发收回：tainqi 与 meiyuo 变了）。现行最新仍是 v1.0.52（远端 main `3aeb47e3`，DESIGN.md 6301 行，blob `70f1dcc7…`，已核对本地 staging 与远端 blob 逐字一致；生产码 composer blob `4f1055d0`、handler blob `935e187d`、测试 blob `cdc3d420`，已核对）。本版 versionCode 10054／versionName 1.0.54（v1.0.53 没出，远端仍是 10052，不要写成 10053）。
+- 本版只做两件（A＋B），第三件 C 不进本版：
+  - **A 件：守卫修订版（主方案 S3）**——v1.0.53 的分流机制收紧：分流只在「救援落得进前 10」时才发生；其余情形走单次 addAll，与 v1.0.52 逐字相同。探针已全绿（§A）。
+  - **B 件：大写锁定拷贝口**——fallback 试验 composer 拷 live composer 的大小写记录（rawUpper），大写锁定下打 XIHUNA／QQQ 不再回小写语境。探针已全绿（§B）。
+  - **C 件：weixing 类抬升——红，不进本版**（§C）。54 条电池全数达标，但全电池验出两类破：破 1 是 M-C1 平权翻转 7 处（机制本身的取舍，规则内无修法）；破 2 M-C2 护栏过宽已在第二轮修好（`promotedFrom == 0`），已验干净，留给 v1.0.55。**C 件的任何机制代码都不许进本版生产码。**
+- 三件探针证据都在 `hidden/v154-work/`：A 件 `a-guard/`（REPORT.md、PLAN.md、CARD-A.md、`ChineseComposer-v154cand.kt` 干净修订候选版、探针日志）、B 件 `b-caps/`（REPORT.md、DIFF.md、远端原文 `remote/`、探针日志）、C 件 `c-weixing/`（REPORT.md、DIAGNOSIS.md、DESIGN-C.md、探针日志）。
+- 附带定罪（A 件基线普查新发现）：**v153 实际改了 4 个输入，不是 2 个**——dianbua top12 #9–12 也变了（[点吧, 电霸, 点八, 电挂] → [电挂, 惦挂, 点吧, 电霸]，H2，无组装也重排）。v153 REPORT §4「逐字相同」是错的：电池只印 top5，看不见 #9–12 的变化；普查 top12 才看得见。本版普查一律 top12 逐项核对，不只看 top5。
+
+### v1.0.54-A. 守卫修订版（主方案 S3）
+
+> 本节修订 v1.0.53 卡 §1 的分流机制适用范围；§1 其余内容（按词分流、特权＝纠正长度 ≥ raw、删除词让位）不变。A 件工人拟，探针先行、实测为准。
+
+#### v1.0.54-A.1 v1.0.53 的收回原因（§3 ⑨ 已触发，见 v153 REPORT §5）
+
+完整块特权按词分流在 xihuna 上修好了守卫，但除 xihuna 外还有两个输入的列表变了：
+
+| 输入 | 删除纠正（deferred 词） | 组装（firstAssembled＝0） | v153 后的变化 |
+|---|---|---|---|
+| tainqi | tanqi／taiqi／taini，共 9 词（谈起／嘆氣／彈起／痰氣／抬起／胎氣／台企／太膩／台呢） | 他因其，minFreq＝139430 | top5 从 […, 谈起] 变 […, 天]；9 个双字词掉出前 12 |
+| meiyuo | meiuo（[mei wo]），2 词（没我／煤窝）——v153 卡 §1.4 漏列此纠正，写「deferred 是空集」是错的 | 美誉哦，minFreq＝69610 | 美誉哦 #14→#12，没我／煤窝 #12/#13→#13/#14 |
+| niaho | niao，5 词（鸟／尿／袅／茑／脲） | 无（firstAssembled＝36＝size） | 不动。deferredAt＝2＝原位，对照成立 |
+
+另有 dianbua（删除 dianba 3 词：点吧／电霸／点八；无组装；特权含代换 diangua 的电挂／惦挂）：v153 报告称「逐字相同」，A 件基线普查将以 top12 逐项核对——partition 本身会把电挂／惦挂拉到点吧／点八前面，即使无组装也会重排（见 §A.2 H2），此处以实测为准。
+
+#### v1.0.54-A.2 根因：分流造成变化的两种方式
+
+- H1（组装跳位）：deferred 被推到组装之后，组装占一位。xihuna 要的就是这一跳；但 meiyuo 的组装跳完落 #12、tainqi 的落 #13——都还在 top10 外，这一跳纯粹洗牌，救不了任何东西。
+- H2（块内重排）：partition 把「特权单字」拉到「删除双字」前面，破坏块原有的双字在前、单字在后次序。tainqi 的 8 个特权单字（天／田／甜／添／填／舔／恬／腆）因此从块 #14–21 跃进 top12；dianbua 的电挂／惦挂同理。**H2 在无组装时也会发生**，所以「无组装就不分流」是必要规则，不是优化。
+- 两条曾考虑的收紧路线已被量测否决，不采用：
+  - 组装强度门：他因其 139430 ＞ 西湖那 136290，强门 160000 两个都拦、任何居间门槛两个都放行——强度分不开 xihuna 和 tainqi。
+  - 「删除词是块的全部后半」：xihuna（D＝块尾 7 词）✓，但 meiyuo（D＝块尾 2 词）同样 ✓——单用这一条，meiyuo 仍破。
+
+#### v1.0.54-A.3 修订规则（主方案 S3）：分流只在「救援落得进前 10」时才发生
+
+在 blockComplete 分支内，分流发生的充要条件：
+
+1. 存在真组装（`firstAssembled < origSize`）；且
+2. 分流后该组装的落点仍在前 10 内：`firstAssembled + privileged.size < FLOOR_TOP`（FLOOR_TOP＝10，档内已有常量；不新增、不改任何频度门值）。
+
+不满足时走单次 `addAll(insertAt, correctedResults)`，行为与 v1.0.52 逐字相同。wordCoversRaw 归属表与 tier／blockComplete／insertAt／firstAssembled 的计算一字不动；不写死任何候选。
+
+逐项预言（322 输入普查，6 个 deferred 非空输入）：
+
+| 输入 | firstAssembled＋P | 分流？ | 预期 |
+|---|---|---|---|
+| xihuna | 0＋3＝3 ＜ 10 | 是 | top12＝[喜欢, 西环, 洗换, 西湖那 #4, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花, 西湖]，守卫绿 |
+| tainqi | 0＋12＝12 ≥ 10 | 否 | top5／top12 与 v1.0.52 逐字相同 |
+| meiyuo | 0＋11＝11 ≥ 10 | 否 | top12 与 v1.0.52 逐字相同 |
+| dianbua／niaho／xiexien | 无组装 | 否 | 与 v1.0.52 逐字相同 |
+| 其余 316 输入 | deferred 为空 | — | 分流是恒等操作，本来就不动 |
+
+#### v1.0.54-A.4 备选方案 S4（主方案若破，件内换一次）
+
+「保序单步」：不 partition，先单次 addAll（基线次序），再把第一个组装词整体前移到第一个 deferred 词之前（deferred 只让一位，块内相对次序全保留），同样受 §A.3 的救援落点门约束。S4 与 S3 在已观测数据上终态相同（xihuna 的特权词全在 deferred 之前）；差别只在未观测到的输入（特权词落在 deferred 之后的情形）。S4 是更保守的写法，留作 S3 失败时的第二探。
+
+#### v1.0.54-A.5 收回条件（沿用 v153 卡 §3，⑨ 不变）
+
+全电池 diff 对 v1.0.52 基线必须只有 xihuna 一个输入变；多一个输入变，本版收回。普查层（top12）同样只许 xihuna 变。
+
+### v1.0.54-B. 大写锁定拷贝口
+
+- 根因（v1.0.52 诚实边界已记的生产接线边角）：fallback 试验 composer 是全新实例，`rawUpper`（每个已打字母是不是大写）是 `ChineseComposer` 的私有成员，试验 composer 的 rawUpper 是空的，所以大写锁定下打 XIHUNA、fallback 被采纳的那次显示里，原文候选的大小写回到小写（喜欢 #1、提示 `xihuna → xihuan`）；MISS 输入 QQQ 的原文候选变小写 `qqq`。点选提交的仍是候选本身，只影响那一次显示。
+- 修法（三处加法，不动任何候选、频度、纠正逻辑）：
+  1. composer 加 `copyCaseFrom(other: ChineseComposer)`——贴在 `applyCase()` 结束大括号之后、下一段 KDoc 之前；只清掉自己的 rawUpper 再拷对方的（`rawUpper.clear()`＋`rawUpper.addAll(other.rawUpper)`），rawUpper 仍私有，只加一个方法。
+  2. 顶层函数 `composeWithFallback` 加可选参数 `caseSource: ChineseComposer? = null`——**必须加在 `setup` 之后，`setup` 必须保持最后一个参数**，否则尾随 lambda 会绑到别的参数上去（Kotlin 尾随 lambda 绑最后一个参数的教训）；`runOnce` 体内在打字循环之后、`eng.corrections` 之前加一行 `if (caseSource != null) c.copyCaseFrom(caseSource)`（顺序关键：必须在 `type()` 打完之后、`c.candidates` 被读之前）。
+  3. handler `refresh()` 里唯一的 `composeWithFallback` 呼叫点传 `caseSource = composer`（live composer）——具名参数写在尾随 lambda 之前、写进括号里，不能写在 lambda 后面。
+- 预设 `null` 的含义：不传 caseSource 时行为与今天一字不改（所有现有呼叫点——探针、单测——都不传，照常编译、照常跑）。只有 handler 的 `refresh()` 会传。
+- 为什么安全：`refresh()` 只在 `displayHint == null` 且引擎是 `PinyinEngine` 时才走 fallback；大写锁定时 live composer 的 tier 本来就被抑制（allCaps），fallback 也不会凭空造提示——探针证实 `adopted=PASS1`、提示 NONE。注音不走这条路（`composer.engine is PinyinEngine` 守着）；`rawUpper` 为空时 `copyCaseFrom` 拷的是空表，等于没拷。
+- 新单测两题（插在 `ChineseComposerTest.kt` 里 `pinyinCapsLockPickKeepsRemainingCase` 之后、`pinyinBackspace` 之前，远端第 142 行后）：
+  - `fallbackCopiesLiveCaseFromCapsLock`：MISS 输入 QQQ——live 首候选 `QQQ`；有 caseSource 时 fallback 首候选仍是 `QQQ`；无 caseSource 时是小写 `qqq`（bug 对照行，锁死回归）。
+  - `fallbackCopiesLiveCaseForCapsLockXihuna`：大写锁定 XIHUNA——有 caseSource 时 fallback top12 与 live top12 逐字相同；无 caseSource 时首候选是 `喜欢`（bug 对照行）。
+- 与 A 件合并注意：B 件两处与 A 件区域（纠正块，约第 1115–1514 行）无重叠、不是同一函数；A 件先合进后 `composeWithFallback` 锚点会下移约 A 件的行数——按函数名＋上下文贴，不要按行号贴；`setup` 必须保持最后一个参数。
+
+### v1.0.54-C. 探针记录：weixing 类抬升红了，不进本版
+
+- 状态：探针先行、实测为准。诊断见 `hidden/v154-work/c-weixing/DIAGNOSIS.md`（根因 R1–R7），设计见同目录 `DESIGN-C.md`（§C-0 验收线、§C-1 M-C1、§C-2 M-C2 细化版、§C-3 实现点）。**本版生产码里不许有 C 件的任何机制代码。**
+- 抬了几条（Probe154，方向性细化最终版，`probe154-154c2.log`）：A 组（多打 g，27 条）16 条本来 #1 不动，11 条待抬中 9 条到 #1（weixing→微信、xingxing→信心、jingtian→今天、xiangzai→现在、hangyu→汉语、nangren→男人、sangtian→三天、tangtang→谈谈、guangxi→关系），pangzi→盘子 #2、wangwang→玩玩 #2（诚实线：盘子 47620＜胖子 138735，玩玩 55790＜往往 500621，频度上不去）；B 组 12/13 #1（xinfu→幸福 #1 修好；weixin→卫星保持 #2，微信 #1 是对的，反向陷阱不翻）；C 组全 #1；D 组单音节不动；提示 bangfa／langse／nangren／rengmen／wengti 全留。
+- 破 1——M-C1 平权翻转（机制本身的取舍，无法在规则内修）：全频平权的 ng/n 变体压过本来 #1 的词，共 7 处——nenhao 能耗＞很好、mintian 明天＞今天、wanshang 完善／网上＞晚上、wanfan 往返＞晚饭、guafeng 瓜分＞刮风、xingqiji 辛弃疾＞星期几、mangma／ganhei 被挤到 #4。根因：平权＝全频，模糊／纠正词只剩 ／8、／16；被压的词与平权词只差一处编辑（首音节声母替换，或本身就是正确拼写的 exact 词），机制分不出「用户想打哪个」——频度说了算。wanshang 最说明问题：完善／网上只比晚上多 553／509（0.1%），全频一给就翻。想修只能改打分规则本身（给平权加 cap、或平权不压 exact 词），那是新阈值／新规则，不在本轮授权内，也没有电池能证明哪个值是对的。召回线触发：Probe148 A #1 由 12 条→10 条（低于 11 条线）；Probe132 目标排名未回基线（5 处移动）。
+- 破 2——M-C2 护栏过宽（已修好，实证）：xiexienim（谢谢您 #1→#2）、zaijiam（再见 #1→#2），并红掉核心单测 `phraseAssemblyTailTypos`。根因：M-C2 原版只看「推广词在 0 位」，但这两案的推广只是垫脚石——谢谢你／在家从 1 位被移上 0 位，块（谢谢您／再见）本就该排在它前面。修法：护栏只在 `promotedFrom == 0`（推广词本来就在主循环 #1，没移动过）时触发。验证（第二轮 `*-154c2.log`）：xiexienim／zaijiam 回 #1；核心单测回 140 题 1 红（只剩已知守卫）；Probe154 与第一轮逐字相同（nangren 仍 #1，护栏仍对 nangren 生效）。
+- 已知代价（交付时必须明说，不是机制 bug）：guangxi→关系 #1 会把正确拼写广西的首选换成关系（两者频度只差 0.24%，501488 vs 500281）；同理 weixing 正确拼写卫星的首选变微信——这是用户亲报的优化方向本身的代价。pangzi／wangwang 的正确拼写不受影响（typed 词更常见，parity 翻不过来）。
+- v1.0.55 待决（需用户或总协调员一句话）：7 处平权翻转接不接受——接受就重定 Probe148 A／132 基线，M-C1 原样上；不接受就得设计带 cap 的平权（新规则，需另立卡）；或只把 M-C1 收窄到「所打本身无 exact 词」的输入（会丢 xinfu 这类 B 组——需另验）。M-C2 细化版已验干净，v1.0.55 实装 M-C1 时可直接带上。
+
+### v1.0.54-3. 验法与验收线（先写再动手；全套电池全绿才算过，守卫这次必须绿）
+
+- 核心单测：`OK (142 tests)`——原 140 题＋B 件 2 题；守卫 `correctionTierCompleteBlockXihuna` 绿（v1.0.52 那轮 CI 只红这一题；本版守卫已修，单测应全绿；若仍有红，先看红的是哪一题再定夺，不要瞒报）。
+- 全套电池对 v1.0.52 基线的**内容差只能有 xihuna 相关行＋B 的两题**：probe148／probe131／probe148x 各一行 xihuna 行；其余腿（probe132／133／135／110c／tail／dianbua／woaichifam／trans）逐字相同；Fuzzy 32/32；红线全守（qqq／zxw／shg 零候选；fan→方 #9）。
+- Probe153caps：`caps.log` 与 B 件目录的逐字相同（大写锁定 XIHUNA live top12、FB＋caseSource top12、FB 无 caseSource 对照行、QQQ 三行全同）。
+- fallback 普查：kanweixin 提示恢复、恢复者唯一（与 v1.0.52 基线逐字相同；换位排除 95/95）。
+- 收回条件（沿用 v153 卡 §3，⑨ 不变）：全电池 diff 对 v1.0.52 基线多一个 xihuna 之外的输入变，本版收回；core 新红（守卫除外）收回；kanweixin 提示未恢复或恢复者不唯一收回；fan→方移动收回。
+- CI 三路（打包 Build debug APK、单测 Test build、voice-e2e）都要派、都要有结果；voice-e2e 在 harness 内无跑道，改动不涉语音路径。
+
+### v1.0.54-4. 不许做的
+
+- C 件的 M-C1／M-C2 机制代码不许进本版；不许写死任何候选；不许改任何频度门值（CONFIRM 100000、STRONG 160000 原样）；不要换 Vosk、不要换模型、不要拆语音键；zhg→中国别修；书写 UI 三项、rime-ice 重生成、语料第二阶段一概不碰；不要绕过系统执行风险检查；九宫格表、路②一概不碰。
+- B 件拷贝口不许扩大成「把 live composer 整个拷进试验」（只拷大小写记录 rawUpper；userWords／userPickStore／historyBigram／prevWord 已在 setup 里，仍走 setup）；不许把 rawUpper 改成公开字段（仍私有，只加一个方法）。
+- A 件不动 tier／blockComplete／assemblyStrong／promotedShort／firstAssembled／insertAt 的计算（全在原地、用整个块算）；不动 partial 块分支；不动 hint 的设定时机与文案；不改 P1 提升逻辑；不改 fallback 唯一性规则。
+
+### v1.0.54-5. 下一版前置（v1.0.55 继承，不在本版做）
+
+- M-C2 细化版（`promotedFrom == 0`）已验干净，v1.0.55 实装 M-C1 时可直接带上（nangren 护栏＋xiexienim／zaijiam 不动）。
+- M-C1 的 7 处平权翻转等用户或总协调员一句话（§C 末段三个选项）。
+- S4（保序单步）是 A 件的备选，本轮 S3 全绿不必启用；将来若 S3 在未观测输入上破（特权词落在 deferred 之后且门通过，deferred 多让一位以上），再上 S4 收紧。
+- 守卫绿了之后，邻键纠错这条线的下一个队长是：Probe148 A 组里仍未 #1 的 7 条、aing／miu／fong 的 MISS（已知限度，修法另案）、换位排第二仍是预测（电池里没有换位参与的平局）。
+
+### v1.0.54-6. 探针跟进（探针工填）
+
+- A 件（2026-12-11，harness 本地，生产码未动；详见 `hidden/v154-work/a-guard/REPORT.md`）：**绿。主方案 S3 全套通过，§3 ⑨ 不触发，备选 S4 不必启用。**普查 322 输入对 v1.0.52 基线 top12／hint 差异只有 xihuna 一个（top12＝[喜欢, 西环, 洗换, 西湖那 #4, 细化, 细滑, 西化, 西画, 系花, 西华, 惜花, 西湖]，提示 `xihuna → xihuan` 不动；tainqi／meiyuo／dianbua 全回基线）。DBG154 门 verdict：`rescue=true` 只出现 1 次——xihuna（firstAssembled＝0，P＝3）；`rescue=false` 且 deferred 非空共 5 个（xiexien／dianbua／niaho 无组装，meiyuo 落点 11、tainqi 落点 12）。全套电池 14 腿全 exit=0：core `OK (140 tests)`（守卫由红翻绿，唯一内容差）；fuzzy `OK (32 tests)`；probe148／131／148x 唯一差是 xihuna 行；probe132／133／135／110c／tail／dianbua／woaichifam／trans 逐字相同；fallback 普查与基线逐字相同（420 条 FB 行；kanweixin 提示恢复、恢复者唯一；换位排除 95/95）。其余验收线全守（Probe148 A 组 #1 计数与基线相同；C 红线全守；Probe135 A–D failures=0；HistoryBigram 同基线）。残留说明（非阻塞）：S3 的门只约束「组装落点进前 10」，不约束 deferred 的位移量——在未观测到的输入上，若特权词落在 deferred 之后且门通过，deferred 仍可能多让一位以上；届时再上 S4。
+- B 件（2026-12-11，harness 本地，生产码未动；详见 `hidden/v154-work/b-caps/REPORT.md`）：**绿。拷贝口重验与 v153 逐字相同；全套电池重跑与候选电池逐字相同（除毫秒噪声）；两道新单测已在 harness 验过（core 142 题全绿）。**`caps.log` 与 v153 逐字相同：大写锁定 XIHUNA live top12＝[西湖那, 西湖, 媳妇, 吸附, 西服, 洗护, 潟湖, 稀糊, 戏服, 洗, 西, 喜]、hint NONE；FB＋caseSource top12 与 live 逐字相同、hint NONE、无采用（`adopted=PASS1`）；FB 无 caseSource 对照行复现 bug（喜欢 #1、提示 `xihuna → xihuan`）；MISS 输入 QQQ live＝[QQQ, 去, 起, 前]，FB＋caseSource 相同，无 caseSource 是小写 `qqq`。全套电池 14 腿全 exit=0，与 v153 `*-caps.log` 的 diff 只有毫秒噪声。handler 接线无法在 harness 验——harness 编译集里没有 `ChineseInputHandler`，留给实装工在真机／CI 上验。
+- C 件（2026-12-11，harness 本地，生产码未动；详见 `hidden/v154-work/c-weixing/REPORT.md`）：**红。**54 条电池全数达标（§C），但破 1（M-C1 平权翻转 7 处，Probe148 A #1 12→10 条低于 11 条线；Probe132 5 处目标排名未回基线）与破 2（M-C2 护栏过宽，第二轮已修好并实证）触发卡上两条召回线，不放宽、不出，留给 v1.0.55。M-C2 细化版已验干净，可直接带到 v1.0.55。
+
+### v1.0.54-7. 实装跟进（实装工填）
+
+- 待填：实装、本地验收、CI 三路、验包、发布页结果。
+
+### 诚实边界
+
+- handler 接线（`caseSource = composer`）无法在 harness 验——harness 编译集里没有 `ChineseInputHandler`（它依赖 Android 真机类）。实装后须在真机／CI 上验：大写锁定打 XIHUNA 后候选列不应出现小写语境的 `喜欢 #1`，打 QQQ 后原文候选应保持 `QQQ`。
+- voice-e2e 在 harness 内无跑道、探针阶段写未跑；改动不涉语音路径。
+- 换位排第二仍是预测、不是实测；STANDARD 与 STRONG 在纠正上完全相同（v1.0.48 已证实）——不许把 STRONG 说成「更强的纠错」。
+- 本卡是设计卡：生产码一行未动；预期列表与「预测修复／预测不变」是设计预期，实测为准，§7 填完才算数。
+- 本卡不写死任何候选：西湖那只作为组装词出现在 §0／§A 的对照表里，不作为生产码里的常量、名单、白名单或特例分支；实装时若出现任何写死的候选字符串，按 §3 ⑨收回。
