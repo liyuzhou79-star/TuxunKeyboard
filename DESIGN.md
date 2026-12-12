@@ -9483,3 +9483,226 @@ census 行數不變（neng 的 FB 行本來就不進 census 計數，見 CHECKPO
   舊解析器基線 379 行／309 唯一輸入（漏 95 行三段式 hint 行）；
   新解析器基線與 v1.0.60 皆為 474 行／366 唯一輸入／試驗總數 660／
   均值 1.39／max 11／transpositions 118 項，兩邊 diff 為空。
+# 鲸鱼键盘 v1.0.62 设计卡（S1：音节数主键降级为 band 内键）
+
+- 任务来源：v1.0.62 实装工单件任务——**只做 D1（S1），其余一概不做**；
+  全绿才出版本，否则收回。总协调员已拍板：只做 D1，D2 不做，五条不动。
+- 前置阅读：`hidden/v162-work/probe/REPORT.md` 全文（§1 逐条坐实、§2 定罪）、
+  `hidden/v162-work/design/DESIGN-v1.0.62-draft.md` 全文（D1 方向、D2 建议不做）。
+- 远端状态（本卡作者实查，2026-12-12）：远端 main `8c3936d0`
+  （commit message「v1.0.61: M0'' band floor 800,000 + M2'' best-ratio gate 400x
+  (aing/miu/fong)」），DESIGN.md **9485 行**（blob `0e582182…`，
+  全值 `0e582182482d14b2aad11e362c91d302406dfc69`，本卡作者用
+  raw.githubusercontent.com 从远端 main 重抓核对）；
+  生产码一行未动，`ChineseComposer.kt` 仍是 v1.0.61 的 blob
+  `9fee05d8…`（全值 `9fee05d824bda2b103448e49d751581e029a088d`，2469 行，
+  本卡作者逐文件核对 8 个生产档 blob，与探针报告 §4 逐字一致），
+  其余 7 档：`ChineseEngine.kt d2c39a91…`、`ConversionDictionary.kt e49d73ca…`、
+  `PinyinOptions.kt 9f19b6d3…`、`NextWordStore.kt 2697bbe3…`、
+  `UserDictionary.kt f829e799…`、`UserPickStore.kt a517aa6d…`、
+  `HistoryBigram.kt f6085468…`。本地旧仓 `~/workspace/tuxun-keyboard-project/`
+  是 v1.0.0 旧版快照，未作准、未在其中跑 git／建置。
+- 不写死任何候选；不改任何既有頻度门值（PROMOTION_RATIO=5、VARIANT_LIMIT=8、
+  CORRECTED_MIN_FREQ=10,000、CORRECTION_TIER_MIN_FREQ=1,000、
+  CONFIRM_MIN_FREQ=100,000、FLOOR_TOP=10、M0″ 絕對欄 800,000、M2″ 400×、
+  count 門 ≥3、M1 5×＋1,000,000 欄全部原值复用，不改数值）。
+  本版**不新增任何栏、不新增任何常数**——S1 只改两处排序比较器的键顺序
+  与一处调用条件，门值、定义、触发条件一字不动。
+  不碰 D2、五条定罪项、zhg→中国、语音、书写 UI 三项、rime-ice、语料、
+  九宫格、路②。
+- 状态：**设计卡。** 实装后由实装工填 §6（验证结果、CI、APK、发布页）；
+  本卡不动生产码、不升版、不派 CI——生产码随 §6 另推。
+
+## Verdict：7 条里只有 xhuo／fong 共用的一道 artifact 有合法修法（S1）
+
+Probe148 A 剩 7 条逐条坐实（探针报告 §1）：miu #4、fong #6 是合理终点，
+bqn #3、bzn #2 是终点，nihal #3 不是目标，xje #9 的修法要拿 xhuan 回归来换
+（D2，不做），只剩 xhuo #6／fong #6 共用的一道 artifact——
+**音节数主键让弱纠正（out-of-band）的多音节词跳过强纠正（in-band）的
+单音节首词**——有候选修法 S1，且最高只到 #2／#5，不到 #1。
+S1 不动任何门值，只把音节数主键的作用域收窄到 band 内；
+收窄的可证不变量写在 §1，电池再验。
+
+一句话定义：**v1.0.62 ＝ S1（音节数主键降级为 band 内键：
+`sortCorrectedBlock` 比较器 `音節數↓ → in-band → rank → bestFreq↓`
+改为 `in-band → 音節數↓ → rank → bestFreq↓`；
+主 tier 调用点 `count ≥ 3 → sortCorrectedBlock；count == 1 → sortCorrectedBlock；
+count == 0 或 2 → 今天的純音節排序`）**。
+两条目标线：xhuo 说 #6→**#2**（`现货` 仍是 #1）、fong 容 #6→**#5**
+（从／动／同／公仍在前）。其余电池零内容差异（§4）。
+
+## §0 实装锚点（远端 main 8c3936d0，composer blob 9fee05d8，2469 行，本卡作者逐行核对）
+
+| 锚点 | 远端原文（ChineseComposer.kt） |
+|---|---|
+| `sortCorrectedBlock` 定义 | **:1437–1452**（`inBand` 定义 :1441–1444：比值欄 `topBest / PROMOTION_RATIO`＋絕對欄 `VARIANT_LIMIT * CONFIRM_MIN_FREQ`＝800,000；比较器 :1446–1451） |
+| `bandMemberCount` 定义 | **:1458–1471**（与 `inBand` 同一套比值欄＋絕對欄；注释 :1453–1457：只活在主 tier 调用点，M2 分支不走它） |
+| 主 tier 调用点 | **:1832–1835**（`if (bandMemberCount(correctedResults) >= 3) sortCorrectedBlock else sortByDescending { it.syllables }`；注释 :1813–1831：count 門只活在这里，防「兩個糾正的首詞換位」） |
+| M2 分支调用点 | **:2181**（`sortCorrectedBlock(m2Block)`，直接调，无门） |
+| M2 插入规则 | **:2181–2189** 注释（糾正決不越過完整 exact 匹配）——S1 不动它 |
+| 常数 | VARIANT_LIMIT=8 **:2223**；CORRECTED_MIN_FREQ=10,000 **:2236**；CORRECTION_TIER_MIN_FREQ=1,000 **:2241**；PROMOTION_RATIO=5 **:2258**；CONFIRM_MIN_FREQ=100,000 **:2265**；FLOOR_TOP=10 **:2287**——全部不动 |
+
+## §1 D1 精確表述（S1：音节数主键降级为 band 内键）
+
+- **UI／交互／动画：** 无。本条是候选排序机制改动，不动任何页面、组件、
+  反馈、动效。（设计卡先行的规矩：本条无 UI 可写，特此说明——不是漏写。）
+- **修法（两处，缺一不可）：**
+
+  **（一）`sortCorrectedBlock` 比较器换键（:1446–1451）。**
+  今天：`compareByDescending { syllables }.thenBy { inBand 0/1 }.thenBy { rank }.thenByDescending { bestFreq }`。
+  改为：`compareBy { inBand 0/1 }.thenByDescending { syllables }.thenBy { rank }.thenByDescending { bestFreq }`。
+  即 band 身份成为第一键，音节数只在同一 band 身份内生效。
+  `inBand` 定义一字不动（比值欄 topBest/5 AND 絕對欄 800,000）。
+  - **可证不变量（先写进卡，电池再验）：** in-band 組內次序＝今天的
+    （音節數↓，rank，bestFreq↓）一字不動——今天的鍵在 in-band 詞上
+    本来就是这三个键按此顺序；out-of-band 組內次序＝今天的
+    （音節數↓＋穩定插入序）一字不動——今天 out-of-band 詞的 rank／bestFreq
+    鍵全是 0，本来就只按音節數＋插入序。**唯一變化是 in-band 整組移到
+    out-of-band 整組之前。** 所以 fong 的從／動／同／公／容次序、miu 的
+    有／就交錯在结构上不可能被动到（都在 in-band 組內，組內鍵不變）；
+    全 key 詞先于 partial 詞的原始目的（v1.0.34-2 註釋：zhongvuo 的中國
+    不被 zhong 的單字 partial 壓住）仍在組內保住——同一糾正內音節數
+    仍是組內第一鍵；跨組時 in-band 的全 key 詞只會更提前，不可能更靠後。
+  - **为什么修得了这两案：** 两案的压人者都是 out-of-band 的多音節詞
+    （xihuo 67,504、xuhuo 5,730、fuong 47,080，全遠低於比值欄與絕對欄），
+    被压的都是 in-band 首詞（shuo 12,000,460、rong 1,038,318 及其 band 內
+    四個首詞）。换键后压人者整组落到 in-band 整组之后。
+
+  **（二）主 tier 调用点加一条 `count == 1` 分支（:1832–1835）。**
+  今天：`if (count >= 3) sortCorrectedBlock else 纯音節排序`。
+  改为：`if (count >= 3 || count == 1) sortCorrectedBlock else 纯音節排序`。
+  即 band 不启动时，只有恰好 1 个 in-band 纠正才走 `sortCorrectedBlock`；
+  count == 0 或 ≥2 时仍走今天的純音節排序，一字不动。
+  - **为什么 `count == 1` 可以走、`count == 2` 不可以：** count 門的存在理由
+    （v1.0.60 註釋 :1822–1831）是防止「兩個糾正的首詞換位」——
+    單人 band 沒有兩個糾正首詞可換位，防交錯的理由不適用；
+    兩人 band 走 `sortCorrectedBlock` 就是首詞交錯（轉／傳、專／磚……），
+    正是 v1.0.61 的 count 門要拦的东西。xhuan（count=2，
+    {zhuan:1,276,312, chuan:1,034,638}）留在純音節排序，分組順序原樣保留——
+    这是 v1.0.61 亲定的守卫，本版不动它。
+  - **为什么不只改一处：** xhuo 走主 tier else 分支（count=1，band 不启动），
+    fong 走 `sortCorrectedBlock`（count=5，band 启动）——同一 artifact
+    兩副面孔，只改一條路，另一條的 artifact 還在。
+- **M2 分支 :2181 不动**（直接调 `sortCorrectedBlock`，比较器改动自动带入；
+  miu 全是 1 音節詞，組內鍵不變→次序不動；有／就交錯在 in-band 組內，鍵不變）。
+- **不许动的红线：** 全部常数（PROMOTION_RATIO=5、CONFIRM_MIN_FREQ=100,000、
+  VARIANT_LIMIT=8、CORRECTION_TIER_MIN_FREQ=1,000、M0″ 絕對欄 800,000、
+  M2″ 400×、count 門 ≥3、M1 5×＋1,000,000 欄）；in-band 定义；
+  `bandMemberCount`；insertAt／S3／M2 插入规则（糾正決不越過完整 exact 匹配）；
+  首字母路径；P1／M1／M2 的触发条件；不写死任何候选，不改任何词频度。
+- **两条目标线的预测值（实测数字推导，见下；电池逐字核对）：**
+  - xhuo → 说 **#2**：block＝28 詞，in-band 只有 shuo（8 詞：說烁硕朔铄槊搠妁，
+    全 1 音節），out-of-band＝xihuo（熄火喜獲細活）、xuhuo（虛火）、
+    zhuo（桌卓著捉琢灼拙濁）、chuo（戳啜龊辍绰踔惙逴）。count=1 走
+    `sortCorrectedBlock`：shuo 8 詞整组提前，out-of-band 組內仍按音節數
+    （熄火喜獲細活虛火在前、桌…逴在後）。insertAt=1（`现货` 是 block 外
+    首字母組詞，仍是 #1）。**预测全表 top5＝[現貨, 說, 烁, 硕, 朔]，
+    熄火 #10，fullN=29，hint `xhuo → shuo` 不变。**
+  - fong → 容 **#5**：block＝41 詞，in-band＝cong／dong／tong／gong／rong
+    5 個糾正共 40 詞（每糾正 8 詞），out-of-band 只有 fuong 的富翁 1 詞。
+    in-band 組內 40 詞次序＝今天的 rank-major 序一字不動
+    （rank 0：從動同公容；rank 1：匆東通工榮；rank 2：聰洞痛功融……），
+    富翁移到 block 末尾。insertAt=0。**预测全表 top5＝[從, 動, 同, 公, 容]，
+    top12＝[從, 動, 同, 公, 容, 匆, 東, 通, 工, 榮, 聰, 洞]，
+    富翁 #41，fullN=49，hint `fong → cong` 不变。**
+- **收益说明（诚实标签）：** S1 最多只买两位（说 #2、容 #5），买不到 #1；
+  且是一次排序规则改动，全电池都要重验。做不做由总协调员定——已拍板：做。
+
+## §2 不能修的条目（为什么，附证据——探针报告 §2 全文为准）
+
+### miu → 就 #4：合理终点，不修
+
+- 前面三位：谬／缪（raw exact 匹配，M2 插入规则 :2181–2189 禁止纠正
+  越过完整 exact 匹配）、有（iu 删除纠正首词，17,847,013＞就
+  11,305,679，1.58 倍，合法纠正）。
+- 强行抬到 #1 要同时拆 exact-match 底线和 bestFreq 排序——两处都是
+  全 App 共用的承重墙，是错修。证据全文见探针报告 §2.1。
+- 就已是 jiu 首词、band 内第 2 个首词，M2 分支内无更前的合法位置。
+- S1 不动 miu：miu 全是 1 音節詞，組內鍵不變，次序不動（§1 可证不变量）。
+
+### fong → 容 #6 到 #1：不可及，不修（S1 只买到 #5）
+
+- #2–#5 从／动／同／公是合法代换读法，频度全是容的 2.0–3.1 倍；
+  S1 修掉 #1 富翁也只到 #5。#1 要求压掉四个合法高频首词——错修。
+  证据全文见探针报告 §2.2。
+
+### bqn → 办 #3：终点，不修
+
+- #1 `比去年` 是合法首字母读法（b→bi、q→qu、n→nian，主循环首字母
+  路径；insertAt 规则跳不过 3 字词）；#2 半是同 key（ban）内频度更高的词
+  （1,095,098＞956,075）。无 K 纠正、无 keyOnly、只有一个纠正——无机制可调。
+  证据见探针报告 §1.1。
+
+### bzn → 办 #2：终点，不修
+
+- 前面只有半（同 key ban，1,095,098＞956,075）。把办抬到半前面只能
+  写死候选或改频度——两项都明令禁止。证据见探针报告 §1.4。
+
+### nihal → 你好 #3：不是目标，不修
+
+- 已定预期：你还 #1 是对的（363,690＞332,885），你好 #3 不是要修的
+  目标。修它要连拆绝对栏 800,000＋count 门 ≥3 两道门，且最高只到
+  #2。证据见探针报告 §1.3。
+
+### xje → 学 #9：修法存在但不做（D2，总协调员已拍板不做）
+
+- 修法：count 门 ≥3→≥2（主 tier 调用点 :1832 一处），学最高只到 #2
+  （些 3,752,167＞学 2,566,533，首词合法高频）。
+- 代价：xhuan 的 band {zhuan:1,276,312, chuan:1,034,638} 同样启动，
+  顺序从 v1.0.61 亲定的分组式变成首词交错式——正是 v1.0.61 把绝对栏
+  从 500,000 抬到 800,000 要杀掉的回归。v162 census（369 个输入）里
+  800,000 栏下的 2 人 band 全电池只有 xje 和 xhuan 两个，没有「只动 xje」
+  的版本。证据见探针报告 §1.2。
+- **不做。** S1 不动 count 门（§1 红线）。
+
+## §3 诚实边界（本版不碰，复核用）
+
+- nihal／nihak 你还 #1、你好 #3（已定新预期）；aing 请 #1、miu 就 #4、
+  fong 容 #6→#5（本版 S1 线，#1 不可及）；weixin→卫星 #2（微信占 #1，
+  排名说了算）；guangxi 广西 #1／关系 #4（v1.0.61 预期内改线）；
+  红线 qqq／zxw／shg 零候选；fan→方 #9。
+- 不碰：语音／zhg／书写 UI／rime-ice／语料／九宫格／路②；不改生产码
+  以外的任何东西；D2、五条定罪项一概不动。
+
+## §4 验收线：全套电池全绿的定义（任一预测不符即报红）
+
+- **基线：** v1.0.61 验证日志（`hidden/v161-work/impl/verify/logs/`，
+  `*-v161.log`）。实装后重跑 `run-battery-162.sh` 同款全套
+  （Probe154／Probe148／Probe131／132／133／135／probe110c／tail／
+  dianbua／woaichifam／probe148x／timing／verify161／xhuan／
+  probe148diag／probe162diag／core 142／fuzzy 32／fb-census），
+  用 `compare-162.sh` 同款口径比对（只许计时行／警告行号不同）。
+- **全绿的定义：**
+  - S1 两条（§1 预测值）达成：xhuo 说 **#2**（top5＝[現貨, 說, 烁, 硕, 朔]，
+    熄火 #10，fullN=29，hint 不变）；fong 容 **#5**（top5＝[從, 動, 同, 公, 容]，
+    top12＝[從, 動, 同, 公, 容, 匆, 東, 通, 工, 榮, 聰, 洞]，富翁 #41，
+    fullN=49，hint 不变）。
+  - 其余所有腿与 v161 **零内容差异**。若出现其他差异，逐条列出、逐条论证
+    是同款 artifact 的合法移动还是回归；论证不过即回退。
+    「同款 artifact 的合法移动」只认这一种：某条输入的 block 里
+    out-of-band 多音節詞壓住 in-band 首詞、S1 把 in-band 整组提前——
+    且该输入的 in-band 組內次序与 out-of-band 組內次序各与基線逐字相同。
+    除此之外的任何移动（组内次序变了、xhuan 分组变了、miu 交错变了、
+    hint／fullN 变了、红线变了）一律算回归。
+  - xhuan 全表与 v161 **逐字相同**（分组顺序，n=29，hint `xhuan → zhuan` 不变）；
+    miu 全表与 v161 **逐字相同**（就 #4，谬／缪 #1／#2 不动）。
+- **不许放宽验收线，不许改常数凑数。** 任何一条预测不符（包括
+  「只差一位」「只是一个词」）即报红、停手、回退，不许把红说成绿，
+  不许以「总体差不多」放行。常数（§1 红线里列出的全部）一个都不
+  许动；改一个数让数字好看，就是凑数。
+- **计时：** pass 2 与 v161 同量级（v161：78/87/91/62ms；v162 复核：
+  79/65/88/6ms）；单腿 max 不得出现新的数量级跳变，出现即报红查因。
+
+## §5 收回条件（任一预设不符即报红，不放宽验收线）
+
+- §4 任一条不符（说不是 #2、容不是 #5、xhuan／miu 全表动了、其余腿出现
+  §4 定义之外的差异、计时跳数量级），即报红、停手、回退，不硬凑。
+- 若实装时发现 S1 的精确表述动到了 band 内首词交错的结构（fong 的
+  從／動／同／公／容顺序、miu 的有／就交错）——按 §1 可证不变量，
+  这在结构上不可能发生；一旦实测出现，即停手、回退，不硬凑。
+- 收回时：生产码一行不上远端（远端 main 仍是 `8c3936d0`），设计卡已推
+  的部分如实记「没出」，不升版、不派 CI、不出包，按「100」规则不算一版。
+
+## §6 实装跟进（实装工填）
+
+（待填：实装 diff、电池验证结果、CI、APK、发布页、真机待验。）
