@@ -1434,6 +1434,22 @@ class ChineseComposer(val engine: ChineseEngine) {
         // 10.9% off its geometric midpoint. The floor may live in this
         // shared function: it cannot hurt miu (iu / jiu are far above
         // it) — only the count gate (F2) must stay out of here.
+        // v1.0.62 (S1): the syllable-count key is demoted to a WITHIN-band
+        // key — band status (in-band / out-of-band, same definition as
+        // above) is now the primary key, syllable count only applies inside
+        // one band class. Provable invariant: within the in-band group the
+        // order is exactly today's (syllables desc, rank, bestFreq desc),
+        // and within the out-of-band group it is exactly today's (syllables
+        // desc + stable insertion order); the ONLY change is the in-band
+        // group as a whole moving ahead of the out-of-band group. So fong's
+        // 从/动/同/公/容 order and miu's 有/就 interleave (both inside the
+        // in-band group, keys unchanged) cannot move, and the original
+        // purpose of the syllable key (a correction's full-key words ahead
+        // of its partials, e.g. zhongvuo's 中国 ahead of zhong's singles)
+        // still holds inside each group. What this fixes: an out-of-band
+        // multi-syllable word (xhuo's 熄火/喜获/细活/虚火, fong's 富翁)
+        // no longer jumps an in-band first word (shuo's 说, rong's 容 and
+        // its four band-mate first words).
         fun sortCorrectedBlock(block: ArrayList<Candidate>) {
             val topBest = block.maxOfOrNull { corrBestFreqByCorrection[wordCorrection[it.text]] ?: 0 } ?: 0
             val bandFloor = topBest.toLong() / PROMOTION_RATIO
@@ -1443,8 +1459,8 @@ class ChineseComposer(val engine: ChineseEngine) {
                 return bf.toLong() >= bandFloor && bf.toLong() >= bandAbsFloor
             }
             block.sortWith(
-                compareByDescending<Candidate> { it.syllables }
-                    .thenBy { if (inBand(it)) 0 else 1 }
+                compareBy<Candidate> { if (inBand(it)) 0 else 1 }
+                    .thenByDescending { it.syllables }
                     .thenBy { if (inBand(it)) wordCorrectionRank[it.text] ?: 0 else 0 }
                     .thenByDescending { if (inBand(it)) corrBestFreqByCorrection[wordCorrection[it.text]] ?: 0 else 0 }
             )
@@ -1815,10 +1831,12 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // one-character "zhong" words). Stable, so equal-length
                 // words keep their order (correction rank, then frequency
                 // within a key). Sorted once, before insertAt is computed.
-                // v1.0.59 (M0): syllable count stays the primary key; within
-                // one count, in-band corrections' first words come first (see
-                // sortCorrectedBlock above the tier); out-of-band words keep
-                // insertion order.
+                // v1.0.62 (S1): inside sortCorrectedBlock the syllable count
+                // is no longer the primary key — band status is (see
+                // sortCorrectedBlock above the tier); syllable count still
+                // rules inside each band class, and the plain-sort else
+                // branch below is unchanged. Out-of-band words keep
+                // insertion order within their class.
                 // v1.0.60 (M0'): the count gate lives ONLY here, at the
                 // main-tier call site — never inside sortCorrectedBlock
                 // itself. A band of 1-2 corrections keeps the whole block
@@ -1829,7 +1847,20 @@ class ChineseComposer(val engine: ChineseEngine) {
                 // branch calls sortCorrectedBlock directly (no gate):
                 // miu's band {iu, jiu} has only 2 members and must still
                 // reorder, or 就 would fall to #11.
-                if (bandMemberCount(correctedResults) >= 3) {
+                // v1.0.62 (S1): a SINGLE-member band also runs
+                // sortCorrectedBlock. The count gate's whole reason (v1.0.60
+                // note above) is to stop TWO corrections' first words
+                // swapping seats — a singleton band has no second first word
+                // to swap with, so nothing can interleave; what the plain
+                // syllable sort did there was only let out-of-band
+                // multi-syllable words jump the single in-band correction's
+                // first word (xhuo: 熄火/喜获/细活/虚火 ahead of 说).
+                // A 2-member band stays on the plain syllable sort: xhuan's
+                // {zhuan, chuan} keeps its grouped order exactly as v1.0.61
+                // set it. Count 0 keeps the plain sort (no in-band word to
+                // promote). The gate value (>= 3) is unchanged.
+                val bandCount = bandMemberCount(correctedResults)
+                if (bandCount >= 3 || bandCount == 1) {
                     sortCorrectedBlock(correctedResults)
                 } else {
                     correctedResults.sortByDescending { it.syllables }

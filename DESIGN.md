@@ -9705,4 +9705,54 @@ count == 0 或 2 → 今天的純音節排序`）**。
 
 ## §6 实装跟进（实装工填）
 
-（待填：实装 diff、电池验证结果、CI、APK、发布页、真机待验。）
+- 实装：`hidden/v162-work/impl/ChineseComposer-v162prod.kt`（2469→2500 行，
+  diff 對遠端生產檔 `9fee05d8…`：代碼改動 2 處＋註釋 3 處）。
+  （一）`sortCorrectedBlock` 比較器換鍵（:1446–1451 → 新檔 :1462–1463）：
+  `compareByDescending { syllables }.thenBy { inBand 0/1 }` 改為
+  `compareBy { inBand 0/1 }.thenByDescending { syllables }`，rank／bestFreq
+  兩鍵原樣；`inBand` 定義一字未動（比值欄 topBest/5＋絕對欄 800,000）。
+  （二）主 tier 調用點（:1832–1835 → 新檔 :1850–1865）：
+  `if (bandMemberCount >= 3)` 改為 `val bandCount = bandMemberCount(...);
+  if (bandCount >= 3 || bandCount == 1)`，else 分支純音節排序一字未動；
+  count 門值 ≥3 不變。M2 分支 :2181 一字未動。
+  全部頻度門值一字未動（PROMOTION_RATIO=5、VARIANT_LIMIT=8、
+  CORRECTED_MIN_FREQ=10,000、CORRECTION_TIER_MIN_FREQ=1,000、
+  CONFIRM_MIN_FREQ=100,000、FLOOR_TOP=10、M0″ 絕對欄 800,000、M2″ 400×、
+  count 門 ≥3、M1 5×＋1,000,000 欄）；不新增任何欄／常數；
+  零寫死候選（新行字串字面量核對 0 處——新行只有註釋與兩處代碼，
+  無字串字面量）；DIAG 插樁零進生產檔。
+- 兩條全中（對 v1.0.61 驗證日誌實測，卡 §1 預測值逐字命中）：
+  xhuo→說 **#2**（top5＝[現貨, 說, 烁, 硕, 朔]，top12＝[現貨, 說, 烁, 硕, 朔,
+  铄, 槊, 搠, 妁, 熄火, 喜獲, 細活]，熄火 #10，hint `xhuo → shuo` 不變，
+  fullN=29，insertAt=1）；fong→容 **#5**（top5＝[從, 動, 同, 公, 容]，
+  top12＝[從, 動, 同, 公, 容, 匆, 東, 通, 工, 榮, 聰, 洞]，富翁 #41，
+  hint `fong → cong` 不變，fullN=49，insertAt=0）。
+- xhuan 全表與 v161 **逐字相同**（分組順序，count=2 留在純音節排序）；
+  miu 全表與 v161 **逐字相同**（就 #4，謬／缪 #1／#2 不動，有／就交錯不動）。
+- **唯一其他差異（已逐條論證，同款 artifact 合法移動）：**
+  probe131 的 zyang #5 滋養→長。zyang 的 band 只有 zhang 一個成員
+  （topBest=3,100,060，首詞長，count=1，verify161 BAND 行實測）；
+  滋養經 ziyang（bestFreq 58,565，53 倍低於 zhang，遠低於比值欄 620,012
+  與絕對欄 800,000）是 out-of-band 2 音節詞，舊純音節排序下壓住
+  in-band 首詞長——與 xhuo 的熄火壓說同一形狀，count==1 分支同樣觸發。
+  全表兩邊實測（Probe162zyang）：基線＝[這樣, 怎樣, 中央, 朝陽, 滋養, 字樣,
+  自養, 咋樣, 長, 張, 章, 掌, 丈, 帳, 仗, 障]；S1＝[這樣, 怎樣, 中央, 朝陽,
+  長, 張, 章, 掌, 丈, 帳, 仗, 障, 滋養, 字樣, 自養, 咋樣]。
+  唯一變化是 in-band 的 zhang 組整組移到 out-of-band 組之前；
+  in-band 組內次序（長張章掌丈帳仗障，rank 序）與 out-of-band 組內次序
+  （滋養字樣自養咋樣，音節數＋插入序）各與基線逐字相同；hint／fullN 不變；
+  想要詞這樣仍是 #1。符合卡 §4「同款 artifact 的合法移動」定義。
+- 其餘電池腿全綠：Probe154 零內容差異（46 #1、3 #2、guangxi 關係 #4）；
+  Probe148 除 xhuo／fong 兩行外零內容差異（A 組仍 12 條 #1、19 進前 10——
+  說 #2、容 #5，7 條在前 10 未到 #1）；
+  Probe132／133／135、probe110c／tail／dianbua／woaichifam／probe148x
+  零內容差異；probe148diag 零內容差異；probe162diag 除 xhuo／fong 兩節外
+  零內容差異；verify161 除 fong 的 VERIFY／INSERT 兩行（卡預測內的變化，
+  headOK 翻 false 是探針寫死的舊預期富翁在頭）外零內容差異；
+  core **OK (142)**；fuzzy **32/32**；fb-census 與 v161 逐字相同（307 行）；
+  計時同量級（Probe152timing pass 2：72/51/93/4ms，基線 79/65/88/6ms）。
+- 驗證方法（本地，全套）：verify-harness（生產碼＋142 題生產單測＋
+  quiet=false＋`.map { it.text }` 適配，harness composer 與
+  `ChineseComposer-v162prod.kt` cmp 逐字相同才開跑）對 v1.0.61 驗證日誌；
+  日誌在 `hidden/v162-work/impl/verify/logs/`（*-v162.log，
+  battery-162-driver.log 記 19 腿 exit=0，compare-162.log 記全部差異行）。
